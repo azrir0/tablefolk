@@ -3,6 +3,11 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --font-fredoka: "Fredoka", system-ui, -apple-system, sans-serif;
+    --font-nunito: "Nunito", system-ui, -apple-system, sans-serif;
+  }
+
   html,
   body {
     background-color: #faf4ea;
