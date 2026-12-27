@@ -8,6 +8,8 @@ import {
   gameCatalogue,
   gameTutorials,
   getDb,
+  getDbStatus,
+  pingDb,
   playerReports,
   privateCafes,
 } from "@tablefolk/db";
@@ -99,11 +101,73 @@ async function requireAuth(req: Request, res: Response): Promise<string | null> 
   }
 }
 
+const DB_UNAVAILABLE_MSG =
+  "The café database is temporarily unavailable (it may be waking up or paused). Please try again in a moment.";
+
+function isDbConnectivityError(err: unknown): boolean {
+  const e = err as { code?: string; message?: string; cause?: { code?: string; message?: string } } | null;
+  const code = e?.code || e?.cause?.code || "";
+  const msg = `${e?.message || ""} ${e?.cause?.message || ""}`.toLowerCase();
+  if (
+    /^(econnrefused|econnreset|etimedout|enotfound|ehostunreach|57p01|57p02|57p03|08000|08001|08003|08006)$/.test(
+      code.toLowerCase()
+    )
+  ) {
+    return true;
+  }
+  return (
+    msg.includes("timeout") ||
+    msg.includes("connection terminated") ||
+    msg.includes("connect econn") ||
+    msg.includes("tenant or user not found") ||
+    msg.includes("the database system is starting up") ||
+    msg.includes("remaining connection slots")
+  );
+}
+
+function sendRouteError(res: Response, err: unknown, fallbackStatus = 400): void {
+  if (isDbConnectivityError(err)) {
+    res.status(503).json({ error: DB_UNAVAILABLE_MSG });
+    return;
+  }
+  res.status(fallbackStatus).json({ error: (err as Error).message || "Request failed." });
+}
+
 export function createApiRouter(): Router {
   const router = Router();
 
-  router.get("/health", (_req, res) => {
-    res.json({ ok: true, service: "tablefolk-game-server", timestamp: Date.now() });
+  router.get("/health", async (req, res) => {
+    const checkDb = req.query.db === "1" || req.query.db === "true";
+    if (checkDb) {
+      const ping = await pingDb();
+      if (!ping.ok) {
+        res.status(503).json({
+          ok: false,
+          service: "tablefolk-game-server",
+          db: "error",
+          dbLatencyMs: ping.latencyMs,
+          error: DB_UNAVAILABLE_MSG,
+          timestamp: Date.now(),
+        });
+        return;
+      }
+      res.json({
+        ok: true,
+        service: "tablefolk-game-server",
+        db: "ready",
+        dbLatencyMs: ping.latencyMs,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
+    const dbState = getDbStatus();
+    res.json({
+      ok: true,
+      service: "tablefolk-game-server",
+      db: dbState.status,
+      timestamp: Date.now(),
+    });
   });
 
   // --- Authentication ---
@@ -122,7 +186,7 @@ export function createApiRouter(): Router {
       const result = await createGuestAccount(parsed.data.displayName, parsed.data.avatarConfig);
       res.json(result);
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      sendRouteError(res, err, 400);
     }
   });
 
@@ -141,7 +205,7 @@ export function createApiRouter(): Router {
       );
       res.json(result);
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      sendRouteError(res, err, 400);
     }
   });
 
@@ -155,7 +219,7 @@ export function createApiRouter(): Router {
       const result = await loginAccount(parsed.data.email, parsed.data.password);
       res.json(result);
     } catch (err) {
-      res.status(401).json({ error: (err as Error).message });
+      sendRouteError(res, err, 401);
     }
   });
 
@@ -175,7 +239,7 @@ export function createApiRouter(): Router {
       );
       res.json(result);
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      sendRouteError(res, err, 400);
     }
   });
 
@@ -184,12 +248,16 @@ export function createApiRouter(): Router {
   router.get("/me", async (req, res) => {
     const userId = await requireAuth(req, res);
     if (!userId) return;
-    const profile = await getUserProfile(userId);
-    if (!profile) {
-      res.status(404).json({ error: "Profile not found." });
-      return;
+    try {
+      const profile = await getUserProfile(userId);
+      if (!profile) {
+        res.status(404).json({ error: "Profile not found." });
+        return;
+      }
+      res.json({ profile });
+    } catch (err) {
+      sendRouteError(res, err, 500);
     }
-    res.json({ profile });
   });
 
   router.get("/me/active-game", async (req, res) => {
@@ -206,62 +274,74 @@ export function createApiRouter(): Router {
       res.status(400).json({ error: "Invalid avatar configuration." });
       return;
     }
-    const profile = await updateUserProfileAndAvatar(userId, parsed.data);
-    res.json({ profile });
+    try {
+      const profile = await updateUserProfileAndAvatar(userId, parsed.data);
+      res.json({ profile });
+    } catch (err) {
+      sendRouteError(res, err, 500);
+    }
   });
 
   // --- Game Catalogue & DB-Driven Tutorials ---
 
   router.get("/games", async (_req, res) => {
-    const db = await getDb();
-    const rows = await db.select().from(gameCatalogue);
-    const items: GameCatalogueItemDTO[] = rows.map((r) => ({
-      id: r.id,
-      slug: r.slug,
-      title: r.title,
-      tagline: r.tagline,
-      description: r.description,
-      category: r.category,
-      minPlayers: r.minPlayers,
-      maxPlayers: r.maxPlayers,
-      estimatedMinutes: r.estimatedMinutes,
-      difficulty: r.difficulty as "Easy" | "Medium" | "Strategic",
-      coverTheme: r.coverTheme,
-      isAvailable: r.isAvailable,
-      tutorialAvailable: r.tutorialAvailable,
-    }));
-    res.json({ games: items });
+    try {
+      const db = await getDb();
+      const rows = await db.select().from(gameCatalogue);
+      const items: GameCatalogueItemDTO[] = rows.map((r) => ({
+        id: r.id,
+        slug: r.slug,
+        title: r.title,
+        tagline: r.tagline,
+        description: r.description,
+        category: r.category,
+        minPlayers: r.minPlayers,
+        maxPlayers: r.maxPlayers,
+        estimatedMinutes: r.estimatedMinutes,
+        difficulty: r.difficulty as "Easy" | "Medium" | "Strategic",
+        coverTheme: r.coverTheme,
+        isAvailable: r.isAvailable,
+        tutorialAvailable: r.tutorialAvailable,
+      }));
+      res.json({ games: items });
+    } catch (err) {
+      sendRouteError(res, err, 500);
+    }
   });
 
   router.get("/games/:slug/tutorial", async (req, res) => {
-    const db = await getDb();
-    const slug = req.params.slug;
-    const [game] = await db
-      .select()
-      .from(gameCatalogue)
-      .where(eq(gameCatalogue.slug, slug))
-      .limit(1);
-    const [tut] = await db
-      .select()
-      .from(gameTutorials)
-      .where(eq(gameTutorials.gameSlug, slug))
-      .limit(1);
+    try {
+      const db = await getDb();
+      const slug = req.params.slug;
+      const [game] = await db
+        .select()
+        .from(gameCatalogue)
+        .where(eq(gameCatalogue.slug, slug))
+        .limit(1);
+      const [tut] = await db
+        .select()
+        .from(gameTutorials)
+        .where(eq(gameTutorials.gameSlug, slug))
+        .limit(1);
 
-    if (!game || !tut) {
-      res.status(404).json({ error: "Tutorial not found." });
-      return;
+      if (!game || !tut) {
+        res.status(404).json({ error: "Tutorial not found." });
+        return;
+      }
+
+      const dto: GameTutorialDTO = {
+        gameSlug: game.slug,
+        title: game.title,
+        summary: tut.summary,
+        rulesMarkdown: tut.rulesMarkdown,
+        cardReference: tut.cardReferenceJson,
+        faq: tut.faqJson,
+        videoUrl: tut.videoUrl ?? null,
+      };
+      res.json({ tutorial: dto });
+    } catch (err) {
+      sendRouteError(res, err, 500);
     }
-
-    const dto: GameTutorialDTO = {
-      gameSlug: game.slug,
-      title: game.title,
-      summary: tut.summary,
-      rulesMarkdown: tut.rulesMarkdown,
-      cardReference: tut.cardReferenceJson,
-      faq: tut.faqJson,
-      videoUrl: tut.videoUrl ?? null,
-    };
-    res.json({ tutorial: dto });
   });
 
   // --- Public & Private Cafés ---
@@ -289,30 +369,34 @@ export function createApiRouter(): Router {
       return;
     }
 
-    const accessCode = crypto.randomBytes(3).toString("hex").toUpperCase();
-    const room = await matchMaker.createRoom("cafe", {
-      isPrivate: true,
-      cafeName: parsed.data.name,
-      accessCode,
-      ownerUserId: userId,
-      maxPlayers: parsed.data.maxPlayers,
-    });
+    try {
+      const accessCode = crypto.randomBytes(3).toString("hex").toUpperCase();
+      const room = await matchMaker.createRoom("cafe", {
+        isPrivate: true,
+        cafeName: parsed.data.name,
+        accessCode,
+        ownerUserId: userId,
+        maxPlayers: parsed.data.maxPlayers,
+      });
 
-    const db = await getDb();
-    await db.insert(privateCafes).values({
-      id: room.roomId,
-      ownerUserId: userId,
-      name: parsed.data.name,
-      accessCode,
-      maxPlayers: parsed.data.maxPlayers,
-      status: "ACTIVE",
-    });
+      const db = await getDb();
+      await db.insert(privateCafes).values({
+        id: room.roomId,
+        ownerUserId: userId,
+        name: parsed.data.name,
+        accessCode,
+        maxPlayers: parsed.data.maxPlayers,
+        status: "ACTIVE",
+      });
 
-    res.json({
-      roomId: room.roomId,
-      name: parsed.data.name,
-      accessCode,
-    });
+      res.json({
+        roomId: room.roomId,
+        name: parsed.data.name,
+        accessCode,
+      });
+    } catch (err) {
+      sendRouteError(res, err, 500);
+    }
   });
 
   router.post("/cafes/resolve-code", (req, res) => {
@@ -341,15 +425,19 @@ export function createApiRouter(): Router {
       res.status(400).json({ error: "Provide target and reason." });
       return;
     }
-    const db = await getDb();
-    await db.insert(playerReports).values({
-      id: `rep_${crypto.randomUUID().slice(0, 12)}`,
-      reporterId: userId,
-      targetId: parsed.data.targetUserId,
-      reason: parsed.data.reason,
-      contextJson: parsed.data.context ?? {},
-    });
-    res.json({ ok: true });
+    try {
+      const db = await getDb();
+      await db.insert(playerReports).values({
+        id: `rep_${crypto.randomUUID().slice(0, 12)}`,
+        reporterId: userId,
+        targetId: parsed.data.targetUserId,
+        reason: parsed.data.reason,
+        contextJson: parsed.data.context ?? {},
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      sendRouteError(res, err, 500);
+    }
   });
 
   return router;

@@ -1,0 +1,54 @@
+name: Keep Alive (Render + Supabase)
+
+on:
+  schedule:
+    # Run once daily at 08:00 UTC to keep Supabase Free Tier from auto-pausing after 7 days of inactivity
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping-server-and-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake Render server and verify live Supabase query
+        env:
+          SERVER_URL: https://tablefolk-game-server.onrender.com
+        run: |
+          node - <<'EOF'
+          const base = process.env.SERVER_URL.replace(/\/+$/, "");
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+          async function fetchWithRetry(path, attempts = 3, timeoutMs = 75000) {
+            let lastErr = null;
+            for (let i = 1; i <= attempts; i++) {
+              const t0 = Date.now();
+              try {
+                const res = await fetch(`${base}${path}`, {
+                  headers: { "User-Agent": "tablefolk-keep-alive/1.0" },
+                  signal: AbortSignal.timeout(timeoutMs),
+                });
+                const text = await res.text();
+                console.log(`[attempt ${i}] GET ${path} -> ${res.status} (${Date.now() - t0}ms): ${text.slice(0, 200)}`);
+                if (res.ok) return text;
+                lastErr = new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
+              } catch (err) {
+                console.log(`[attempt ${i}] GET ${path} failed (${Date.now() - t0}ms): ${err}`);
+                lastErr = err;
+              }
+              if (i < attempts) await sleep(10000);
+            }
+            throw lastErr;
+          }
+
+          (async () => {
+            await fetchWithRetry("/api/health?db=1", 3, 75000);
+            const gamesRaw = await fetchWithRetry("/api/games", 2, 30000);
+            const parsed = JSON.parse(gamesRaw);
+            const playable = (parsed.games || []).filter((g) => g.isAvailable).length;
+            console.log(`Keep-alive succeeded: ${playable} playable games verified from PostgreSQL.`);
+          })().catch((err) => {
+            console.error("Keep-alive failed:", err);
+            process.exit(1);
+          });
+          EOF

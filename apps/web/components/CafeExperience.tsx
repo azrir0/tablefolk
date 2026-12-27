@@ -43,6 +43,7 @@ import type {
 } from "@tablefolk/cafe-engine";
 import { AvatarSvg } from "@tablefolk/ui";
 import {
+  ApiError,
   WS_BASE_URL,
   clearStoredToken,
   fetchMyActiveGame,
@@ -53,6 +54,7 @@ import {
   saveMyAvatar,
   submitPlayerReport,
   upgradeGuestAccount,
+  warmUpGameServer,
   type ActiveGameRef,
 } from "@/lib/api";
 import { soundEngine } from "@/lib/sound";
@@ -158,9 +160,13 @@ export function CafeExperience() {
   const [guestAvatar, setGuestAvatar] = useState<AvatarConfig>(() =>
     generateRandomAvatarConfig(2026)
   );
+  const [guestSubmitting, setGuestSubmitting] = useState(false);
+  const [guestWaking, setGuestWaking] = useState(false);
+  const [guestError, setGuestError] = useState<string | null>(null);
 
   useEffect(() => {
     setGuestAvatar(generateRandomAvatarConfig());
+    void warmUpGameServer();
   }, []);
 
   // Colyseus + Phaser refs
@@ -340,7 +346,13 @@ export function CafeExperience() {
     }
     fetchMyProfile()
       .then((p) => setProfile(p))
-      .catch(() => clearStoredToken())
+      .catch((err) => {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 404)) {
+          clearStoredToken();
+        } else {
+          setGuestError((err as Error).message);
+        }
+      })
       .finally(() => setAuthChecked(true));
   }, []);
 
@@ -947,11 +959,23 @@ export function CafeExperience() {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              const res = await loginAsGuest(
-                guestName.trim() || "Cozy Visitor",
-                guestAvatar
-              );
-              setProfile(res.profile);
+              setGuestError(null);
+              setGuestSubmitting(true);
+              setGuestWaking(false);
+              const wakeTimer = setTimeout(() => setGuestWaking(true), 3500);
+              try {
+                const res = await loginAsGuest(
+                  guestName.trim() || "Cozy Visitor",
+                  guestAvatar
+                );
+                setProfile(res.profile);
+              } catch (err) {
+                setGuestError((err as Error).message);
+              } finally {
+                clearTimeout(wakeTimer);
+                setGuestWaking(false);
+                setGuestSubmitting(false);
+              }
             }}
             className="space-y-3"
           >
@@ -964,11 +988,22 @@ export function CafeExperience() {
               required
               className="w-full rounded-xl border border-oat-300 bg-white px-4 py-2.5 text-sm font-bold outline-none focus:border-sage-500"
             />
+            {guestWaking && (
+              <div className="rounded-xl border border-amberwarm-400/60 bg-amberwarm-100 px-3.5 py-2.5 text-xs font-bold text-espresso">
+                Waking up the café server — first visit after idle can take 30–50 seconds. Hang tight!
+              </div>
+            )}
+            {guestError && (
+              <div className="rounded-xl bg-terracotta-100 px-3.5 py-2.5 text-xs font-bold text-terracotta-700">
+                {guestError}
+              </div>
+            )}
             <button
               type="submit"
-              className="w-full rounded-2xl bg-sage-500 py-3 font-display text-sm font-bold text-white hover:bg-sage-700"
+              disabled={guestSubmitting}
+              className="w-full rounded-2xl bg-sage-500 py-3 font-display text-sm font-bold text-white hover:bg-sage-700 disabled:opacity-60"
             >
-              Enter Café Now
+              {guestSubmitting ? "Opening Café Doors..." : "Enter Café Now"}
             </button>
           </form>
         </div>

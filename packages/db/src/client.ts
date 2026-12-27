@@ -115,13 +115,48 @@ CREATE TABLE IF NOT EXISTS player_reports (
 );
 `;
 
+export type DbConnectionStatus = "idle" | "connecting" | "ready" | "error";
+
 let dbSingleton: TableFolkDb | null = null;
 let initializedPromise: Promise<TableFolkDb> | null = null;
+let rawPgPool: pg.Pool | null = null;
+let rawPgliteClient: PGlite | null = null;
+let dbStatus: DbConnectionStatus = "idle";
+let lastDbError: string | null = null;
+
+export function getDbStatus(): { status: DbConnectionStatus; error: string | null } {
+  return { status: dbStatus, error: lastDbError };
+}
+
+export async function pingDb(): Promise<{
+  ok: boolean;
+  latencyMs: number;
+  error?: string;
+}> {
+  const startedAt = Date.now();
+  try {
+    await getDb();
+    if (rawPgPool) {
+      await rawPgPool.query("SELECT 1");
+    } else if (rawPgliteClient) {
+      await rawPgliteClient.query("SELECT 1");
+    }
+    dbStatus = "ready";
+    lastDbError = null;
+    return { ok: true, latencyMs: Date.now() - startedAt };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    dbStatus = "error";
+    lastDbError = message;
+    return { ok: false, latencyMs: Date.now() - startedAt, error: message };
+  }
+}
 
 export async function getDb(): Promise<TableFolkDb> {
   if (dbSingleton) return dbSingleton;
   if (initializedPromise) return initializedPromise;
 
+  dbStatus = "connecting";
   initializedPromise = (async () => {
     const databaseUrl = process.env.DATABASE_URL?.trim();
 
@@ -134,9 +169,20 @@ export async function getDb(): Promise<TableFolkDb> {
         connectionString: databaseUrl,
         max: 10,
         idleTimeoutMillis: 30_000,
+        connectionTimeoutMillis: 15_000,
         ssl: isLocal ? undefined : { rejectUnauthorized: false },
       });
-      await pool.query(BOOTSTRAP_DDL);
+      pool.on("error", (err) => {
+        console.error("[TableFolk DB] Idle PostgreSQL client error:", err.message);
+        lastDbError = err.message;
+      });
+      try {
+        await pool.query(BOOTSTRAP_DDL);
+      } catch (err) {
+        await pool.end().catch(() => {});
+        throw err;
+      }
+      rawPgPool = pool;
       dbSingleton = drizzlePg(pool, { schema });
       console.log("[TableFolk DB] Connected to PostgreSQL via DATABASE_URL.");
     } else {
@@ -146,13 +192,25 @@ export async function getDb(): Promise<TableFolkDb> {
       fs.mkdirSync(dataDir, { recursive: true });
       const client = new PGlite(dataDir);
       await client.exec(BOOTSTRAP_DDL);
+      rawPgliteClient = client;
       dbSingleton = drizzlePglite(client, { schema }) as unknown as TableFolkDb;
       console.log(`[TableFolk DB] Running embedded local PostgreSQL (PGlite) at ${dataDir}`);
     }
 
     await seedDefaultData(dbSingleton);
+    dbStatus = "ready";
+    lastDbError = null;
     return dbSingleton;
-  })();
+  })().catch((err) => {
+    // Allow automatic retry on the next request once the database finishes waking/restoring
+    initializedPromise = null;
+    dbSingleton = null;
+    rawPgPool = null;
+    rawPgliteClient = null;
+    dbStatus = "error";
+    lastDbError = err instanceof Error ? err.message : String(err);
+    throw err;
+  });
 
   return initializedPromise;
 }

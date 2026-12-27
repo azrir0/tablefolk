@@ -14,7 +14,12 @@ import {
 } from "lucide-react";
 import { generateRandomAvatarConfig, type AvatarConfig } from "@tablefolk/shared";
 import { AvatarSvg } from "@tablefolk/ui";
-import { loginAccount, loginAsGuest, registerAccount } from "@/lib/api";
+import {
+  loginAccount,
+  loginAsGuest,
+  registerAccount,
+  warmUpGameServer,
+} from "@/lib/api";
 import { GameIcon } from "@/components/GameIcons";
 
 export default function LandingPage() {
@@ -29,10 +34,13 @@ export default function LandingPage() {
   );
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [wakingServer, setWakingServer] = useState(false);
 
   // Give every visitor a freshly randomized default character on mount (SSR-safe)
+  // and pre-warm the Render game server in the background while they enter details.
   useEffect(() => {
     setAvatar(generateRandomAvatarConfig());
+    void warmUpGameServer();
   }, []);
 
   const previewFriends = useMemo(
@@ -48,6 +56,8 @@ export default function LandingPage() {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
+    setWakingServer(false);
+    const wakeTimer = setTimeout(() => setWakingServer(true), 3500);
     try {
       if (mode === "guest") {
         await loginAsGuest(nickname.trim() || "Cozy Explorer", avatar);
@@ -62,6 +72,8 @@ export default function LandingPage() {
     } catch (err) {
       setError((err as Error).message);
     } finally {
+      clearTimeout(wakeTimer);
+      setWakingServer(false);
       setSubmitting(false);
     }
   }
@@ -307,6 +319,12 @@ export default function LandingPage() {
                   className="w-full rounded-xl border border-oat-300 bg-white px-3.5 py-2 text-sm font-bold tracking-widest text-espresso uppercase outline-none transition focus:border-sage-500"
                 />
               </div>
+
+              {wakingServer && (
+                <div className="rounded-xl border border-amberwarm-400/60 bg-amberwarm-100 px-3.5 py-2.5 text-xs font-bold text-espresso">
+                  Waking up the café server — first visit after idle can take 30–50 seconds. Hang tight!
+                </div>
+              )}
 
               {error && (
                 <div className="rounded-xl bg-terracotta-100 px-3.5 py-2.5 text-xs font-bold text-terracotta-700">

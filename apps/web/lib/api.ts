@@ -35,6 +35,40 @@ export function clearStoredToken(): void {
   window.localStorage.removeItem(TOKEN_KEY);
 }
 
+export class ApiError extends Error {
+  status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+let warmUpPromise: Promise<void> | null = null;
+
+/**
+ * Fire-and-forget pre-warm ping on page mount so Render's free tier
+ * starts waking up while the visitor types their nickname or credentials.
+ */
+export function warmUpGameServer(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (!warmUpPromise) {
+    warmUpPromise = fetch(`${API_BASE_URL}/api/health`, {
+      method: "GET",
+      cache: "no-store",
+    })
+      .then(() => undefined)
+      .catch(() => undefined)
+      .finally(() => {
+        // Allow re-warming again after 60s
+        setTimeout(() => {
+          warmUpPromise = null;
+        }, 60_000);
+      });
+  }
+  return warmUpPromise;
+}
+
 async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
@@ -49,7 +83,7 @@ async function apiFetch<T>(
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   } else if (requireAuth) {
-    throw new Error("Please sign in first.");
+    throw new ApiError("Please sign in first.", 401);
   }
 
   let res: Response;
@@ -59,14 +93,14 @@ async function apiFetch<T>(
       headers,
     });
   } catch {
-    throw new Error(
-      `Cannot reach game server (${API_BASE_URL}). If hosted on Render free tier, wait 20–30s for it to wake up and try again.`
+    throw new ApiError(
+      `Cannot reach game server (${API_BASE_URL}). If hosted on Render free tier, wait 30–50s for it to wake up and try again.`
     );
   }
 
   const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    throw new ApiError(data.error || `Request failed (${res.status})`, res.status);
   }
   return data;
 }

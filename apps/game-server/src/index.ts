@@ -31,8 +31,14 @@ async function bootstrap() {
   // Refuse booting in production with default dev JWT secret
   assertProductionAuthConfig();
 
-  // Initialize PostgreSQL (DATABASE_URL in cloud, or PGlite embedded locally)
-  await getDb();
+  // Kick off PostgreSQL initialization in the background so the HTTP port binds immediately
+  // and /api/health reports real DB readiness instead of hanging proxy requests if DB is paused.
+  void getDb().catch((err) => {
+    console.error(
+      "[TableFolk DB] Initial connection failed (will retry automatically on next request):",
+      err instanceof Error ? err.message : err
+    );
+  });
 
   const app = express();
   app.set("trust proxy", 1);
