@@ -342,6 +342,102 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
       tutorialAvailable: true,
     },
     {
+      id: "game_grand_promenade",
+      slug: "grand-promenade",
+      title: "Grand Promenade",
+      tagline: "Stroll Sunlit Boulevard, bid in sealed auctions & build Grand Hotels!",
+      description:
+        "A brisk, cozy Monopoly-inspired boulevard board game for 2–6 players on a compact 24-space loop. Buy colored districts or trigger instant simultaneous Sealed-Bid Auctions, build evenly up to 3 Shops + 1 Grand Hotel, propose 1-click trades, and race to the $2,500 or $4,000 Net Worth goal!",
+      category: "Property & Trading",
+      minPlayers: 2,
+      maxPlayers: 6,
+      estimatedMinutes: 12,
+      difficulty: "Medium",
+      coverTheme: "from-emerald-200 via-amber-100 to-teal-200",
+      isAvailable: true,
+      tutorialAvailable: true,
+    },
+    {
+      id: "game_gilded_deeds",
+      slug: "gilded-deeds",
+      title: "Gilded Deeds",
+      tagline: "Draw 2, play 3, counter with No Deal! & race to 3 complete property sets!",
+      description:
+        "A sharp, fast-paced Monopoly Deal-inspired action card game for 2–5 players. Draw 2 (or 5 if empty!), bank cash & spare actions, lay deeds & freely rearrange Wilds, launch Rent & Deal Breaker combos, counter attacks with No Deal! chains, and settle debts cleanly with Auto-Select Minimum!",
+      category: "Action Cards",
+      minPlayers: 2,
+      maxPlayers: 5,
+      estimatedMinutes: 8,
+      difficulty: "Easy",
+      coverTheme: "from-amber-200 via-yellow-100 to-orange-200",
+      isAvailable: true,
+      tutorialAvailable: true,
+    },
+    {
+      id: "game_chroma_flip",
+      slug: "chroma-flip",
+      title: "Chroma Flip",
+      tagline: "Match vibrant symbols, stack +2/+4 up to +12, call bluffs & shout CHROMA!",
+      description:
+        "An exhilarating colorblind-safe UNO-inspired card party game for 2–8 players. Match colors & corner shapes (◆ ● ▲ ★), stack +2/+4 capped cleanly at +12, challenge Wild +4 bluffs, toggle 7-0 Chaos hand swaps, use Smart Draw, and smash CHROMA! or CATCH (+2)!",
+      category: "Card Party",
+      minPlayers: 2,
+      maxPlayers: 8,
+      estimatedMinutes: 6,
+      difficulty: "Easy",
+      coverTheme: "from-rose-200 via-amber-100 to-sky-200",
+      isAvailable: true,
+      tutorialAvailable: true,
+    },
+    {
+      id: "game_sketch_relay",
+      slug: "sketch-relay",
+      title: "Sketch Relay",
+      tagline: "Write wacky prompts, paint with Flood-Fill & laugh through the Album Showcase!",
+      description:
+        "A joyful Gartic Phone-inspired drawing & telephone party game for 2–8 players (and solo with hilarious Practice Bots!). Choose from 5 studio modes — Classic Telephone, Speed Knock-Off, Sandwich, Finish the Doodle & Flipbook Studio — with Flood-Fill, Onion-Skin, emoji reactions, and Comic Strip downloads!",
+      category: "Drawing Party",
+      minPlayers: 2,
+      maxPlayers: 8,
+      estimatedMinutes: 10,
+      difficulty: "Easy",
+      coverTheme: "from-violet-200 via-pink-100 to-amber-200",
+      isAvailable: true,
+      tutorialAvailable: true,
+    },
+    {
+      id: "game_bistro_pass",
+      slug: "bistro-pass",
+      title: "Bistro Pass",
+      tagline: "Pass ingredients around the kitchen ring, prep & plate 3 waves for 3 Michelin Stars!",
+      description:
+        "A frantic, joyful Family Style-inspired cooperative circular-kitchen cooking party game for 2–8 chefs! Relay fragmented ingredients Left & Right around the table, 1-tap Chop/Sear Wave 2–3 dishes, keep your 6-slot Prep Counter clear, use the Supply Compass & Shout Pills, and protect your 5 Kitchen Hearts!",
+      category: "Co-op Kitchen",
+      minPlayers: 2,
+      maxPlayers: 8,
+      estimatedMinutes: 7,
+      difficulty: "Easy",
+      coverTheme: "from-orange-200 via-amber-100 to-rose-200",
+      isAvailable: true,
+      tutorialAvailable: true,
+    },
+    {
+      id: "game_skillet_rush",
+      slug: "skillet-rush",
+      title: "Skillet Rush",
+      tagline: "Procedurally randomized fair Overcooked kitchens — Co-op or Mirrored Versus!",
+      description:
+        "A real-time open-kitchen cooking game for 2–4 chefs (+ Solo with AI Sous-Chefs) where every match generates a BFS-verified random kitchen from 6 spatial archetypes, 4 cuisine packs (Burgers, Soups, Sushi, Pasta & Pizza), and a halfway Kitchen Twist — with path-normalized 1–3★ Co-op stars, identically mirrored 1v1/2v2 Versus kitchens, dirty plate washing, fire extinguishers, and raw ingredient throwing!",
+      category: "Co-op & Versus Kitchen",
+      minPlayers: 2,
+      maxPlayers: 4,
+      estimatedMinutes: 3,
+      difficulty: "Medium",
+      coverTheme: "from-amber-200 via-orange-100 to-red-200",
+      isAvailable: true,
+      tutorialAvailable: true,
+    },
+    {
       id: "game_matcha_dominoes",
       slug: "matcha-dominoes",
       title: "Matcha Tiles",
@@ -1091,4 +1187,521 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
         faqJson: lwTutorialValues.faqJson,
       },
     });
+
+  const extraTutorials = [
+    {
+      id: "tut_grand_promenade_en",
+      gameSlug: "grand-promenade",
+      locale: "en",
+      summary:
+        "Roll 2d6 around the 24-space Sunlit Boulevard, buy deeds or trigger simultaneous Sealed-Bid Auctions, complete color districts to build 3 Shops + 1 Grand Hotel, and hit the Net Worth target first!",
+      rulesMarkdown: `### Goal of the Game
+- Be the first tycoon to reach the **Net Worth target** (**$2,500** in Quick mode or **$4,000** in Classic mode), be the **Last Tycoon Standing**, or hold the highest **Net Worth** after **20 Rounds**!
+- **Net Worth** = Cash + Property Values + Buildings Value (mortgaged deeds count at half value).
+
+### On Your Turn
+1. **Roll 2d6:** Stroll the 24-space loop. Passing **Promenade Start** pays **+$200**; landing directly on Start pays **+$300**! Rolling doubles grants an extra roll (3 doubles in a row sends you to Cozy Jail).
+2. **Buy or Sealed-Bid Auction:** Land on an unowned property to buy at list price — OR decline to trigger a **Simultaneous Sealed-Bid Auction** where every rival submits 1 hidden bid at once!
+3. **Build, Mortgage & Trade:** Own every deed in a color district to **double base rent** and build evenly up to **3 Shops + 1 Grand Hotel**. Instant **Mortgage / Unmortgage** and **1-Click Trade Offers** keep every match snappy!
+4. **Market Plaza & Event Cards:** Landing on **Market Plaza** awards a **+$100 catch-up stipend** to the lowest-net-worth player; **Sunlit Gazette** & **Town Chest** cards give you a strategic choice between two options!`,
+      cardReferenceJson: [
+        {
+          name: "6 Colored Districts (13 Deeds)",
+          category: "Properties",
+          icon: "game-promenade",
+          description:
+            "Complete any 2–3 deed color district to double unimproved rent and unlock Shops & Grand Hotels.",
+        },
+        {
+          name: "Shops (1–3) & Grand Hotel",
+          category: "Development",
+          icon: "gp-hotel",
+          description:
+            "Build evenly across a completed district up to 3 Shops, then upgrade to a gleaming Grand Hotel for massive rent.",
+        },
+        {
+          name: "Sealed-Bid Auctions",
+          category: "Fast Distribution",
+          icon: "gp-auction",
+          description:
+            "Whenever an unowned deed is declined, every player submits one secret bid simultaneously — highest bid claims the deed immediately!",
+        },
+        {
+          name: "Tram Stations & Guild Exchange",
+          category: "Transit & Utility",
+          icon: "gp-tram",
+          description:
+            "Own both Tram Stations to double fare rent; Guild Exchange charges rent scaled to the dice roll!",
+        },
+        {
+          name: "Gazette & Town Chest Choices",
+          category: "Event Cards",
+          icon: "gp-gazette",
+          description:
+            "16 interactive event cards letting you pick between two tactical rewards, jumps, or Escape Passes!",
+        },
+        {
+          name: "Cozy Jail & Market Plaza",
+          category: "Corner Spaces",
+          icon: "coin-gold",
+          description:
+            "Escape Cozy Jail via $50 bail, Escape Pass, or rolling doubles (max 3 turns). Market Plaza grants +$100 to the lowest-net-worth player!",
+        },
+      ],
+      faqJson: [
+        {
+          q: "Why does Grand Promenade finish in 8–15 minutes instead of 3 hours?",
+          a: "The compact 24-space loop, mandatory simultaneous Sealed-Bid Auctions, Net Worth victory targets ($2,500 / $4,000), and a 20-Round cap eliminate slow endgames while keeping every trade and hotel thrilling!",
+        },
+        {
+          q: "How do Sealed-Bid Auctions resolve ties?",
+          a: "All bids stay hidden until everyone submits (or passes). If two players tie for the top bid, the player earliest clockwise after the player who declined the deed wins!",
+        },
+        {
+          q: "What happens if I owe more rent than my cash on hand?",
+          a: "You enter Debt Settlement where you can sell Shops/Hotels or Mortgage deeds to raise the exact shortfall before declaring bankruptcy.",
+        },
+        {
+          q: "Do Practice Bots respond to 1-click Trade Offers?",
+          a: "Yes! Bots evaluate set completion, cash value, and district synergy before accepting or declining your offer cleanly.",
+        },
+      ],
+      videoUrl: null,
+    },
+    {
+      id: "tut_gilded_deeds_en",
+      gameSlug: "gilded-deeds",
+      locale: "en",
+      summary:
+        "Draw 2 cards (or 5 if empty!), play up to 3 cards per turn to bank cash, build property sets, play Rent & Action attacks, block rivals with No Deal!, and be first to 3 complete sets!",
+      rulesMarkdown: `### Goal of the Game
+- Be the first mogul to assemble **3 Complete Property Sets** of **different colors** on your Estate (or **2 Sets** in Quick mode)!
+- Every complete set must contain **at least 1 real colored deed** (preventing pure-Rainbow instant sets).
+
+### On Your Turn (Draw → Play up to 3 → Discard to 7)
+1. **Draw 2 Cards** *(or **Draw 5** if your hand starts completely empty!)*.
+2. **Play up to 3 Cards** in any combination:
+   - **Bank Money:** Place Cash ($1M–$10M) or any unused Action/Rent card into your Bank.
+   - **Place Property / Wild:** Build your colored sets. **Rearranging Wilds (Move Wild) is 100% FREE** and never uses one of your 3 plays!
+   - **Play Action / Rent:** Trigger Pass Go (+2 cards), Rent + Double The Rent, Debt Collector ($5M), Gala Birthday ($2M from all), Sly Deal, Forced Deal, or Deal Breaker *(locked on Round 1!)*.
+3. **Discard Down to 7:** If holding more than 7 cards when ending your turn, discard the extras.
+
+### Counter Chains & Clean Payments
+- **No Deal! Stack:** Any targeted attack opens a live reaction window — play **No Deal!** to cancel it (and attackers can counter back with their own **No Deal!** chain!).
+- **No-Change Payments:** Pay rent from Bank or Table Properties using **Auto-Select Minimum** so you never overpay by accident!`,
+      cardReferenceJson: [
+        {
+          name: "Property Deeds & Wilds",
+          category: "Estate Building",
+          icon: "gd-wild",
+          description:
+            "10 color districts (set sizes 2, 3, or 4) plus Dual-Color Wilds and Rainbow Wilds. Moving Wilds on your turn is FREE!",
+        },
+        {
+          name: "Cash Notes & Bank ($1M–$10M)",
+          category: "Defense",
+          icon: "gd-bank",
+          description:
+            "Bank cash or spare Action cards to shield your properties from Rent and Debt Collector demands.",
+        },
+        {
+          name: "No Deal! Counter",
+          category: "Reaction",
+          icon: "gd-nodeal",
+          description:
+            "Play out of turn during a Counter Window to negate Rent, Debt Collector, Sly/Forced Deal, or Deal Breaker — even counter another No Deal!",
+        },
+        {
+          name: "Deal Breaker & Steals",
+          category: "High-Impact Actions",
+          icon: "gd-dealbreaker",
+          description:
+            "Deal Breaker steals an entire completed set (unlocked from Round 2 onward!); Sly Deal steals 1 loose deed; Forced Deal swaps deeds!",
+        },
+        {
+          name: "Rent, Wild Rent & Double Rent",
+          category: "Income Attacks",
+          icon: "coin-gold",
+          description:
+            "Charge rent based on your matching set size — stack Double The Rent (uses 2 plays) plus Boutiques (+$3M) & Grand Villas (+$4M)!",
+        },
+        {
+          name: "Pass Go, Birthday & Debt Collector",
+          category: "Utility & Cash",
+          icon: "game-deeds",
+          description:
+            "Pass Go draws +2 cards immediately; Gala Birthday demands $2M from everyone; Debt Collector demands $5M from one rival!",
+        },
+      ],
+      faqJson: [
+        {
+          q: "Why couldn't I play Deal Breaker on Turn 1?",
+          a: "TableFolk's Deal Breaker Guard locks Deal Breaker during Round 1 so nobody loses an opening set before getting a fair first turn!",
+        },
+        {
+          q: "Do I get change when paying $3M rent with a $5M bill?",
+          a: "No! Payments never give change — that's why keeping small $1M/$2M bills in your Bank and using Auto-Select Minimum is so handy!",
+        },
+        {
+          q: "Does moving a Dual or Rainbow Wild cost one of my 3 plays?",
+          a: "Never! Rearranging Wilds across your Estate during your turn is completely free (as long as you don't break a set that already holds a Boutique/Villa).",
+        },
+        {
+          q: "Can two Rainbow Wilds alone count as a complete 2-card set?",
+          a: "No — every complete set must contain at least 1 real colored Property Deed so Rainbow Wilds stay balanced and exciting.",
+        },
+      ],
+      videoUrl: null,
+    },
+    {
+      id: "tut_chroma_flip_en",
+      gameSlug: "chroma-flip",
+      locale: "en",
+      summary:
+        "Match colorblind-safe colors & symbols (◆ ● ▲ ★), stack +2/+4 capped cleanly at +12, challenge Wild +4 bluffs, toggle 7-0 Chaos swaps, and shout CHROMA! before rivals CATCH you!",
+      rulesMarkdown: `### Goal of the Game
+- Be the first player to empty your hand!
+- Play **Quick Single Round** *(first empty hand wins immediately)* or **Classic 150-Point Match** *(score remaining cards in rivals' hands across rounds)*.
+
+### On Your Turn
+1. **Play a Matching Card:** Match the top discard card's **Color** *(◆ Crimson, ● Cobalt, ▲ Emerald, ★ Amber)*, its **Number / Action Symbol**, or drop a **Wild / Wild +4**!
+2. **Smart Draw 1:** No legal card? Tap **Draw 1**. If that drawn card is immediately playable, choose **Play Drawn** or **Keep & Pass** in 1 click!
+3. **CHROMA! & CATCH (+2):** When playing down to **1 card**, pre-arm **"Arm CHROMA!"** or hit **"SHOUT CHROMA!"** fast — if you forget, any rival can smash **"CATCH! (+2)"** before the next card lands!
+
+### Server-Enforced House Rules
+- **Capped Stacking (+12 Max):** Stack **+2 on +2** and **Wild +4 on Wild +4**, strictly capped at **+12** so matches stay thrilling!
+- **Wild +4 Bluff & Challenge:** Target of an opening Wild +4 can **Accept (+4)** or **Challenge Bluff!** If the player secretly held the active color, **they draw 4 instead**; if innocent, the challenger draws **6**!
+- **2p Reverse = Skip** & optional **7-0 Chaos** *(7 swaps hands with a chosen rival; 0 rotates every hand in play direction!)*.`,
+      cardReferenceJson: [
+        {
+          name: "4 Colorblind-Safe Suits",
+          category: "Core Cards (0–9)",
+          icon: "game-chroma",
+          description:
+            "Every color pairs with a crisp corner emblem: ◆ Crimson, ● Cobalt, ▲ Emerald, and ★ Amber for 100% accessibility.",
+        },
+        {
+          name: "Stacking +2 & Wild +4 (Max +12)",
+          category: "Penalty Chains",
+          icon: "cf-stack",
+          description:
+            "Deflect +2 onto +2 or Wild +4 onto Wild +4 to pass a growing stack to the next rival — capped cleanly at +12!",
+        },
+        {
+          name: "Wild & Wild +4 Bluff Challenge",
+          category: "Mind Games",
+          icon: "cf-wild",
+          description:
+            "Pick any new active color! Victims of an opening Wild +4 can Challenge Bluff: guilty draws 4, innocent challenger draws 6!",
+        },
+        {
+          name: "Skip & Reverse (2p = Skip!)",
+          category: "Direction Control",
+          icon: "cf-reverse",
+          description:
+            "Reverse flips the glowing direction ring around the oval felt — and acts as an instant Skip in 2-player duels!",
+        },
+        {
+          name: "CHROMA! Arm & CATCH (+2)",
+          category: "Last-Card Callout",
+          icon: "cf-megaphone",
+          description:
+            "Pre-arm CHROMA! at 2 cards or shout it when dropping to 1 — catch forgetful rivals for +2 penalty cards!",
+        },
+        {
+          name: "7-0 Chaos Mode (Optional)",
+          category: "House Rule Twist",
+          icon: "star-gold",
+          description:
+            "Enable 7-0 in Host Settings so playing 7 swaps your hand with any rival and playing 0 rotates all hands!",
+        },
+      ],
+      faqJson: [
+        {
+          q: "How does the Wild +4 Challenge work?",
+          a: "If someone plays Wild +4 against you (when not already stacking), you can tap Challenge Bluff! The server secretly verifies whether they held a card matching the previous active color — if guilty, THEY draw 4 and you play; if innocent, you draw 6!",
+        },
+        {
+          q: "Can I stack a +2 on a Wild +4?",
+          a: "Stacking matches tiers: +2 stacks on +2, and Wild +4 stacks on Wild +4 — and any penalty stack caps cleanly at +12 max!",
+        },
+        {
+          q: "What does Reverse do in a 2-player Window Nook game?",
+          a: "In 2-player matches, Reverse acts canonically as a Skip so you immediately play again!",
+        },
+        {
+          q: "How does Arm CHROMA! work?",
+          a: "When you hold 2 cards, tap Arm CHROMA! before playing your card so you automatically shout CHROMA! the moment you hit 1 card — zero lag stress!",
+        },
+      ],
+      videoUrl: null,
+    },
+    {
+      id: "tut_sketch_relay_en",
+      gameSlug: "sketch-relay",
+      locale: "en",
+      summary:
+        "Pick from 5 creative drawing modes, write funny prompts, paint with Flood-Fill & Onion-Skin on the spiral sketchbook, and laugh through the synchronized Album Showcase!",
+      rulesMarkdown: `### Goal of the Game
+- Create hilarious visual telephone chains, speed knock-offs, doodle twists, or looping flipbook animations with friends or witty Café Practice Bots!
+
+### 5 Playable Studio Modes
+1. **Classic Telephone:** Write a funny prompt → Next player Draws it → Next player Guesses it → alternating around the circle!
+2. **Speed Knock-Off:** Write → Draw → Redraw the previous sketch faster and faster as the timer shrinks!
+3. **Sandwich:** Write → Draw → Draw again → Final Guess!
+4. **Finish the Doodle (Complement):** Draw starter lines → Next artist paints ON TOP of your locked strokes to twist the scene!
+5. **Flipbook Studio (Animation):** Paint frame by frame with translucent **Onion-Skin** ghosting, then watch your group's looping GIF-style animation!
+
+### Pro Sketchbook Tools & Album Showcase
+- **Full Studio Toolkit:** Pen (**B**), Eraser (**E**), real **Flood-Fill Bucket (G)**, Line (**L**), Rect (**R**), Ellipse (**O**), Eyedropper (**I**), Onion-Skin (**H**), 20-step **Undo/Redo (Ctrl+Z/Y)**, 18 swatches + Recent Colors!
+- **Dynamic Timer:** When enabled, the sprint countdown only triggers once the majority clicks **DONE!** (gated until at least 1 stroke is drawn so nobody skips blank!).
+- **Album Showcase:** Step through every chain together, fire live emoji reactions (**😂 🔥 🤯 🎨**), earn Superlative Awards, and **Download Comic Strip PNG**!`,
+      cardReferenceJson: [
+        {
+          name: "Pen, Shapes & Flood-Fill Bucket",
+          category: "Drawing Studio",
+          icon: "sr-bucket",
+          description:
+            "Every tool carries clear labels & hotkeys (B Pen, E Eraser, G Fill Bucket, L Line, R Rect, O Ellipse, I Eyedropper) plus touch support!",
+        },
+        {
+          name: "Onion-Skin & Flipbook Studio",
+          category: "Animation Mode",
+          icon: "sr-flipbook",
+          description:
+            "Toggle faint previous-frame ghosting (H) to draw smooth collaborative animations that loop at 2/4/6 FPS in the Showcase!",
+        },
+        {
+          name: "5 Always-Visible Mode Presets",
+          category: "Setup Options",
+          icon: "game-sketch",
+          description:
+            "Telephone, Speed Knock-Off, Sandwich, Finish the Doodle, and Flipbook Studio — each with clear flow pills & Estimated Duration.",
+        },
+        {
+          name: "Dynamic Timer & Inspire Me",
+          category: "Pacing Helpers",
+          icon: "sr-brush",
+          description:
+            "Stuck for an idea? Hit Inspire Me for a cozy prompt! Dynamic Timer waits calmly until the majority clicks DONE!",
+        },
+        {
+          name: "Album Showcase & Reactions",
+          category: "Grand Reveal",
+          icon: "sr-album",
+          description:
+            "Watch each sketchbook unfold synchronously with 😂 🔥 🤯 🎨 reactions, Fun Superlative Awards, and 1-click Comic Strip PNG export!",
+        },
+        {
+          name: "Café Practice Bots",
+          category: "Solo & Fill-In",
+          icon: "star-gold",
+          description:
+            "Bots write funny prompts, sketch recognizable vector doodles (cats, rockets, pizza, castles & more), guess creatively, and react in the Showcase!",
+        },
+      ],
+      faqJson: [
+        {
+          q: "Can I play Sketch Relay solo or with just 1 friend?",
+          a: "Yes! Add Café Practice Bots at any table (or launch Guided Practice) — bots write prompts, draw charming doodles, guess your drawings, and react in the Album Showcase!",
+        },
+        {
+          q: "Why is my DONE! button disabled on a drawing round?",
+          a: "DONE! unlocks automatically once you paint at least 1 stroke so nobody accidentally submits a blank canvas!",
+        },
+        {
+          q: "Can I save our funny drawing chains after the match?",
+          a: "Absolutely! Click Download Comic Strip PNG inside the Album Showcase to export the whole chain (or individual drawings) cleanly.",
+        },
+        {
+          q: "What does Dynamic Timer do?",
+          a: "Instead of rushing slow drawers right away, Dynamic Timer waits calmly until more than half the room clicks DONE!, then starts a brisk final sprint clock!",
+        },
+      ],
+      videoUrl: null,
+    },
+    {
+      id: "tut_bistro_pass_en",
+      gameSlug: "bistro-pass",
+      locale: "en",
+      summary:
+        "Work together around the circular kitchen! Plate matching ingredients (1-tap Prep in Waves 2–3), pass others Left or Right around the ring, keep counters clear, and earn 3 Michelin Stars!",
+      rulesMarkdown: `### Goal of the Game
+- **Pure Co-op Teamwork:** Clear **3 Dinner Service Waves** *(Wave 1: Appetizers · Wave 2: Main Courses + 1-Tap Prep · Wave 3: Grand Dessert Rush)* before your team loses all **5 Shared Kitchen Hearts**!
+- Finish with **5/4/1+ Hearts** to earn a **3-Star, 2-Star, or 1-Star Michelin Café Rating** plus MVP Awards!
+
+### Circular Supply-Chain Actions
+1. **Check Your Dish Ticket:** Your active timed recipe needs 2–4 ingredients, while your Pantry Chute mostly drops items needed by OTHER chefs around the ring!
+2. **Pass Left (←) or Pass Right (→):** Slide ingredients to your adjacent neighbors along the shortest path around the circle.
+3. **1-Tap Prep & Plate:** When a needed ingredient reaches your 6-slot Prep Counter, tap **Plate**! In Waves 2 & 3, tap amber **Chop / Sear** once to prep it first!
+4. **Compost Clutter:** Never let your 6-slot counter hit **6/6 FULL** — a full counter blocks incoming passes from teammates! Tap **Compost** on unneeded items to stay open.
+
+### Online Co-op Upgrades
+- **Supply-Chain Compass:** On in **Cozy Service** *(off in **Chaos Rush**)* — displays a subtle **←** or **→** badge showing the shortest route to whichever chef needs that ingredient!
+- **Shout Pills & Neighbor Badges:** Tap missing ingredients on your ticket or 1-click Shout Pills to call out live requests!`,
+      cardReferenceJson: [
+        {
+          name: "Timed Dish Tickets (3 Waves)",
+          category: "Team Orders",
+          icon: "bp-dish",
+          description:
+            "Complete Appetizers, Main Courses, and Grand Desserts before timers expire — each expired ticket costs 1 shared Kitchen Heart!",
+        },
+        {
+          name: "Circular Pass Lanes (← / →)",
+          category: "Supply Chain",
+          icon: "bp-pass",
+          description:
+            "Every chef sits in a ring (Left ↔ You ↔ Right). Pass ingredients clockwise or counter-clockwise along the shortest route!",
+        },
+        {
+          name: "1-Tap Prep (Chop / Sear)",
+          category: "Waves 2 & 3",
+          icon: "bp-prep",
+          description:
+            "Ingredients with an amber Prep badge take 1 crisp click to Chop or Sear before plating — you can even pre-prep items for teammates!",
+        },
+        {
+          name: "6-Slot Prep Counter & Compost",
+          category: "Workspace",
+          icon: "game-bistro",
+          description:
+            "Hold up to 6 ingredients. A 6/6 full counter blocks incoming passes — Compost clutter quickly to keep the kitchen flowing!",
+        },
+        {
+          name: "5 Kitchen Hearts & Michelin Stars",
+          category: "Victory Rating",
+          icon: "bp-heart",
+          description:
+            "Protect all 5 shared Hearts across 3 Waves to earn up to 3 Michelin Café Stars plus Top Plater, Relay Hero & Cleanest Counter MVPs!",
+        },
+        {
+          name: "Supply Compass & Shout Pills",
+          category: "Co-op Signals",
+          icon: "tool-compass",
+          description:
+            "Cozy Service shows shortest ←/→ compass hints on every ingredient; tap Shout Pills or ticket items to ping teammates without voice chat!",
+        },
+      ],
+      faqJson: [
+        {
+          q: "Why does my pantry keep dropping ingredients I don't need?",
+          a: "That's the joyful core of Bistro Pass! Each chef's chute deliberately drops ingredients needed by OTHER chefs around the ring so the team must relay them Left and Right!",
+        },
+        {
+          q: "What happens when a neighbor's counter says FULL (6/6)?",
+          a: "You cannot pass to them until they Plate, Pass, or Compost at least 1 item to open a slot — hit the 'Counter Full!' Shout Pill or relay around the other direction!",
+        },
+        {
+          q: "What is the difference between Cozy Service and Chaos Rush?",
+          a: "Cozy Service turns ON the Supply-Chain Compass arrows (← / →) on every counter item so routing is crystal clear. Chaos Rush disables the compass for pure communication mayhem!",
+        },
+        {
+          q: "Can we lose to bad luck if a needed ingredient never spawns?",
+          a: "Never! Our Anti-Softlock Pantry Spawner monitors active dish tickets and guarantees missing ingredients periodically drop onto teammates' counters.",
+        },
+      ],
+      videoUrl: null,
+    },
+    {
+      id: "tut_skillet_rush_en",
+      gameSlug: "skillet-rush",
+      locale: "en",
+      summary:
+        "Cook in a brand-new BFS-validated random kitchen every match! Chop, sear, boil, bake, wash dirty plates, douse fires, and toss ingredients across counters in Co-op or Mirrored Versus!",
+      rulesMarkdown: `### Goal of the Game
+- **Co-op Kitchen (1–4p + Bots):** Serve tickets before time runs out to hit **difficulty-normalized 1–3★ star targets** calibrated automatically from your random kitchen's walking distance!
+- **Mirrored Versus (1v1 / 2v2):** Both teams get **identically mirrored random kitchens** and the **exact same order sequence** — highest total tips wins with zero RNG advantage!
+
+### Controls (Desktop & Touch)
+- **Move:** \`WASD\` / Arrow Keys *(or Touch Virtual Joystick)*
+- **Grab / Drop / Plate / Serve:** \`Space\` *(or Grab / Serve button)*
+- **Chop / Wash / Extinguish / Throw:** Hold or tap \`E\` *(tapping \`E\` while holding a raw/chopped ingredient tosses it across counters!)*
+- **Dash:** \`Shift\` *(zip past teammates smoothly with soft bump-past!)*
+
+### Fair Procedural Randomization
+1. **6-Second Blueprint Preview:** Every shift opens with labeled station tags (\`SERVE\`, \`SINK\`, \`CHOP\`, \`STOVE\`, \`OVEN\`) so everyone learns the random kitchen together.
+2. **4 Cuisine Packs:** *Café Burgers*, *Hearth Soups*, *Sushi Bar*, and *Bistro Pasta & Pizza* — every spawned station matches the active menu.
+3. **Halfway Kitchen Twist:** At 50% time, a dynamic twist activates (*Belt Flip*, *Dinner Rush +50% tips*, *VIP 2× Tickets*, or *Sliding Pass*).
+4. **Seed Replay:** Every kitchen displays a **Seed Code** (\`SR-XXXX\`) — choose **Replay Same Kitchen** or **New Random Kitchen** on the results screen!`,
+      cardReferenceJson: [
+        {
+          name: "6 Spatial Kitchen Archetypes",
+          category: "Fair Randomizer",
+          icon: "game-skillet",
+          description:
+            "Central Island, Pass-Through Window, Twin Wings, Conveyor Hall, Split Counter & Corner Flow — all verified by BFS reachability & distance budgets!",
+        },
+        {
+          name: "Chop, Sear, Boil & Brick Oven",
+          category: "Core Cooking",
+          icon: "srush-skillet",
+          description:
+            "Chop raw veggies/patties on boards, sear in skillets, simmer soups/rice/pasta in pots, or bake topped pizza plates in the brick oven!",
+        },
+        {
+          name: "Dirty Plates & Dish Sink",
+          category: "Kitchen Flow",
+          icon: "srush-plate",
+          description:
+            "Served dishes return dirty at Plate Return — drop them into the blue Sink and hold E to wash fresh clean plates!",
+        },
+        {
+          name: "Overcook Fire & Extinguisher",
+          category: "Hazard Control",
+          icon: "srush-fire",
+          description:
+            "Pull finished pans and ovens before the warning bar maxes out! If fire ignites, grab the red Extinguisher and hold E before it spreads!",
+        },
+        {
+          name: "Ingredient Throwing & Dash",
+          category: "Speed Tech",
+          icon: "srush-dash",
+          description:
+            "Press E while holding a raw or chopped ingredient to toss it over pass counters or straight into pots — and Shift to Dash!",
+        },
+        {
+          name: "Leftmost Tip Streak & Halfway Twist",
+          category: "Scoring",
+          icon: "star-gold",
+          description:
+            "Serve the leftmost ticket first to chain ×1–×4 Tip Streaks, then ride the halfway twist for massive VIP or Dinner Rush payouts!",
+        },
+      ],
+      faqJson: [
+        {
+          q: "How does random kitchen generation stay fair without hand-made stages?",
+          a: "Every random layout starts from 6 tested spatial archetypes, shuffles stations within validated zones, and passes a BFS reachability & path-distance check. In Co-op, star thresholds auto-scale to path length; in Versus, Red and Blue get exact mirror kitchens with identical order decks!",
+        },
+        {
+          q: "How do I throw an ingredient to a teammate?",
+          a: "Hold any raw or chopped ingredient, face toward a counter, teammate, or soup pot, and tap E (or Chop / Throw). Teammates with empty hands catch it automatically!",
+        },
+        {
+          q: "Can we replay the same random kitchen to beat our score?",
+          a: "Yes! Every match shows its Seed Code (SR-XXXX) in the top bar, and the post-match screen offers both 'Replay Same Kitchen' and 'New Random Kitchen'!",
+        },
+        {
+          q: "What happens if we play Mirrored Versus with 3 players?",
+          a: "Skillet Rush automatically adds an AI Sous-Chef Bot to balance the 1-player side so both kitchens have equal 2v2 headcount!",
+        },
+      ],
+      videoUrl: null,
+    },
+  ];
+
+  for (const tut of extraTutorials) {
+    await db
+      .insert(schema.gameTutorials)
+      .values(tut)
+      .onConflictDoUpdate({
+        target: schema.gameTutorials.id,
+        set: {
+          summary: tut.summary,
+          rulesMarkdown: tut.rulesMarkdown,
+          cardReferenceJson: tut.cardReferenceJson,
+          faqJson: tut.faqJson,
+        },
+      });
+  }
 }

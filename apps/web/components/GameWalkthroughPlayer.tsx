@@ -1327,6 +1327,359 @@ function LanternWatchStage({ sceneId, p }: { sceneId: string; p: number }) {
   );
 }
 
+function GrandPromenadeStage({ sceneId, p }: { sceneId: string; p: number }) {
+  if (sceneId === "gp-ch-2") {
+    const revealed = p > 0.52;
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 py-3 text-oat-50">
+        <div className="flex items-center gap-2.5">
+          {[
+            { name: "You", bid: "$240", win: true },
+            { name: "Maple Fox", bid: "$190", win: false },
+            { name: "Latte Owl", bid: "$215", win: false },
+          ].map((b) => (
+            <div
+              key={b.name}
+              className={`rounded-2xl border-2 px-3 py-2 text-center transition-all duration-500 ${
+                revealed && b.win
+                  ? "scale-105 border-amberwarm-400 bg-amberwarm-100 text-espresso"
+                  : "border-white/20 bg-white/10 text-oat-100"
+              }`}
+            >
+              <div className="text-[10px] font-bold">{b.name}</div>
+              <div className="font-display text-sm font-black">{revealed ? b.bid : "Sealed"}</div>
+            </div>
+          ))}
+        </div>
+        <div className="inline-flex items-center gap-1.5 rounded-full bg-[#2B6E5B] px-3 py-1 text-[11px] font-extrabold text-amberwarm-100">
+          <GameIcon name="gp-auction" className="h-4 w-4" />
+          {revealed ? "Highest Sealed Bid Wins the Deed!" : "Simultaneous 1-Shot Sealed Auction..."}
+        </div>
+      </div>
+    );
+  }
+  if (sceneId === "gp-ch-3") {
+    const hotel = p > 0.58;
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 py-3 text-oat-50">
+        <div className="flex items-center gap-2">
+          {[1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className={`rounded-xl border-2 px-3 py-2 text-center transition-all ${
+                hotel
+                  ? "border-amberwarm-400 bg-rose-900/70"
+                  : p > n * 0.16
+                    ? "border-emerald-400 bg-emerald-950/70"
+                    : "border-white/15 bg-white/5 opacity-40"
+              }`}
+            >
+              <GameIcon name={hotel ? "gp-hotel" : "game-promenade"} className="mx-auto h-6 w-6" />
+              <div className="mt-1 text-[10px] font-extrabold">{hotel ? "Grand Hotel" : `Shop ${n}`}</div>
+            </div>
+          ))}
+        </div>
+        <div className="text-xs font-bold text-amberwarm-100">
+          {hotel ? "3 Shops Upgrade → Gleaming Grand Hotel Rent!" : "Complete a Color District → Build Evenly!"}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 py-3 text-oat-50">
+      <div className="flex items-center gap-3 rounded-2xl border-2 border-emerald-400/50 bg-[#1E5245] px-4 py-3 shadow-lg">
+        <GameIcon name={sceneId === "gp-ch-4" ? "gp-gazette" : "game-promenade"} className="h-9 w-9" />
+        <div className="text-left">
+          <div className="text-[10px] font-extrabold uppercase tracking-wider text-amberwarm-100">
+            Sunlit Boulevard · 24 Spaces
+          </div>
+          <div className="font-display text-sm font-black">
+            {sceneId === "gp-ch-4"
+              ? "1-Click Cash + Deed Trades & Choice Events"
+              : "Race to $2,500 Quick or $4,000 Classic Net Worth!"}
+          </div>
+        </div>
+      </div>
+      <div className="flex gap-2 text-[11px] font-extrabold">
+        <span className="rounded-full bg-amberwarm-400 px-3 py-0.5 text-espresso">Start +$300</span>
+        <span className="rounded-full bg-white/15 px-3 py-0.5 text-oat-100">Market Plaza +$100</span>
+      </div>
+    </div>
+  );
+}
+
+function GildedDeedsStage({ sceneId, p }: { sceneId: string; p: number }) {
+  if (sceneId === "gd-ch-4") {
+    const countered = p > 0.45;
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 py-3 text-oat-50">
+        <div className="flex items-center gap-3">
+          <div className="rounded-2xl border-2 border-amberwarm-400 bg-[#5A2D0C] px-3 py-2 text-center">
+            <GameIcon name="gd-dealbreaker" className="mx-auto h-7 w-7" />
+            <div className="mt-1 text-[10px] font-extrabold">Deal Breaker!</div>
+          </div>
+          <ChevronRight className="h-5 w-5 text-amberwarm-400" />
+          <div
+            className={`rounded-2xl border-2 px-3 py-2 text-center transition-all duration-500 ${
+              countered
+                ? "scale-110 border-rose-400 bg-rose-900 shadow-lg"
+                : "border-white/20 bg-white/10 opacity-45"
+            }`}
+          >
+            <GameIcon name="gd-nodeal" className="mx-auto h-7 w-7" />
+            <div className="mt-1 text-[10px] font-extrabold">NO DEAL!</div>
+          </div>
+        </div>
+        <div className="text-xs font-bold text-amberwarm-100">
+          {countered ? "Blocked! Attackers can even counter back with their own No Deal!" : "Reaction Window Open..."}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 py-3 text-oat-50">
+      <div className="flex items-center gap-2.5">
+        {(
+          [
+            ["gd-bank", "Bank Shield"],
+            ["gd-wild", "Free Wild Moves"],
+            ["game-deeds", "3 Full Sets"],
+          ] as const
+        ).map(([icon, label], idx) => (
+          <div
+            key={label}
+            className={`rounded-2xl border-2 px-3 py-2 text-center transition-all ${
+              p > idx * 0.28
+                ? "border-amberwarm-400 bg-[#7C3F12]/90 shadow"
+                : "border-white/15 bg-white/5 opacity-55"
+            }`}
+          >
+            <GameIcon name={icon} className="mx-auto h-7 w-7" />
+            <div className="mt-1 text-[10px] font-extrabold">{label}</div>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-full bg-amberwarm-400 px-3.5 py-1 text-[11px] font-extrabold text-espresso">
+        {sceneId === "gd-ch-5"
+          ? "Auto-Select Minimum: Zero Accidental Overpays!"
+          : "Draw 2 (or 5 Empty!) · Play up to 3 Cards · First to 3 Sets!"}
+      </div>
+    </div>
+  );
+}
+
+function ChromaFlipStage({ sceneId, p }: { sceneId: string; p: number }) {
+  if (sceneId === "cf-ch-2") {
+    const stack = p < 0.3 ? "+2" : p < 0.65 ? "+4" : "+6 (Max +12!)";
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 py-3 text-oat-50">
+        <div className="flex items-center gap-2">
+          <GameIcon name="cf-stack" className="h-10 w-10" />
+          <div className="rounded-2xl border-2 border-amberwarm-400 bg-[#C93B3B] px-4 py-2 font-display text-lg font-black text-white shadow-lg">
+            {stack}
+          </div>
+        </div>
+        <div className="text-xs font-bold text-oat-100">
+          Deflect +2 on +2 &amp; Wild +4 on +4 — cleanly capped at +12 max!
+        </div>
+      </div>
+    );
+  }
+  if (sceneId === "cf-ch-4") {
+    const armed = p > 0.4;
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 py-3 text-oat-50">
+        <div
+          className={`inline-flex items-center gap-2 rounded-2xl border-2 px-4 py-2.5 font-display text-base font-black transition-all ${
+            armed
+              ? "scale-105 border-amberwarm-400 bg-amberwarm-400 text-espresso shadow-lg"
+              : "border-white/25 bg-white/10 text-oat-100"
+          }`}
+        >
+          <GameIcon name="cf-megaphone" className="h-6 w-6" />
+          {armed ? "CHROMA! ARMED ✓" : "2 Cards Left → Tap Arm CHROMA!"}
+        </div>
+        <div className="text-xs font-bold text-oat-200">
+          Forget at 1 card? Any rival smashes CATCH! (+2) before the next play!
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 py-3 text-oat-50">
+      <div className="flex items-center gap-2">
+        {(
+          [
+            ["◆", "bg-[#E04F45]"],
+            ["●", "bg-[#3B82F6]"],
+            ["▲", "bg-[#28965A]"],
+            ["★", "bg-[#F4B93B] text-espresso"],
+          ] as const
+        ).map(([sym, cls], i) => (
+          <div
+            key={sym}
+            className={`flex h-14 w-11 items-center justify-center rounded-xl border-2 border-white text-xl font-black shadow transition-transform ${cls} ${
+              Math.floor(p * 4) === i ? "-translate-y-1.5 scale-110" : ""
+            }`}
+          >
+            {sym}
+          </div>
+        ))}
+      </div>
+      <div className="text-xs font-extrabold text-amberwarm-100">
+        {sceneId === "cf-ch-3"
+          ? "Wild +4 Bluff Challenge: Guilty +4 · Innocent Challenger +6!"
+          : "Colorblind-Safe Suits · 2p Reverse = Skip · Optional 7-0 Chaos!"}
+      </div>
+    </div>
+  );
+}
+
+function SketchRelayStage({ sceneId, p }: { sceneId: string; p: number }) {
+  const stepIdx = Math.min(2, Math.floor(p * 3));
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 py-3 text-oat-50">
+      <div className="flex items-center gap-2.5">
+        {(
+          [
+            ["sr-brush", "1. Prompt"],
+            ["sr-bucket", "2. Sketch + Fill"],
+            ["sr-album", "3. Showcase PNG"],
+          ] as const
+        ).map(([icon, label], idx) => (
+          <div
+            key={label}
+            className={`rounded-2xl border-2 px-3 py-2 text-center transition-all ${
+              idx <= stepIdx
+                ? "border-amberwarm-400 bg-[#6E46A8] shadow-md"
+                : "border-white/15 bg-white/10 opacity-50"
+            }`}
+          >
+            <GameIcon name={icon} className="mx-auto h-7 w-7" />
+            <div className="mt-1 text-[10px] font-extrabold">{label}</div>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-full bg-white/15 px-3.5 py-1 text-[11px] font-extrabold text-amberwarm-100">
+        {sceneId === "sr-ch-4"
+          ? "Onion-Skin (H) → Collaborative Looping Flipbooks (2/4/6 FPS)!"
+          : "5 Modes · Flood-Fill (G) · Dynamic Timer · Café Practice Bots!"}
+      </div>
+    </div>
+  );
+}
+
+function BistroPassStage({ sceneId, p }: { sceneId: string; p: number }) {
+  const passed = p > 0.45;
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 py-3 text-oat-50">
+      <div className="flex items-center gap-3">
+        <div className="rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5 text-[10px] font-extrabold">
+          ← Left Chef
+        </div>
+        <div
+          className={`flex items-center gap-2 rounded-2xl border-2 px-3.5 py-2 transition-all ${
+            passed
+              ? "border-amberwarm-400 bg-[#C85A32] shadow-lg"
+              : "border-emerald-400 bg-[#28684A]"
+          }`}
+        >
+          <GameIcon name={sceneId === "bp-ch-3" ? "bp-prep" : "bp-pass"} className="h-7 w-7" />
+          <div className="text-left">
+            <div className="text-xs font-black">
+              {sceneId === "bp-ch-3"
+                ? passed
+                  ? "Plated! +Combo"
+                  : "1-Tap Chop/Sear"
+                : passed
+                  ? "Relayed → Right!"
+                  : "Supply Compass →"}
+            </div>
+            <div className="text-[9.5px] font-bold text-amberwarm-100">5 Hearts · 3 Waves</div>
+          </div>
+        </div>
+        <div className="rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5 text-[10px] font-extrabold">
+          Right Chef →
+        </div>
+      </div>
+      <div className="text-xs font-bold text-oat-100">
+        {sceneId === "bp-ch-4"
+          ? "Keep 6-Slot Counter Clear · Tap Shout Pills to Coordinate!"
+          : "Clear All 3 Dinner Waves Together for 3 Michelin Café Stars!"}
+      </div>
+    </div>
+  );
+}
+
+function SkilletRushStage({ sceneId, p }: { sceneId: string; p: number }) {
+  const active = p > 0.48;
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 py-3 text-oat-50">
+      <div className="flex items-center gap-2.5">
+        <div className="rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5 text-[10px] font-extrabold">
+          {sceneId === "srush-ch-5" ? "Red Kitchen" : "Crate → Chop"}
+        </div>
+        <div
+          className={`flex items-center gap-2 rounded-2xl border-2 px-3.5 py-2 transition-all ${
+            sceneId === "srush-ch-3" && !active
+              ? "border-red-400 bg-red-600/80 shadow-lg"
+              : active
+                ? "border-amberwarm-400 bg-[#D94826] shadow-lg"
+                : "border-emerald-400 bg-[#28684A]"
+          }`}
+        >
+          <GameIcon
+            name={
+              sceneId === "srush-ch-3"
+                ? "srush-fire"
+                : sceneId === "srush-ch-4"
+                  ? "srush-plate"
+                  : sceneId === "srush-ch-2"
+                    ? "srush-skillet"
+                    : "game-skillet"
+            }
+            className="h-7 w-7"
+          />
+          <div className="text-left">
+            <div className="text-xs font-black">
+              {sceneId === "srush-ch-1"
+                ? active
+                  ? "6s Blueprint Ready!"
+                  : "Seed SR-4821 · BFS Fair"
+                : sceneId === "srush-ch-2"
+                  ? active
+                    ? "Plated & Served! +25"
+                    : "Chop (E) → Skillet"
+                  : sceneId === "srush-ch-3"
+                    ? active
+                      ? "Extinguished & Washed!"
+                      : "Throw (E) · Watch Fire!"
+                    : sceneId === "srush-ch-4"
+                      ? active
+                        ? "VIP 2× + ×4 Tip Streak!"
+                        : "Halfway Shift Twist!"
+                      : active
+                        ? "Replay Seed or New!"
+                        : "Co-op ★ & Mirrored VS"}
+            </div>
+            <div className="text-[9.5px] font-bold text-amberwarm-100">
+              6 Archetypes · 4 Cuisines · AI Sous-Chefs
+            </div>
+          </div>
+        </div>
+        <div className="rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5 text-[10px] font-extrabold">
+          {sceneId === "srush-ch-5" ? "Blue Mirror" : "Plate → Serve"}
+        </div>
+      </div>
+      <div className="text-xs font-bold text-oat-100">
+        {sceneId === "srush-ch-3"
+          ? "Throw raw/chopped items with E · Wash Dirty Plates at the Sink!"
+          : "Space Grab/Plate/Serve · E Chop/Throw/Wash/Extinguish · Shift Dash!"}
+      </div>
+    </div>
+  );
+}
+
 function renderGameStage(slug: SupportedGameSlug, sceneId: string, progress: number) {
   if (slug === "hearthvale") {
     return <HearthvaleStage sceneId={sceneId} p={progress} />;
@@ -1345,6 +1698,24 @@ function renderGameStage(slug: SupportedGameSlug, sceneId: string, progress: num
   }
   if (slug === "lantern-watch") {
     return <LanternWatchStage sceneId={sceneId} p={progress} />;
+  }
+  if (slug === "grand-promenade") {
+    return <GrandPromenadeStage sceneId={sceneId} p={progress} />;
+  }
+  if (slug === "gilded-deeds") {
+    return <GildedDeedsStage sceneId={sceneId} p={progress} />;
+  }
+  if (slug === "chroma-flip") {
+    return <ChromaFlipStage sceneId={sceneId} p={progress} />;
+  }
+  if (slug === "sketch-relay") {
+    return <SketchRelayStage sceneId={sceneId} p={progress} />;
+  }
+  if (slug === "bistro-pass") {
+    return <BistroPassStage sceneId={sceneId} p={progress} />;
+  }
+  if (slug === "skillet-rush") {
+    return <SkilletRushStage sceneId={sceneId} p={progress} />;
   }
   return <TreasureTrailsStage sceneId={sceneId} p={progress} />;
 }
@@ -1524,7 +1895,7 @@ export function GameWalkthroughPlayer({
         {/* Interactive Animated Stage */}
         <div
           onClick={handleTogglePlay}
-          className="relative z-10 flex flex-1 cursor-pointer items-center justify-center py-2"
+          className="clip-stage relative z-10 flex flex-1 cursor-pointer items-center justify-center py-2"
         >
           {renderGameStage(gameSlug, activeChapter.id, chapterProgress)}
 
@@ -1749,7 +2120,7 @@ export function GameShortClipsPlayer({
     <div className="space-y-4">
       {/* Spotlight Looping Clip + Structured Explanation */}
       <div className="overflow-hidden rounded-2xl border-2 border-oat-300 bg-white shadow-sm">
-        <div className="grid md:grid-cols-12">
+        <div className="clip-layout grid md:grid-cols-12">
           {/* Left: Looping Visual Clip Stage */}
           <div className="flex flex-col justify-between bg-gradient-to-br from-[#3C2A22] via-[#2F211B] to-[#1F1612] md:col-span-7">
             <div className="flex items-center justify-between px-3.5 pt-3">
@@ -1762,7 +2133,7 @@ export function GameShortClipsPlayer({
               </span>
             </div>
 
-            <div className="flex min-h-[190px] items-center justify-center py-2">
+            <div className="clip-stage flex min-h-[190px] items-center justify-center py-2">
               {renderGameStage(gameSlug, activeClip.id, progress)}
             </div>
 

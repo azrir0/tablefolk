@@ -164,6 +164,7 @@ export function DawnspireHandCard({
   return (
     <button
       type="button"
+      aria-pressed={selected}
       onClick={onSelect}
       className={`group relative flex w-[132px] shrink-0 flex-col justify-between overflow-hidden rounded-2xl border-2 bg-white text-left transition short:w-[120px] short:rounded-xl ${
         selected

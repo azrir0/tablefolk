@@ -191,6 +191,47 @@ class CozySoundEngine {
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((n, i) => this.playTone(n, 0.32, "triangle", 0.09, i * 0.11));
   }
+
+  /** Contextual co-op ping beacon (warm chime for normal ping, double-bell for urgent!) */
+  public playPingBeacon(urgent = false) {
+    if (urgent) {
+      this.playTone(880, 0.1, "triangle", 0.09, 0, 1046.5);
+      this.playTone(987.77, 0.12, "triangle", 0.095, 0.1, 1174.66);
+      this.playTone(880, 0.14, "sine", 0.08, 0.21);
+    } else {
+      this.playTone(659.25, 0.09, "sine", 0.07, 0, 880);
+      this.playTone(987.77, 0.16, "triangle", 0.065, 0.06);
+    }
+  }
+
+  /** Playful expressive chef callout cue (like Overcooked / cozy café bell barks) */
+  public playShoutCue(urgent = false) {
+    if (urgent) {
+      this.playTone(740, 0.09, "sawtooth", 0.055, 0, 920);
+      this.playTone(987.77, 0.12, "triangle", 0.08, 0.08, 784);
+    } else {
+      this.playTone(523.25, 0.07, "triangle", 0.065, 0, 680);
+      this.playTone(784, 0.11, "sine", 0.06, 0.065);
+    }
+  }
+
+  /** Crisp ticket-pin click when claiming or unclaiming a co-op order */
+  public playOrderClaim() {
+    this.playTone(587.33, 0.07, "triangle", 0.07, 0, 784);
+    this.playTone(880, 0.11, "sine", 0.06, 0.05);
+  }
+
+  /** Gentle chime when joining/leaving built-in Café Table Voice */
+  public playVoiceJoin() {
+    this.playTone(440, 0.09, "sine", 0.065, 0);
+    this.playTone(554.37, 0.1, "sine", 0.065, 0.07);
+    this.playTone(659.25, 0.16, "sine", 0.07, 0.14);
+  }
+
+  public playVoiceLeave() {
+    this.playTone(523.25, 0.09, "sine", 0.06, 0);
+    this.playTone(392, 0.15, "sine", 0.055, 0.08);
+  }
 }
 
 export const soundEngine = new CozySoundEngine();

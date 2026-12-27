@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9A3B1E"/>
+      <stop offset="52%" stop-color="#D46A3C"/>
+      <stop offset="100%" stop-color="#F5C36A"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="400" fill="url(#bg)"/>
+  <!-- Cozy Checkered Bistro Accent Strip -->
+  <rect x="0" y="296" width="600" height="104" fill="#FFF7E6" fill-opacity="0.22"/>
+  <!-- Left & Right Pass Arrows -->
+  <path d="M126 196H58M84 166L54 196L84 226" fill="none" stroke="#FFF8EC" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" opacity="0.88"/>
+  <path d="M474 196H542M516 166L546 196L516 226" fill="none" stroke="#FFF8EC" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" opacity="0.88"/>
+  <!-- Golden Cloche Platter & Chef Hat -->
+  <g transform="translate(174 86)">
+    <!-- Platter Base -->
+    <ellipse cx="126" cy="194" rx="118" ry="34" fill="#FFFDF7" stroke="#3B2B26" stroke-width="5"/>
+    <!-- Dome -->
+    <path d="M36 186C36 116 74 74 126 74C178 74 216 116 216 186Z" fill="#F4C145" stroke="#3B2B26" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M68 158C74 122 96 98 122 94" fill="none" stroke="#FFF7D6" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="126" cy="60" r="16" fill="#FFFDF7" stroke="#3B2B26" stroke-width="5"/>
+    <!-- Floating Ingredients -->
+    <circle cx="24" cy="96" r="24" fill="#E04F45" stroke="#3B2B26" stroke-width="4"/>
+    <path d="M16 74L24 82L32 74" fill="none" stroke="#28965A" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="228" cy="94" r="24" fill="#529B76" stroke="#3B2B26" stroke-width="4"/>
+    <circle cx="228" cy="94" r="10" fill="#D5EDD9"/>
+  </g>
+  <!-- 3 Michelin Stars -->
+  <g fill="#FDE047" stroke="#3B2B26" stroke-width="3" stroke-linejoin="round">
+    <polygon points="244,322 250,336 265,338 254,348 257,363 244,355 231,363 234,348 223,338 238,336"/>
+    <polygon points="300,314 307,330 324,332 311,343 315,360 300,351 285,360 289,343 276,332 293,330"/>
+    <polygon points="356,322 362,336 377,338 366,348 369,363 356,355 343,363 346,348 335,338 350,336"/>
+  </g>
+</svg>

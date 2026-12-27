@@ -1,5 +1,9 @@
 "use client";
 
+import { VoiceChatDock } from "./VoiceChatDock";
+
+import { MatchResults, LeaveMatchButton } from "./MatchPanels";
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Client as ColyseusClient, type Room } from "colyseus.js";
 import {
@@ -261,6 +265,7 @@ function HearthvaleChatPanel({
         className="flex gap-1.5 border-t border-oat-200 p-2"
       >
         <input
+          aria-label="Chat message"
           type="text"
           value={chatInput}
           onChange={(e) => onChatInputChange(e.target.value)}
@@ -269,7 +274,7 @@ function HearthvaleChatPanel({
           className="flex-1 rounded-xl border border-oat-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-sage-500"
         />
         <button
-          type="submit"
+          type="submit" aria-label="Send chat message"
           className="rounded-xl bg-sage-500 p-2 text-white hover:bg-sage-700"
         >
           <Send className="h-3.5 w-3.5" />
@@ -940,6 +945,10 @@ export function HearthvaleOverlay({
 
   const secondsLeft = Math.max(0, Math.ceil((turnEndsAt - nowMs) / 1000));
 
+  const previewValidRotCount = previewSpot
+    ? validPlacementsMap.get(tileKey(previewSpot.x, previewSpot.y))?.length ?? 1
+    : 0;
+
   const statusHintText = !pub
     ? ""
     : markerMode
@@ -947,10 +956,10 @@ export function HearthvaleOverlay({
       : !isMyTurn
       ? `Waiting for ${nameOf(pub.activePlayerId)}...`
       : isPlaceFolkStep
-        ? "Tap a glowing pin on your new tile to place Folk — or tap Skip!"
+        ? "Choose a person, then claim a numbered feature or skip."
         : previewSpot
-          ? "Tap Rotate 90° (or tap tile again) to spin, then Confirm!"
-          : "Tap any glowing green + spot on the valley map to preview your tile.";
+          ? previewValidRotCount > 1 ? "Rotate to another valid position or place this tile." : "Only one rotation fits. Place this tile or cancel."
+          : "Choose a highlighted space to preview a tile.";
 
   if (!pub) {
     return (
@@ -991,16 +1000,12 @@ export function HearthvaleOverlay({
     );
   }
 
-  const previewValidRotCount = previewSpot
-    ? validPlacementsMap.get(tileKey(previewSpot.x, previewSpot.y))?.length ?? 1
-    : 0;
-
   return (
     <div className="fixed inset-0 z-40 flex h-[100dvh] flex-col overflow-hidden bg-[#2D241E] text-espresso">
       {/* Compact Responsive Header */}
       <header
         data-tour="hv-header"
-        className="shrink-0 border-b border-oat-300/20 bg-oat-50 px-2.5 py-1.5 shadow-sm sm:px-4 sm:py-2.5 short:px-2.5 short:py-1"
+        className="match-toolbar shrink-0 border-b border-oat-300/20 bg-oat-50 px-2.5 py-1.5 shadow-sm sm:px-4 sm:py-2.5 short:px-2.5 short:py-1"
       >
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5 short:gap-1.5">
@@ -1051,6 +1056,8 @@ export function HearthvaleOverlay({
             {!isSpectator && pub.phase === "IN_PROGRESS" && (
               <button
                 type="button"
+                aria-pressed={markerMode}
+                aria-label="Mark board"
                 onClick={() => setMarkerMode((v) => !v)}
                 title="Draw or tap-ping on the valley so everyone can see!"
                 className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1 text-[10px] font-extrabold shadow-sm transition sm:px-2.5 sm:py-1.5 sm:text-xs short:px-2 short:py-1 short:text-[11px] ${
@@ -1107,16 +1114,18 @@ export function HearthvaleOverlay({
               <span className="hidden sm:inline">Rules</span>
             </button>
 
-            <button
+            <VoiceChatDock />
+            <LeaveMatchButton
               type="button"
-              onClick={() => onExitGame({ finished: pub.phase === "COMPLETED" })}
-              aria-label="Back to Café"
+              active={!isSpectator && pub.phase !== "COMPLETED"}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: pub.phase === "COMPLETED" })}
               className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-oat-200 p-1.5 text-xs font-bold text-espresso hover:bg-terracotta-100 hover:text-terracotta-700 sm:px-3 sm:py-1.5 short:px-2 short:py-1 short:text-[11px]"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline short:hidden">Back to Café</span>
               <span className="hidden short:inline">Café</span>
-            </button>
+            </LeaveMatchButton>
           </div>
         </div>
       </header>
@@ -1213,6 +1222,7 @@ export function HearthvaleOverlay({
             {/* Zoom / Fit Map Toggle */}
             <button
               type="button"
+              aria-pressed={boardZoomed}
               onClick={() => setBoardZoomed((z) => !z)}
               className="absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-espresso/85 px-2.5 py-1 text-[10px] font-bold text-oat-50 shadow-md backdrop-blur hover:bg-espresso short:right-1.5 short:top-1.5"
             >
@@ -1262,25 +1272,14 @@ export function HearthvaleOverlay({
               </div>
             )}
 
-            {/* Scrollable & Auto-Fitted Valley Grid */}
-            <div
-              className={`flex-1 overflow-auto p-2 sm:p-4 short:p-1.5 ${
-                boardZoomed || cols > 9 || rows > 7
-                  ? "block"
-                  : "flex items-center justify-center"
-              }`}
-            >
+            <div className="tile-viewport">
               <div
-                className="relative mx-auto grid gap-0.5 sm:gap-1"
+                className="tile-map"
                 style={{
-                  width:
-                    boardZoomed || cols > 9
-                      ? `${cols * 76}px`
-                      : `min(100%, ${cols * 86}px, calc((100dvh - 108px) * ${(cols / Math.max(rows, 1)).toFixed(3)}))`,
-                  gridTemplateColumns:
-                    boardZoomed || cols > 9
-                      ? `repeat(${cols}, 72px)`
-                      : `repeat(${cols}, minmax(0, 1fr))`,
+                  width: boardZoomed
+                    ? `${cols * 84}px`
+                    : `min(100%, ${cols * 96}px, calc((100cqh - ${2 * rows}px) * ${cols / rows}))`,
+                  gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
                 }}
               >
                 {Array.from({ length: rows }).map((_, rIdx) => {
@@ -1336,7 +1335,7 @@ export function HearthvaleOverlay({
                             )}
                             {/* Interactive 1-Tap Feature Claim Pins (Step 2!) */}
                             {isPendingFolkTile &&
-                              pub.claimableSegments.map((seg) => (
+                              pub.claimableSegments.map((seg, index) => (
                                 <button
                                   key={seg.segmentId}
                                   type="button"
@@ -1352,12 +1351,9 @@ export function HearthvaleOverlay({
                                     left: `${seg.ax}%`,
                                     top: `${seg.ay}%`,
                                   }}
-                                  className="absolute z-30 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 animate-bounce items-center justify-center rounded-full border-2 border-white bg-amberwarm-400 shadow-lg transition hover:scale-125 hover:bg-sage-500 sm:h-8 sm:w-8"
+                                  className="claim-pin"
                                 >
-                                  <GameIcon
-                                    name={featureIconName(seg.kind)}
-                                    className="h-4 w-4 sm:h-5 sm:w-5"
-                                  />
+                                  {index + 1}
                                 </button>
                               ))}
                           </>
@@ -1365,7 +1361,7 @@ export function HearthvaleOverlay({
                           <button
                             type="button"
                             onClick={() => handleFrontierTap(x, y)}
-                            title="Tap to rotate 90°"
+                            aria-label={previewValidRotCount > 1 ? "Rotate tile preview" : "Tile preview"}
                             className="relative h-full w-full cursor-pointer rounded-md ring-2 ring-emerald-400 sm:rounded-lg sm:ring-4"
                           >
                             <HearthvaleTileSvg
@@ -1382,6 +1378,7 @@ export function HearthvaleOverlay({
                           <button
                             type="button"
                             onClick={() => handleFrontierTap(x, y)}
+                            aria-label={`Preview tile at ${x}, ${y}`}
                             className="flex h-full w-full cursor-pointer items-center justify-center rounded-md border-2 border-dashed border-emerald-400/90 bg-emerald-400/20 text-sm font-extrabold text-emerald-200 transition hover:bg-emerald-400/40 sm:rounded-lg sm:text-lg"
                           >
                             +
@@ -1520,7 +1517,7 @@ export function HearthvaleOverlay({
                       onClick={handleRotatePreview}
                       className="inline-flex items-center gap-1 rounded-xl bg-amberwarm-400 px-3 py-1.5 text-[11px] font-bold text-espresso shadow-sm hover:bg-amberwarm-600 hover:text-white sm:text-xs short:px-2 short:py-1 short:text-[10px]"
                     >
-                      <RotateCw className="h-3.5 w-3.5 short:h-3 short:w-3" /> Rotate 90°
+                      <RotateCw className="h-3.5 w-3.5 short:h-3 short:w-3" /> Rotate
                     </button>
                   )}
                   <button
@@ -1546,6 +1543,7 @@ export function HearthvaleOverlay({
                   <button
                     type="button"
                     disabled={myPublic.villagersLeft <= 0}
+                    aria-pressed={selectedFolkKind === "VILLAGER"}
                     onClick={() => setSelectedFolkKind("VILLAGER")}
                     className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold shadow-sm transition disabled:opacity-40 sm:text-xs short:px-2 short:py-1 short:text-[10px] ${
                       selectedFolkKind === "VILLAGER"
@@ -1558,6 +1556,7 @@ export function HearthvaleOverlay({
                   <button
                     type="button"
                     disabled={myPublic.mayorsLeft <= 0}
+                    aria-pressed={selectedFolkKind === "MAYOR"}
                     onClick={() => setSelectedFolkKind("MAYOR")}
                     className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold shadow-sm transition disabled:opacity-40 sm:text-xs short:px-2 short:py-1 short:text-[10px] ${
                       selectedFolkKind === "MAYOR"
@@ -1579,9 +1578,23 @@ export function HearthvaleOverlay({
             </div>
           </div>
 
+          {isPlaceFolkStep && (
+            <div className="feature-options">
+              {pub.claimableSegments.map((seg, index) => (
+                <button key={seg.segmentId} type="button" onClick={() => sendAction({
+                  type: "CLAIM_FEATURE", segmentId: seg.segmentId, folkKind: selectedFolkKind,
+                })}>
+                  <b>{index + 1}</b>
+                  <GameIcon name={featureIconName(seg.kind)} className="h-4 w-4" />
+                  {featureLabel(seg.kind)}
+                </button>
+              ))}
+            </div>
+          )}
           {/* 2-Tile Architect Hand Dock */}
           <div
             ref={handRef}
+            data-claiming={isPlaceFolkStep}
             className="flex items-center justify-between gap-2 overflow-x-auto pb-0.5 pt-1 short:flex-col short:items-stretch short:gap-1.5 short:overflow-x-visible short:pt-0.5"
           >
             <div className="flex items-center gap-2.5 short:flex-col short:items-stretch short:gap-1.5">
@@ -1596,6 +1609,7 @@ export function HearthvaleOverlay({
                 return (
                   <button
                     key={tile.id}
+                    aria-pressed={isSelected}
                     type="button"
                     onClick={() => {
                       setSelectedTileId(tile.id);
@@ -1680,7 +1694,7 @@ export function HearthvaleOverlay({
                 <MessageCircle className="h-4 w-4 text-sage-700" />
                 Table Talk &amp; Valley Chronicle
               </span>
-              <button
+              <button aria-label="Close chat"
                 type="button"
                 onClick={() => setMobileChatOpen(false)}
                 className="rounded-xl bg-oat-200 p-1.5 text-espresso"
@@ -1779,112 +1793,25 @@ export function HearthvaleOverlay({
 
       {/* Victory Celebration Modal + 1-Tap Play Again Rematch */}
       {pub.phase === "COMPLETED" && pub.endGameSummary && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-espresso/65 p-4 backdrop-blur-sm short:p-2">
-          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-3xl border-2 border-amberwarm-400 bg-oat-50 p-5 text-center shadow-cozy sm:p-6 short:max-h-[94dvh] short:rounded-2xl short:p-3.5">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amberwarm-100 shadow-inner short:h-11 short:w-11">
-              <GameIcon name="trophy" className="h-11 w-11 short:h-8 short:w-8" />
-            </div>
-            <h2 className="mt-3 font-display text-2xl font-bold text-espresso sm:text-3xl short:mt-1.5 short:text-xl">
-              {pub.endGameSummary.winners.length > 1
-                ? "Shared Valley Victory!"
-                : `${nameOf(pub.endGameSummary.winners[0]!)} Wins!`}
-            </h2>
-            <p className="mt-1 text-xs font-semibold text-espresso-soft sm:text-sm">
-              Final scores include unfinished Towns, Roads &amp; Windmills.
-            </p>
-
-            <div className="mt-4 space-y-2 text-left">
-              {[...pub.players]
-                .sort((a, b) => b.score - a.score || b.completedFeatures - a.completedFeatures)
-                .map((p, idx) => {
-                  const isWinner = pub.endGameSummary!.winners.includes(p.userId);
-                  const style = FOLK_COLOR_STYLES[p.color];
-                  return (
-                    <div
-                      key={p.userId}
-                      className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-xs font-bold sm:px-4 sm:text-sm ${
-                        isWinner
-                          ? "border-2 border-amberwarm-400 bg-amberwarm-100/80"
-                          : "bg-oat-100"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="text-espresso-muted">#{idx + 1}</span>
-                        <span
-                          className="h-3 w-3 rounded-full border border-white"
-                          style={{ backgroundColor: style.fill }}
-                        />
-                        <span>{p.displayName}</span>
-                        {isWinner && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amberwarm-400 px-2 py-0.5 text-[10px] font-extrabold text-espresso">
-                            <GameIcon name="hv-mayor" className="h-3.5 w-3.5" /> Master Architect
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] text-espresso-muted">
-                          {p.completedFeatures} built
-                        </span>
-                        <span className="inline-flex items-center gap-0.5 rounded-lg bg-white px-2.5 py-0.5 text-xs font-extrabold text-amberwarm-600 shadow-sm">
-                          {p.score}
-                          <GameIcon name="star-gold" className="h-3.5 w-3.5" />
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-
-            <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-              {isSpectator ? (
-                <>
-                  <span className="inline-flex w-full items-center justify-center gap-1.5 text-center text-xs font-bold text-espresso-soft">
-                    <Eye className="h-3.5 w-3.5 text-sage-700" />
-                    You&apos;re spectating — waiting to see if the architects go for a rematch...
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onExitGame({ finished: true })}
-                    className="inline-flex items-center gap-2 rounded-2xl border border-oat-300 bg-oat-200 px-5 py-3 font-display text-sm font-bold text-espresso shadow-sm hover:bg-oat-300"
-                  >
-                    <Flame className="h-4 w-4" /> Back to Café
-                  </button>
-                </>
-              ) : (
-              <>
-              <button
-                type="button"
-                disabled={rematchVotes.includes(myUserId)}
-                onClick={() => roomRef.current?.send("game.playAgain")}
-                className={`inline-flex items-center gap-2 rounded-2xl px-5 py-3 font-display text-sm font-bold shadow-sm transition ${
-                  rematchVotes.includes(myUserId)
-                    ? "bg-amberwarm-400 text-espresso"
-                    : "bg-sage-500 text-white hover:bg-sage-700"
-                }`}
-              >
-                <RefreshCw
-                  className={`h-4 w-4 ${
-                    rematchVotes.includes(myUserId) ? "animate-spin" : ""
-                  }`}
-                />
-                {rematchVotes.includes(myUserId)
-                  ? `Waiting for Rematch (${rematchVotes.length}/${Math.max(1, connectedHumanCount)})`
-                  : rematchVotes.length > 0
-                    ? `Play Again! (${rematchVotes.length}/${Math.max(1, connectedHumanCount)})`
-                    : "Play Again!"}
-              </button>
-              <button
-                type="button"
-                onClick={() => onExitGame({ finished: true })}
-                className="inline-flex items-center gap-2 rounded-2xl border border-oat-300 bg-oat-200 px-5 py-3 font-display text-sm font-bold text-espresso shadow-sm hover:bg-oat-300"
-              >
-                <Flame className="h-4 w-4" /> Back to Table
-              </button>
-              </>
-              )}
-            </div>
-          </div>
-        </div>
+        <MatchResults
+          slug="hearthvale"
+          title={pub.endGameSummary.winners.length > 1
+            ? "Shared valley victory" : `${nameOf(pub.endGameSummary.winners[0]!)} wins!`}
+          summary="The final score includes unfinished towns, roads and windmills."
+          rows={[...pub.players]
+            .sort((a, b) => b.score - a.score || b.completedFeatures - a.completedFeatures)
+            .map(p => ({
+              id: p.userId, name: p.displayName, winner: pub.endGameSummary!.winners.includes(p.userId),
+              score: `${p.score} ★`,
+              detail: `${p.completedFeatures} completed feature${p.completedFeatures === 1 ? "" : "s"}`,
+            }))}
+          myUserId={myUserId}
+          isSpectator={isSpectator}
+          votes={rematchVotes}
+          needed={connectedHumanCount}
+          onRematch={() => roomRef.current?.send("game.playAgain")}
+          onExit={() => onExitGame({ finished: true })}
+        />
       )}
 
       {/* Interactive 6-Step Live Spotlight Quick Tour */}

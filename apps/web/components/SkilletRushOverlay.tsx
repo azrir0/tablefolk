@@ -1,0 +1,1078 @@
+"use client";
+
+import { Dialog } from "./Dialog";
+import { VoiceChatDock } from "./VoiceChatDock";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Client as ColyseusClient, type Room } from "colyseus.js";
+import {
+  BookOpen,
+  ChefHat,
+  Clock,
+  Flame,
+  Hand,
+  Megaphone,
+  MessageCircle,
+  Send,
+  Sparkles,
+  Star,
+  Volume2,
+  VolumeX,
+  Wind,
+  X,
+  Zap,
+} from "lucide-react";
+import type { GameResultSummary } from "@tablefolk/game-engine";
+import {
+  SKILLET_INGREDIENTS,
+  SKILLET_QUICK_LINES,
+  SKILLET_ROLE_IDS,
+  SKILLET_ROLE_META,
+  SKILLET_SHOUT_KEYS,
+  SKILLET_SHOUT_TEXT,
+  type SkilletClientAction,
+  type SkilletColorId,
+  type SkilletEvent,
+  type SkilletOrder,
+  type SkilletPrivateState,
+  type SkilletPublicState,
+  type SkilletRoleId,
+  type SkilletShoutKey,
+} from "@tablefolk/game-skillet-rush";
+import { WS_BASE_URL, getStoredToken } from "@/lib/api";
+import { buildSkilletRushGuide } from "@/lib/guides/skillet-rush";
+import { soundEngine } from "@/lib/sound";
+import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
+import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
+import { SkilletRushCanvas } from "./SkilletRushCanvas";
+
+interface SkilletRushOverlayProps {
+  gameRoomId: string;
+  myUserId: string;
+  tutorialMode?: boolean;
+  speakingUserIds?: ReadonlySet<string>;
+  onVoiceChannelChange?: (
+    channel: { id: string; label: string; teamOnly?: boolean } | null
+  ) => void;
+  onExitGame: (info?: { finished?: boolean; notice?: string }) => void;
+  onOpenTutorial: () => void;
+}
+
+const CLAIM_PILL_COLOR: Record<SkilletColorId, string> = {
+  terracotta: "bg-[#D9594C] text-white",
+  ocean: "bg-[#3A7CC4] text-white",
+  sage: "bg-[#458F62] text-white",
+  honey: "bg-[#D97706] text-white",
+};
+
+interface GameChatEntry {
+  id: string;
+  senderUserId: string;
+  senderName: string;
+  message: string;
+  createdAt: string;
+}
+
+function formatClock(ms: number): string {
+  const secs = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+function OrderTicketCard({
+  order,
+  isLeftmost,
+  streak,
+  myUserId,
+  onToggleClaim,
+}: {
+  order: SkilletOrder;
+  isLeftmost: boolean;
+  streak: number;
+  myUserId: string;
+  onToggleClaim?: (orderId: string) => void;
+}) {
+  const ratio = Math.max(0, Math.min(1, order.remainingMs / Math.max(1, order.totalMs)));
+  const barColor =
+    ratio <= 0.25 ? "bg-rose-500" : ratio <= 0.5 ? "bg-amberwarm-400" : "bg-sage-500";
+  const claimedByMe = order.claimedByUserId === myUserId;
+  const claimColor = order.claimedByColor ? CLAIM_PILL_COLOR[order.claimedByColor] : "bg-espresso text-white";
+
+  return (
+    <button
+      type="button"
+      disabled={!onToggleClaim}
+      aria-pressed={claimedByMe}
+      aria-label={`${order.recipeName} · ${claimedByMe ? "Release my order" : order.claimedByName ? "Take over from " + order.claimedByName : "Claim order"}`}
+      onClick={() => onToggleClaim?.(order.orderId)}
+      title={
+        claimedByMe
+          ? "Claimed by you — tap to release"
+          : order.claimedByName
+            ? `Claimed by ${order.claimedByName} — tap to take over`
+            : "Tap to claim this order so teammates know you've got it!"
+      }
+      className={`relative flex min-w-[144px] max-w-[196px] shrink-0 flex-col rounded-2xl border-2 px-2.5 py-1.5 text-left shadow-sm transition hover:brightness-95 active:scale-[0.98] short:min-w-[122px] short:px-2 short:py-1 ${
+        claimedByMe
+          ? "border-[#3A7CC4] bg-sky-50 ring-2 ring-[#3A7CC4]/40"
+          : order.isVip
+            ? "border-[#F2B749] bg-amberwarm-100"
+            : isLeftmost
+              ? "border-sage-500 bg-oat-50"
+              : "border-oat-300 bg-oat-50/90"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-1">
+        <span className="truncate font-display text-xs font-bold text-espresso short:text-[11px]">
+          {order.recipeEmoji} {order.recipeName}
+        </span>
+        {order.isVip ? (
+          <span className="rounded-full bg-[#F2B749] px-1.5 py-0.5 text-[9px] font-black text-espresso">
+            VIP 2×
+          </span>
+        ) : isLeftmost ? (
+          <span className="rounded-full bg-sage-500 px-1.5 py-0.5 text-[9px] font-black text-white">
+            NEXT ×{streak + 1}
+          </span>
+        ) : null}
+      </div>
+
+      {/* Timer bar */}
+      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-oat-200">
+        <div
+          className={`h-full transition-all duration-150 ${barColor}`}
+          style={{ width: `${Math.round(ratio * 100)}%` }}
+        />
+      </div>
+
+      {/* Required ingredients + Claimed Badge */}
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        {order.requiredIngredients.map((ing, idx) => {
+          const meta = SKILLET_INGREDIENTS[ing.ingredientId];
+          const badge =
+            ing.state === "cooked"
+              ? "🔥"
+              : ing.state === "chopped"
+                ? "🔪"
+                : "";
+          return (
+            <span
+              key={`${order.orderId}_${idx}`}
+              title={`${meta.name} (${ing.state})`}
+              className="inline-flex items-center gap-0.5 rounded-lg border border-oat-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-espresso short:px-1 short:text-[9px]"
+            >
+              <span>{meta.emoji}</span>
+              {badge && <span>{badge}</span>}
+            </span>
+          );
+        })}
+        {order.requiresBake && (
+          <span className="rounded-lg bg-orange-100 px-1.5 py-0.5 text-[9px] font-black text-orange-800">
+            OVEN
+          </span>
+        )}
+        {order.claimedByName && (
+          <span className={`ml-auto rounded-full px-1.5 py-0.5 text-[9px] font-black ${claimColor}`}>
+            {claimedByMe ? "✓ Mine" : `🧑‍🍳 ${order.claimedByName.split(" ")[0]!.slice(0, 7)}`}
+          </span>
+        )}
+      </div>
+    </button>
+  );
+}
+
+export function SkilletRushOverlay({
+  gameRoomId,
+  myUserId,
+  tutorialMode = false,
+  speakingUserIds,
+  onVoiceChannelChange,
+  onExitGame,
+  onOpenTutorial,
+}: SkilletRushOverlayProps) {
+  const roomRef = useRef<Room | null>(null);
+  const [pub, setPub] = useState<SkilletPublicState | null>(null);
+  const [priv, setPriv] = useState<SkilletPrivateState | null>(null);
+  const [isSpectator, setIsSpectator] = useState(false);
+  const [results, setResults] = useState<GameResultSummary | null>(null);
+  const [disconnected, setDisconnected] = useState(false);
+  const [reconnectSeq, setReconnectSeq] = useState(0);
+  const [muted, setMuted] = useState(() => soundEngine.isMuted());
+  const [toast, setToast] = useState<string | null>(null);
+  const [rematchStatus, setRematchStatus] = useState<{ votes: string[]; needed: number }>({
+    votes: [],
+    needed: 1,
+  });
+
+  // Chat state
+  const [showBothKitchens, setShowBothKitchens] = useState(false);
+  const [choosingRole, setChoosingRole] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMessages, setChatMessages] = useState<GameChatEntry[]>([]);
+  const [chatDraft, setChatDraft] = useState("");
+  const [unreadChat, setUnreadChat] = useState(0);
+
+  // Touch Virtual Joystick state
+  const joyBaseRef = useRef<HTMLDivElement | null>(null);
+  const joyPointerIdRef = useRef<number | null>(null);
+  const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  // Keyboard held state
+  const keysRef = useRef<Set<string>>(new Set());
+  const holdActionBtnRef = useRef(false);
+  const lastInputSigRef = useRef("");
+  const prevPhaseRef = useRef<string | null>(null);
+  const chatOpenRef = useRef(chatOpen);
+  chatOpenRef.current = chatOpen;
+
+  const wrongSideMessage = "Ping a station on your side of the kitchen.";
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 3200);
+  }, []);
+
+  const sendAction = useCallback((action: SkilletClientAction) => {
+    roomRef.current?.send("game.action", action);
+  }, []);
+
+  // Connect to SkilletRushRoom
+  useEffect(() => {
+    let disposed = false;
+    const token = getStoredToken();
+    if (!token) {
+      setDisconnected(true);
+      return;
+    }
+
+    const client = new ColyseusClient(WS_BASE_URL);
+    client
+      .joinById(gameRoomId, { token })
+      .then((room) => {
+        if (disposed) {
+          void room.leave();
+          return;
+        }
+        roomRef.current = room;
+        setDisconnected(false);
+
+        room.onMessage(
+          "game.state",
+          (payload: {
+            publicState: SkilletPublicState;
+            privateState: SkilletPrivateState;
+            isSpectator: boolean;
+            results: GameResultSummary | null;
+            events?: SkilletEvent[];
+          }) => {
+            if (prevPhaseRef.current === "FINISHED" && payload.publicState.phase !== "FINISHED") {
+              setRematchStatus({ votes: [], needed: 1 });
+            }
+            prevPhaseRef.current = payload.publicState.phase;
+
+            setPub(payload.publicState);
+            setPriv(payload.privateState);
+            setIsSpectator(Boolean(payload.isSpectator));
+            setResults(payload.results ?? null);
+
+            if (payload.publicState.phase !== "SHIFT" || payload.isSpectator) setChoosingRole(false);
+            for (const ev of payload.events ?? []) {
+              if ("team" in ev && payload.publicState.config.mode === "versus" && ev.team !== payload.privateState?.team) continue;
+              if (ev.type === "SHIFT_STARTED") {
+                soundEngine.playCountdownGo();
+              } else if (ev.type === "ORDER_SERVED") {
+                soundEngine.playTurnChime();
+                showToast(`🔔 Served ${ev.recipeName} (+$${ev.tips} · ×${ev.streak} Streak!)`);
+              } else if (ev.type === "TWIST_ACTIVATED") {
+                soundEngine.playCountdownTick(1);
+                showToast(`⚡ ${ev.label} ${ev.description}`);
+              } else if (ev.type === "FIRE_STARTED") {
+                soundEngine.playPingBeacon(true);
+                showToast("🔥 Kitchen Fire! Grab the red Extinguisher and hold E!");
+              } else if (ev.type === "TILE_PINGED") {
+                soundEngine.playPingBeacon(ev.urgent);
+              } else if (ev.type === "CHEF_SHOUT") {
+                soundEngine.playShoutCue(ev.text.includes("FIRE"));
+              } else if (ev.type === "ORDER_CLAIMED") {
+                soundEngine.playOrderClaim();
+              } else if (ev.type === "ORDER_WRONG") {
+                showToast("❌ Wrong dish served (-$10 & streak reset)");
+              } else if (ev.type === "MATCH_FINISHED") {
+                soundEngine.playVictory();
+              }
+            }
+          }
+        );
+
+        room.onMessage(
+          "game.rematchUpdate",
+          (p: { votes: string[]; needed: number }) => {
+            setRematchStatus(p);
+          }
+        );
+
+        room.onMessage("game.error", (p: { message?: string }) => {
+          if (p?.message) showToast(p.message);
+        });
+
+        room.onMessage("game.chat", (entry: GameChatEntry) => {
+          setChatMessages((prev) => [...prev.slice(-49), entry]);
+          if (!chatOpenRef.current) setUnreadChat((c) => c + 1);
+        });
+
+        room.onLeave(() => {
+          if (!disposed) setDisconnected(true);
+        });
+      })
+      .catch(() => {
+        if (!disposed) setDisconnected(true);
+      });
+
+    return () => {
+      disposed = true;
+      const r = roomRef.current;
+      roomRef.current = null;
+      if (r) void r.leave();
+    };
+  }, [gameRoomId, showToast, reconnectSeq]);
+
+  // Emit continuous movement/action input whenever keyboard or touch joystick changes
+  const flushInput = useCallback(() => {
+    if (isSpectator || !roomRef.current) return;
+    const keys = keysRef.current;
+    let kx = 0;
+    let ky = 0;
+    if (keys.has("KeyA") || keys.has("ArrowLeft")) kx -= 1;
+    if (keys.has("KeyD") || keys.has("ArrowRight")) kx += 1;
+    if (keys.has("KeyW") || keys.has("ArrowUp")) ky -= 1;
+    if (keys.has("KeyS") || keys.has("ArrowDown")) ky += 1;
+
+    const jx = joyVecRef.current.x;
+    const jy = joyVecRef.current.y;
+    const moveX = Math.abs(jx) > 0.05 || Math.abs(jy) > 0.05 ? jx : kx;
+    const moveY = Math.abs(jx) > 0.05 || Math.abs(jy) > 0.05 ? jy : ky;
+    const holdingAction = keys.has("KeyE") || holdActionBtnRef.current;
+
+    const sig = `${moveX.toFixed(2)}:${moveY.toFixed(2)}:${holdingAction ? 1 : 0}`;
+    if (sig === lastInputSigRef.current) return;
+    lastInputSigRef.current = sig;
+    sendAction({ type: "INPUT", moveX, moveY, holdingAction });
+  }, [isSpectator, sendAction]);
+
+  // Keyboard Controls: WASD / Arrows, Space (Interact), E (Chop/Wash/Throw/Extinguish), Shift (Dash)
+  useEffect(() => {
+    if (isSpectator || disconnected || pub?.phase !== "SHIFT") return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (e.isComposing || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || document.querySelector("dialog[open]")) return;
+      if (e.code === "Space" && target?.closest("button, a, [role=button]")) return;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" || target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (
+        e.code === "KeyW" ||
+        e.code === "KeyA" ||
+        e.code === "KeyS" ||
+        e.code === "KeyD" ||
+        e.code === "ArrowUp" ||
+        e.code === "ArrowDown" ||
+        e.code === "ArrowLeft" ||
+        e.code === "ArrowRight"
+      ) {
+        e.preventDefault();
+        keysRef.current.add(e.code);
+        flushInput();
+      } else if (e.code === "Space") {
+        e.preventDefault();
+        if (!e.repeat) sendAction({ type: "INTERACT" });
+      } else if (e.code === "KeyE") {
+        e.preventDefault();
+        keysRef.current.add("KeyE");
+        if (!e.repeat) sendAction({ type: "ACTION_TAP" });
+        flushInput();
+      } else if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
+        e.preventDefault();
+        if (!e.repeat) sendAction({ type: "DASH" });
+      } else if (
+        !e.repeat &&
+        e.code.startsWith("Digit") &&
+        e.code.length === 6
+      ) {
+        const idx = Number(e.code.slice(5)) - 1;
+        const shoutKey = SKILLET_SHOUT_KEYS[idx];
+        if (shoutKey) {
+          e.preventDefault();
+          sendAction({ type: "SHOUT", key: shoutKey });
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (keysRef.current.delete(e.code)) {
+        flushInput();
+      }
+    };
+
+    const onBlur = () => {
+      keysRef.current.clear();
+      joyVecRef.current = { x: 0, y: 0 };
+      holdActionBtnRef.current = false;
+      setJoyKnob({ x: 0, y: 0 });
+      flushInput();
+    };
+
+    const releaseOnDialog = () => {
+      if (document.querySelector("dialog[open]")) onBlur();
+    };
+    document.addEventListener("focusin", releaseOnDialog);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      document.removeEventListener("focusin", releaseOnDialog);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [flushInput, isSpectator, sendAction, disconnected, pub?.phase]);
+
+  // Touch joystick pointer handlers
+  const updateJoystickFromPointer = (clientX: number, clientY: number) => {
+    const base = joyBaseRef.current;
+    if (!base) return;
+    const rect = base.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = rect.width * 0.36;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, maxR);
+    const angle = Math.atan2(dy, dx);
+    const kx = Math.cos(angle) * clamped;
+    const ky = Math.sin(angle) * clamped;
+    setJoyKnob({ x: kx, y: ky });
+    joyVecRef.current = {
+      x: maxR > 0 ? kx / maxR : 0,
+      y: maxR > 0 ? ky / maxR : 0,
+    };
+    flushInput();
+  };
+
+  const myChef = useMemo(
+    () => pub?.chefs.find((c) => c.userId === myUserId) ?? null,
+    [pub, myUserId]
+  );
+
+  const myTeamKey = myChef?.team ?? (pub?.config.mode === "versus" ? "red" : "coop");
+  const myTeamState = pub?.teams[myTeamKey] ?? null;
+
+  // Automatically scope Built-In Table Voice to Team-Only during live Mirrored Versus shifts,
+  // then return to All-Table Voice on the Results screen!
+  useEffect(() => {
+    if (!onVoiceChannelChange) return;
+    if (
+      !isSpectator && myChef &&
+      pub?.config.mode === "versus" &&
+      pub.phase !== "FINISHED" &&
+      (myTeamKey === "red" || myTeamKey === "blue")
+    ) {
+      onVoiceChannelChange({
+        id: `game:${gameRoomId}:${myTeamKey}`,
+        label: myTeamKey === "red" ? "🔴 Red Team Mic" : "🔵 Blue Team Mic",
+        teamOnly: true,
+      });
+    } else {
+      onVoiceChannelChange(null);
+    }
+    return () => {
+      onVoiceChannelChange(null);
+    };
+  }, [onVoiceChannelChange, isSpectator, pub?.config.mode, pub?.phase, gameRoomId, myTeamKey, myChef?.userId]);
+
+  const guidedModel = useMemo(() => {
+    if (!tutorialMode || !pub) return null;
+    const myTeamTiles = pub.tiles.filter(
+      (t) => pub.config.mode === "coop" || t.team === myTeamKey
+    );
+    const hasFireActive = myTeamTiles.some((t) => t.onFire);
+    const hasDirtyPlates = myTeamTiles.some(
+      (t) =>
+        (t.kind === "plate_return" && (t.dirtyPlatesQueued ?? 0) > 0) ||
+        (t.kind === "sink" && (t.dirtyPlatesQueued ?? 0) > 0)
+    );
+    return buildSkilletRushGuide({
+      phase: pub.phase,
+      mode: pub.config.mode,
+      seedCode: pub.metrics.seedCode,
+      archetypeLabel: pub.metrics.archetypeLabel,
+      cuisineLabel: pub.metrics.cuisineLabel,
+      twistLabel: pub.metrics.twistLabel,
+      twistActive: pub.twistActive,
+      myDishesServed: myChef?.dishesServed ?? 0,
+      teamDishesServed: myTeamState?.dishesServed ?? 0,
+      myChopsDone: myChef?.chopsDone ?? 0,
+      myThrowsMade: myChef?.throwsMade ?? 0,
+      myDishesWashed: myChef?.dishesWashed ?? 0,
+      hasHeldItem: Boolean(myChef?.held),
+      hasFireActive,
+      hasDirtyPlates,
+      coopStars: pub.outcome?.coopStars ?? 0,
+    });
+  }, [tutorialMode, pub, myChef, myTeamKey, myTeamState]);
+
+  const sendChat = (text: string, isQuick = false) => {
+    const clean = text.trim();
+    if (!clean) return;
+    roomRef.current?.send("game.chat", { message: clean, isQuickChat: isQuick });
+    if (!isQuick) setChatDraft("");
+  };
+
+  if (disconnected) {
+    return (
+      <ConnectionLost
+        retry={() => {
+          setDisconnected(false);
+          setReconnectSeq((n) => n + 1);
+        }}
+        leave={() => onExitGame({ finished: pub?.phase === "FINISHED" })}
+      />
+    );
+  }
+
+  if (!pub) {
+    return (
+      <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#2A1F1B]/95 text-oat-50">
+        <div className="flex flex-col items-center gap-3 rounded-3xl border border-oat-300/30 bg-[#3B2B26] px-8 py-6 shadow-2xl">
+          <ChefHat className="h-9 w-9 animate-bounce text-amberwarm-400" />
+          <div className="font-display text-lg font-bold">Setting up your kitchen…</div>
+          <p className="text-xs text-oat-200/80">
+            Checking routes between stations
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const [s1, s2, s3] = pub.metrics.starThresholds;
+  const coopScore = pub.teams.coop?.score ?? 0;
+  const liveCoopStars = coopScore >= s3 ? 3 : coopScore >= s2 ? 2 : coopScore >= s1 ? 1 : 0;
+
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#2D201B] text-espresso select-none">
+      {/* TOP BAR HUD */}
+      <header
+        data-tour="srush-hud"
+        className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-oat-300/20 bg-[#231915] px-3 py-1.5 text-oat-50 short:py-1"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 font-display text-sm font-bold text-[#FDE68A] short:text-xs">
+            <Flame className="h-4 w-4 text-orange-400" />
+            Skillet Rush
+          </span>
+          <span className="kitchen-seed rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-black tracking-wider text-amberwarm-400">
+            {pub.metrics.seedCode}
+          </span>
+          <span className="hidden rounded-full bg-sage-700/60 px-2 py-0.5 text-[10px] font-bold text-oat-50 md:inline">
+            {pub.metrics.archetypeLabel} · {pub.metrics.cuisineLabel}
+          </span>
+          {pub.twistActive && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-orange-500 px-2 py-0.5 text-[10px] font-black text-white">
+              <Zap className="h-3 w-3" /> {pub.metrics.twistLabel}
+            </span>
+          )}
+        </div>
+
+        {/* Center Timer + Score */}
+        <div className="flex items-center gap-2">
+          <div
+            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 font-display text-sm font-black short:text-xs ${
+              pub.phase === "PREVIEW"
+                ? "bg-amberwarm-400 text-espresso"
+                : pub.shiftRemainingMs <= 20000
+                  ? "animate-pulse bg-rose-600 text-white"
+                  : "bg-white/10 text-oat-50"
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5" />
+            {pub.phase === "PREVIEW"
+              ? `Preview ${Math.ceil(pub.previewRemainingMs / 1000)}s`
+              : formatClock(pub.shiftRemainingMs)}
+          </div>
+
+          {pub.config.mode === "coop" ? (
+            <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1 text-xs font-extrabold">
+              <span className="text-[#FDE68A]">${coopScore}</span>
+              <span className="flex items-center gap-0.5 text-amberwarm-400" title={`Stars: 1★ $${s1} · 2★ $${s2} · 3★ $${s3}`}>
+                {[1, 2, 3].map((n) => (
+                  <Star
+                    key={n}
+                    className={`h-3 w-3 ${
+                      liveCoopStars >= n ? "fill-[#F2B749] text-[#F2B749]" : "text-white/25"
+                    }`}
+                  />
+                ))}
+              </span>
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1 text-xs font-black">
+              <span className="text-rose-400">RED ${pub.teams.red?.score ?? 0}</span>
+              <span className="text-white/40">vs</span>
+              <span className="text-sky-400">BLUE ${pub.teams.blue?.score ?? 0}</span>
+            </div>
+          )}
+        </div>
+
+        {!isSpectator && pub.phase === "SHIFT" && (
+          <button type="button" className="role-switch" aria-haspopup="dialog" aria-expanded={choosingRole}
+            aria-label={`Choose kitchen role · ${myChef?.roleTag ? SKILLET_ROLE_META[myChef.roleTag].label : "Unassigned"}`}
+            onClick={() => setChoosingRole(true)}>
+            {myChef?.roleTag ? SKILLET_ROLE_META[myChef.roleTag].emoji + " " + SKILLET_ROLE_META[myChef.roleTag].label : "Role +"}
+          </button>
+        )}
+        {/* Right Utility Buttons */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            aria-label="Rules"
+            onClick={onOpenTutorial}
+            className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-100 hover:bg-white/20"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-[#FDE68A]" />
+            <span className="hidden sm:inline">Rules</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !muted;
+              soundEngine.setMuted(next);
+              setMuted(next);
+            }}
+            aria-label={muted ? "Unmute sound" : "Mute sound"}
+            className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20"
+          >
+            {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setChatOpen((o) => !o);
+              setUnreadChat(0);
+            }}
+            aria-label="Toggle kitchen chat"
+            className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20"
+          >
+            <MessageCircle className="h-3.5 w-3.5" />
+            {unreadChat > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] font-black text-white">
+                {unreadChat}
+              </span>
+            )}
+          </button>
+          <VoiceChatDock />
+          <LeaveMatchButton
+            active={!isSpectator && pub.phase !== "FINISHED"}
+            practice={tutorialMode}
+            onLeave={() => onExitGame({ finished: pub.phase === "FINISHED" })}
+            className="inline-flex items-center gap-1 rounded-xl bg-rose-600/85 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-600"
+          >
+            Café
+          </LeaveMatchButton>
+        </div>
+      </header>
+
+      {/* ACTIVE ORDER TICKET RAIL */}
+      <div
+        data-tour="srush-orders"
+        className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-oat-300/20 bg-[#352620] px-3 py-1.5 short:py-1"
+      >
+        <div className="shrink-0 text-[10px] font-black uppercase tracking-wider text-oat-200/80">
+          {pub.config.mode === "versus"
+            ? `${myTeamKey === "red" ? "🔴 Red" : "🔵 Blue"} Tickets`
+            : "Orders"}
+          {!isSpectator && pub.config.mode === "versus" && pub.phase !== "FINISHED" && (
+            <button type="button" className="kitchen-view" aria-pressed={showBothKitchens}
+              aria-label="Show both kitchens" onClick={() => setShowBothKitchens(v => !v)}>
+              {showBothKitchens ? "My side" : "Both sides"}
+            </button>
+          )}
+        </div>
+        {(myTeamState?.orders ?? []).length === 0 ? (
+          <div className="text-xs font-semibold text-oat-200/75">
+            {pub.phase === "PREVIEW"
+              ? `First tickets in ${Math.ceil(pub.previewRemainingMs / 1000)}s · Check your stations`
+              : "Waiting for next ticket..."}
+          </div>
+        ) : (
+          (myTeamState?.orders ?? []).map((ord, idx) => (
+            <OrderTicketCard
+              key={ord.orderId}
+              order={ord}
+              isLeftmost={idx === 0}
+              streak={myTeamState?.tipStreak ?? 0}
+              myUserId={myUserId}
+              onToggleClaim={
+                isSpectator || pub.phase === "FINISHED"
+                  ? undefined
+                  : (orderId) => sendAction({ type: "CLAIM_ORDER", orderId })
+              }
+            />
+          ))
+        )}
+        {!isSpectator && pub.phase === "SHIFT" && (
+          <div className="role-row ml-auto hidden shrink-0 items-center gap-1 md:flex">
+            <span className="text-[9px] font-black uppercase tracking-wider text-oat-200/65">
+              Role:
+            </span>
+            {SKILLET_ROLE_IDS.map((rId: SkilletRoleId) => {
+              const active = myChef?.roleTag === rId;
+              const meta = SKILLET_ROLE_META[rId];
+              return (
+                <button
+                  key={rId}
+                  type="button"
+                  onClick={() => sendAction({ type: "SET_ROLE", role: rId })}
+                  aria-pressed={active}
+                  title={active ? "Clear my role" : `Choose ${meta.label} role`}
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold transition ${
+                    active
+                      ? "bg-[#F2B749] text-espresso shadow-sm"
+                      : "bg-white/10 text-oat-100 hover:bg-white/20"
+                  }`}
+                >
+                  {meta.emoji} {meta.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {choosingRole && !isSpectator && pub.phase === "SHIFT" && (
+        <Dialog label="Choose kitchen role" className="role-dialog" onClose={() => setChoosingRole(false)}>
+          <section className="role-picker">
+            <h2>Choose your role</h2>
+            <p>Pick a job or tap your current role to clear it.</p>
+            <div>
+              {SKILLET_ROLE_IDS.map(id => {
+                const meta = SKILLET_ROLE_META[id];
+                const others = pub.chefs.filter(c => c.team === myTeamKey && c.userId !== myUserId && c.roleTag === id);
+                return (
+                  <button type="button" key={id} aria-pressed={myChef?.roleTag === id}
+                    onClick={() => { sendAction({ type: "SET_ROLE", role: id }); setChoosingRole(false); }}>
+                    {meta.emoji} {meta.label}
+                    <small>{myChef?.roleTag === id ? "Your role" : others.map(c => c.displayName).join(", ") || "Available"}</small>
+                  </button>
+                );
+              })}
+            </div>
+            <button type="button" onClick={() => setChoosingRole(false)}>Cancel</button>
+          </section>
+        </Dialog>
+      )}
+      <div className="sr-only" role="status">
+        {pub.pings.filter(p => p.team === myTeamKey).at(-1)?.label}
+      </div>
+
+      {/* MAIN OPEN KITCHEN STAGE */}
+      <main className="relative flex min-h-0 flex-1 flex-col items-center justify-center p-2 sm:p-3 short:flex-row short:gap-2 short:p-1.5">
+        <div
+          data-tour="srush-kitchen"
+          className="relative flex h-full w-full min-h-0 flex-1 items-center justify-center"
+        >
+          <SkilletRushCanvas
+            state={pub}
+            myUserId={myUserId}
+            showBothKitchens={showBothKitchens}
+            targetTile={priv?.targetTile ?? null}
+            speakingUserIds={speakingUserIds}
+            onPingTile={
+              isSpectator || pub.phase === "FINISHED"
+                ? undefined
+                : (x, y) => {
+                    if (pub.config.mode === "versus" && pub.tiles[y * pub.width + x]?.team !== myTeamKey) {
+                      showToast(wrongSideMessage);
+                      return;
+                    }
+                    setToast(current => current === wrongSideMessage ? null : current);
+                    sendAction({ type: "PING_TILE", x, y });
+                  }
+            }
+          />
+
+          {/* Toast Pill */}
+          {toast && (
+            <div className="pointer-events-none absolute bottom-3 left-1/2 w-max max-w-full -translate-x-1/2 rounded-full border border-[#F2B749]/60 bg-[#231915]/95 px-4 py-1.5 text-xs font-extrabold text-[#FDE68A] shadow-lg">
+              {toast}
+            </div>
+          )}
+        </div>
+
+        {/* Pre-Shift Blueprint Preview Banner + 1-Tap Role Huddle */}
+        {pub.phase === "PREVIEW" && (
+          <div className="kitchen-preview rounded-2xl border-2 border-[#F2B749] bg-[#231915]/95 px-4 py-2 text-center text-oat-50 shadow-xl backdrop-blur">
+            <div className="text-[10px] font-black uppercase tracking-widest text-[#FDE68A]">
+              Blueprint Preview · {pub.metrics.seedCode}
+            </div>
+            <div className="font-display text-sm font-bold">
+              {pub.metrics.archetypeLabel} — {pub.metrics.cuisineLabel}
+            </div>
+            <div className="text-[11px] text-oat-200/85">
+              Halfway twist · <strong>{pub.metrics.twistLabel}</strong>. Tap a station to ping it.
+            </div>
+            {!isSpectator && (
+              <div className="pointer-events-auto mt-1.5 flex flex-wrap items-center justify-center gap-1">
+                {SKILLET_ROLE_IDS.map((rId: SkilletRoleId) => {
+                  const active = myChef?.roleTag === rId;
+                  const meta = SKILLET_ROLE_META[rId];
+                  return (
+                    <button
+                      key={rId}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => sendAction({ type: "SET_ROLE", role: rId })}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold transition ${
+                        active
+                          ? "bg-[#F2B749] text-espresso shadow"
+                          : "bg-white/15 text-oat-100 hover:bg-white/25"
+                      }`}
+                    >
+                      {meta.emoji} {meta.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* CONTROL BAR & SHOUTS (Bottom on desktop/portrait, side panel on mobile landscape) */}
+        {!isSpectator && pub.phase === "SHIFT" && (
+          <div
+            data-tour="srush-controls"
+            className="mt-1.5 flex w-full shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-oat-300/20 bg-[#231915]/95 px-3 py-2 text-oat-50 short:mt-0 short:h-full short:w-52 short:flex-nowrap short:flex-col short:justify-between short:gap-1.5 short:overflow-y-auto short:p-2"
+          >
+            {/* Mobile / Touch Virtual Joystick + Desktop Hint */}
+            <div className="flex items-center gap-3">
+              <div
+                ref={joyBaseRef}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  joyPointerIdRef.current = e.pointerId;
+                  updateJoystickFromPointer(e.clientX, e.clientY);
+                }}
+                onPointerMove={(e) => {
+                  if (joyPointerIdRef.current !== e.pointerId) return;
+                  updateJoystickFromPointer(e.clientX, e.clientY);
+                }}
+                onPointerUp={(e) => {
+                  if (joyPointerIdRef.current !== e.pointerId) return;
+                  joyPointerIdRef.current = null;
+                  setJoyKnob({ x: 0, y: 0 });
+                  joyVecRef.current = { x: 0, y: 0 };
+                  flushInput();
+                }}
+                onPointerCancel={() => {
+                  joyPointerIdRef.current = null;
+                  setJoyKnob({ x: 0, y: 0 });
+                  joyVecRef.current = { x: 0, y: 0 };
+                  flushInput();
+                }}
+                style={{ touchAction: "none" }}
+                aria-label="Virtual movement joystick"
+                className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-oat-300/35 bg-white/10 sm:h-12 sm:w-12 short:h-11 short:w-11"
+              >
+                <div
+                  style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }}
+                  className="h-6 w-6 rounded-full bg-[#F2B749] shadow-md"
+                />
+              </div>
+
+              <div className="hidden text-[11px] leading-snug text-oat-200/85 lg:block short:hidden">
+                <div>
+                  <kbd className="rounded bg-white/15 px-1 font-bold text-white">WASD</kbd> Move ·{" "}
+                  <kbd className="rounded bg-white/15 px-1 font-bold text-white">Space</kbd> Grab/Serve ·{" "}
+                  <kbd className="rounded bg-white/15 px-1 font-bold text-white">E</kbd> Chop/Throw
+                </div>
+                <div className="mt-0.5">
+                  <kbd className="rounded bg-white/15 px-1 font-bold text-white">Shift</kbd> Dash ·{" "}
+                  <kbd className="rounded bg-white/15 px-1 font-bold text-white">Click Tile</kbd> Ping ·{" "}
+                  <kbd className="rounded bg-white/15 px-1 font-bold text-white">1–6</kbd> Shout
+                </div>
+              </div>
+            </div>
+
+            {/* 3 Big Tactile Action Buttons (clickable on both touch & desktop!) */}
+            <div className="flex flex-wrap items-center gap-1.5 short:grid short:w-full short:grid-cols-2 short:gap-1">
+              <button
+                type="button"
+                onClick={() => sendAction({ type: "INTERACT" })}
+                className="inline-flex items-center justify-center gap-1 rounded-xl bg-sage-500 px-3 py-2 text-xs font-extrabold text-white shadow hover:bg-sage-700 active:scale-95 short:col-span-2 short:py-1.5 short:text-[11px]"
+              >
+                <Hand className="h-3.5 w-3.5" /> Grab / Serve
+              </button>
+              <button
+                type="button"
+                onClick={(event) => {
+                  if (event.detail === 0) sendAction({ type: "ACTION_TAP" });
+                }}
+                onPointerCancel={() => {
+                  holdActionBtnRef.current = false;
+                  flushInput();
+                }}
+                onPointerDown={() => {
+                  holdActionBtnRef.current = true;
+                  sendAction({ type: "ACTION_TAP" });
+                  flushInput();
+                }}
+                onPointerUp={() => {
+                  holdActionBtnRef.current = false;
+                  flushInput();
+                }}
+                onPointerLeave={() => {
+                  if (holdActionBtnRef.current) {
+                    holdActionBtnRef.current = false;
+                    flushInput();
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1 rounded-xl bg-amberwarm-600 px-3 py-2 text-xs font-extrabold text-white shadow hover:brightness-110 active:scale-95 short:px-2 short:py-1.5 short:text-[11px]"
+              >
+                <Sparkles className="h-3.5 w-3.5" /> Chop / Throw
+              </button>
+              <button
+                type="button"
+                disabled={(myChef?.dashCooldownMs ?? 0) > 0}
+                onClick={() => sendAction({ type: "DASH" })}
+                className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-600 px-3 py-2 text-xs font-extrabold text-white shadow hover:bg-sky-500 active:scale-95 disabled:opacity-45 short:px-2 short:py-1.5 short:text-[11px]"
+              >
+                <Wind className="h-3.5 w-3.5" /> Dash
+              </button>
+            </div>
+
+            {/* 1-Click Shout Pills */}
+            <div
+              data-tour="srush-shouts"
+              className="flex items-center gap-1 overflow-x-auto short:w-full short:flex-wrap"
+            >
+              <Megaphone className="h-3.5 w-3.5 shrink-0 text-amberwarm-400 short:hidden" />
+              {SKILLET_SHOUT_KEYS.map((key: SkilletShoutKey, idx: number) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => sendAction({ type: "SHOUT", key })}
+                  className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-bold text-oat-100 hover:bg-white/20"
+                >
+                  <span className="mr-1 hidden rounded bg-white/15 px-1 text-[9px] text-[#FDE68A] lg:inline">
+                    {idx + 1}
+                  </span>
+                  {SKILLET_SHOUT_TEXT[key].emoji} {SKILLET_SHOUT_TEXT[key].label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* CHAT DRAWER */}
+      {chatOpen && (
+        <div className="kitchen-chat fixed right-3 top-14 z-50 flex h-80 w-72 flex-col overflow-hidden rounded-2xl border-2 border-oat-300 bg-oat-50 shadow-2xl">
+          <div className="flex items-center justify-between bg-[#231915] px-3 py-2 text-xs font-bold text-oat-50">
+            <span>Kitchen Chat</span>
+            <button aria-label="Close chat" type="button" onClick={() => setChatOpen(false)}>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5 text-xs">
+            {chatMessages.map((m) => (
+              <div key={m.id} className="rounded-xl bg-white px-2.5 py-1.5 shadow-sm">
+                <span className="font-extrabold text-espresso">{m.senderName}: </span>
+                <span className="text-espresso-soft">{m.message}</span>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-1 border-t border-oat-200 bg-oat-100 p-1.5">
+            {SKILLET_QUICK_LINES.slice(0, 4).map((line) => (
+              <button
+                key={line}
+                type="button"
+                onClick={() => sendChat(line, true)}
+                className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-espresso hover:bg-oat-200"
+              >
+                {line}
+              </button>
+            ))}
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendChat(chatDraft, false);
+            }}
+            className="flex items-center gap-1 border-t border-oat-200 bg-white p-1.5"
+          >
+            <input
+              aria-label="Chat message"
+              type="text"
+              value={chatDraft}
+              onChange={(e) => setChatDraft(e.target.value)}
+              placeholder="Message kitchen..."
+              maxLength={180}
+              className="min-w-0 flex-1 rounded-lg border border-oat-300 px-2 py-1 text-xs outline-none focus:border-sage-500"
+            />
+            <button
+              type="submit" aria-label="Send chat message"
+              className="rounded-lg bg-sage-500 p-1.5 text-white hover:bg-sage-700"
+            >
+              <Send className="h-3.5 w-3.5" />
+            </button>
+          </form>
+        </div>
+      )}
+
+      {pub.phase === "FINISHED" && (
+        <MatchResults
+          slug="skillet-rush"
+          title={pub.config.mode === "coop"
+            ? `Kitchen score · ${pub.outcome?.coopStars ?? 0} of 3 stars`
+            : results?.winningTeam ?? "Shift complete"}
+          summary={pub.config.mode === "coop"
+            ? `${pub.outcome?.summary ?? ""} Star goals · $${s1} / $${s2} / $${s3}`
+            : pub.outcome?.summary}
+          rows={pub.chefs.map(c => ({
+            id: c.userId,
+            name: c.displayName,
+            winner: results?.players.find(p => p.userId === c.userId)?.isWinner ?? false,
+            score: `$${pub.teams[c.team]?.score ?? 0}`,
+            detail: `${c.team === "coop" ? "" : c.team === "red" ? "Red · " : "Blue · "}${c.dishesServed} served · ${c.chopsDone} chops · ${c.dishesWashed} washed · ${c.firesExtinguished} fires out · ${c.throwsMade} throws`,
+          }))}
+          myUserId={myUserId}
+          isSpectator={isSpectator}
+          votes={rematchStatus.votes}
+          needed={rematchStatus.needed}
+          inspectLabel="View kitchen"
+          onRematch={() => roomRef.current?.send("game.playAgain", { sameSeed: true })}
+          onNewKitchen={() => roomRef.current?.send("game.playAgain", { sameSeed: false })}
+          onExit={() => onExitGame({ finished: true })}
+        />
+      )}
+
+      {/* GUIDED BOT TUTORIAL COACH */}
+      {tutorialMode && !isSpectator && guidedModel && (
+        <GuidedTutorialCoach
+          model={guidedModel}
+          onOpenRules={onOpenTutorial}
+          onExitTutorial={() => onExitGame({ finished: pub.phase === "FINISHED" })}
+        />
+      )}
+    </div>
+  );
+}

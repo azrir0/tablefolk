@@ -4,6 +4,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation";
 import { Client as ColyseusClient, type Room } from "colyseus.js";
 import {
+  Armchair,
+  LibraryBig,
+  Menu,
   BookOpen,
   Check,
   Coffee,
@@ -29,7 +32,6 @@ import {
   DEFAULT_AVATAR_CONFIG,
   EMOTE_LIST,
   QUICK_CHAT_MESSAGES,
-  generateRandomAvatarConfig,
   type AvatarConfig,
   type ChatMessageDTO,
   type Direction,
@@ -49,15 +51,17 @@ import {
   fetchMyActiveGame,
   fetchMyProfile,
   getStoredToken,
-  loginAsGuest,
   resolvePrivateCafeCode,
   saveMyAvatar,
   submitPlayerReport,
   upgradeGuestAccount,
-  warmUpGameServer,
   type ActiveGameRef,
 } from "@/lib/api";
 import { soundEngine } from "@/lib/sound";
+import { TableFolkVoiceEngine, type VoiceStateSnapshot } from "@/lib/voiceEngine";
+import { Dialog } from "./Dialog";
+import { games } from "./GameShelf";
+import { Welcome } from "./Welcome";
 import { AvatarCustomizerModal } from "./AvatarCustomizerModal";
 import { CafeLobbySwitcherModal } from "./CafeLobbySwitcherModal";
 import { CashierTutorialModal } from "./CashierTutorialModal";
@@ -66,15 +70,22 @@ import {
   emoteIdToIconName,
   gameSlugToIconName,
 } from "./GameIcons";
+import { BistroPassOverlay } from "./BistroPassOverlay";
+import { ChromaFlipOverlay } from "./ChromaFlipOverlay";
 import { DawnspireOverlay } from "./DawnspireOverlay";
+import { GildedDeedsOverlay } from "./GildedDeedsOverlay";
+import { GrandPromenadeOverlay } from "./GrandPromenadeOverlay";
 import { HarborreachOverlay } from "./HarborreachOverlay";
 import { HearthvaleOverlay } from "./HearthvaleOverlay";
 import { LanternWatchOverlay } from "./LanternWatchOverlay";
+import { SketchRelayOverlay } from "./SketchRelayOverlay";
+import { SkilletRushOverlay } from "./SkilletRushOverlay";
 import { SunstoneGuildOverlay } from "./SunstoneGuildOverlay";
 import { TableLobbyDrawer } from "./TableLobbyDrawer";
 import { TreasureTrailsOverlay } from "./TreasureTrailsOverlay";
 import { VelvetMasqueOverlay } from "./VelvetMasqueOverlay";
 import { VirtualJoystick } from "./VirtualJoystick";
+import { VoiceChatDock, VoiceProvider } from "./VoiceChatDock";
 import { WardrobeModal } from "./WardrobeModal";
 
 function isRoomSocketOpen(room: Room | null): boolean {
@@ -156,18 +167,7 @@ export function CafeExperience() {
   // Auth & Profile state
   const [profile, setProfile] = useState<UserProfileDTO | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
-  const [guestName, setGuestName] = useState("");
-  const [guestAvatar, setGuestAvatar] = useState<AvatarConfig>(() =>
-    generateRandomAvatarConfig(2026)
-  );
-  const [guestSubmitting, setGuestSubmitting] = useState(false);
-  const [guestWaking, setGuestWaking] = useState(false);
   const [guestError, setGuestError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setGuestAvatar(generateRandomAvatarConfig());
-    void warmUpGameServer();
-  }, []);
 
   // Colyseus + Phaser refs
   const mountRef = useRef<HTMLDivElement>(null);
@@ -185,6 +185,7 @@ export function CafeExperience() {
   const [mySessionId, setMySessionId] = useState("");
   const [players, setPlayers] = useState<SyncedPlayerSnapshot[]>([]);
   const [tables, setTables] = useState<SyncedTableSnapshot[]>([]);
+  const [connectionError, setConnectionError] = useState("");
   const [connectionStatus, setConnectionStatus] = useState<
     "connecting" | "connected" | "reconnecting" | "error"
   >("connecting");
@@ -201,6 +202,7 @@ export function CafeExperience() {
   const [showJoystick, setShowJoystick] = useState(false);
 
   // Modals & Drawers
+  const [showMenu, setShowMenu] = useState(false);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [showWardrobeModal, setShowWardrobeModal] = useState(false);
   const [showCashierModal, setShowCashierModal] = useState(false);
@@ -231,7 +233,7 @@ export function CafeExperience() {
   const [reportReason, setReportReason] = useState("");
   const cafeChatScrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Active Board Game overlay (All 7 games + Guided Tutorial mode) + Rejoin tracker
+  // Active Board Game overlay (All 13 games + Guided Tutorial mode) + Rejoin tracker
   const [activeGame, setActiveGame] = useState<{
     gameRoomId: string;
     gameSlug: string;
@@ -240,6 +242,48 @@ export function CafeExperience() {
   } | null>(null);
   const [rejoinGame, setRejoinGame] = useState<ActiveGameRef | null>(null);
   const autoTutorialTriggeredRef = useRef(false);
+
+  // Built-In WebRTC Table, Team & Proximity Café Voice Chat
+  const voiceEngineRef = useRef<TableFolkVoiceEngine | null>(null);
+  if (!voiceEngineRef.current && typeof window !== "undefined") {
+    voiceEngineRef.current = new TableFolkVoiceEngine();
+  }
+  const [voiceSnap, setVoiceSnap] = useState<VoiceStateSnapshot>(() =>
+    voiceEngineRef.current
+      ? voiceEngineRef.current.getSnapshot()
+      : {
+          joined: false,
+          connecting: false,
+          reconnecting: false,
+          channelId: null,
+          muted: false,
+          deafened: false,
+          pushToTalk: false,
+          pttHeld: false,
+          selfSpeaking: false,
+          hasTurn: false,
+          error: null,
+          peers: [],
+          localMutedUserIds: [],
+          countsByChannel: {},
+        }
+  );
+  const [voiceChannelOverride, setVoiceChannelOverride] = useState<{
+    id: string;
+    label: string;
+    teamOnly?: boolean;
+  } | null>(null);
+  const isProximityVoiceRef = useRef(true);
+
+  useEffect(() => {
+    const eng = voiceEngineRef.current;
+    if (!eng) return;
+    const unsub = eng.subscribe(setVoiceSnap);
+    return () => {
+      unsub();
+      eng.dispose();
+    };
+  }, []);
 
   const chatOpenRef = useRef(chatOpen);
   const activeGameRef = useRef<{
@@ -259,17 +303,29 @@ export function CafeExperience() {
     }, 3600);
   }, []);
 
+  const handleOverlayExit = useCallback((info?: { finished?: boolean; notice?: string }) => {
+    const wasSpectator = Boolean(activeGame?.isSpectator);
+    const wasTutorial = Boolean(activeGame?.tutorialMode);
+    setActiveGame(null);
+    if (info?.notice) showToast(info.notice);
+    if (wasTutorial) {
+      cafeRoomRef.current?.send("cafe.endTutorial");
+      setRejoinGame(null);
+      return;
+    }
+    if (wasSpectator) return;
+    if (info?.finished) {
+      setRejoinGame(null);
+    } else {
+      void fetchMyActiveGame()
+        .then((ag) => setRejoinGame(ag))
+        .catch(() => {});
+    }
+  }, [activeGame?.isSpectator, activeGame?.tutorialMode, showToast]);
+
   const handleStartGuidedTutorial = useCallback(
     (slug: string) => {
-      const validSlugs = new Set([
-        "treasure-trails",
-        "hearthvale",
-        "velvet-masque",
-        "sunstone-guild",
-        "harborreach",
-        "dawnspire",
-        "lantern-watch",
-      ]);
+      const validSlugs = new Set<string>(games.map((g) => g.slug));
       const safeSlug = validSlugs.has(slug) ? slug : "treasure-trails";
       if (!cafeRoomRef.current) {
         showToast("Connecting to café — please try again in a moment!");
@@ -325,15 +381,12 @@ export function CafeExperience() {
     }
   }, [roomMeta.accessCode, roomMeta.cafeName, roomMeta.isPrivate, roomMeta.roomId, showToast]);
 
-  // Detect touch devices for auto-showing mobile joystick; open chat by default only on tall desktop screens
+  // Detect touch devices for auto-showing mobile joystick
   useEffect(() => {
     if (typeof window === "undefined") return;
     const isTouch = "ontouchstart" in window || navigator.maxTouchPoints > 0;
     if (isTouch) {
       setShowJoystick(true);
-    }
-    if (!isTouch && window.innerWidth >= 1024 && window.innerHeight > 540) {
-      setChatOpen(true);
     }
   }, []);
 
@@ -485,6 +538,7 @@ export function CafeExperience() {
 
       if (cafeRoomRef.current) {
         const old = cafeRoomRef.current;
+        voiceEngineRef.current?.attachRoom(null);
         cafeRoomRef.current = null;
         try {
           await old.leave();
@@ -539,6 +593,7 @@ export function CafeExperience() {
         }
 
         cafeRoomRef.current = room;
+        voiceEngineRef.current?.attachRoom(room);
         reconnectAttemptRef.current = 0;
         lastCafeTargetRef.current = {
           roomId: room.roomId,
@@ -607,6 +662,20 @@ export function CafeExperience() {
           latestTablesRef.current = nextTables;
           engineRef.current?.syncPlayers(nextPlayers);
           engineRef.current?.syncTables(nextTables);
+
+          // Feed live café coordinates into Spatial Proximity Voice (zero React overhead!)
+          if (voiceEngineRef.current) {
+            const localP = nextPlayers.find((p) => p.sessionId === room.sessionId);
+            const posMap = new Map<string, { x: number; y: number }>();
+            for (const p of nextPlayers) {
+              posMap.set(p.userId, { x: p.x, y: p.y });
+            }
+            voiceEngineRef.current.updateSpatialPositions(
+              localP ? { x: localP.x, y: localP.y } : null,
+              posMap,
+              isProximityVoiceRef.current
+            );
+          }
 
           // Only re-render React HUD when non-movement UI data actually changes!
           const uiSig = JSON.stringify({
@@ -728,15 +797,7 @@ export function CafeExperience() {
         // If arrived via /cafe?tutorial=<slug>, immediately launch the guided bot match!
         const urlTutorial = searchParams?.get("tutorial");
         if (urlTutorial && !autoTutorialTriggeredRef.current) {
-          const validSlugs = new Set([
-            "treasure-trails",
-            "hearthvale",
-            "velvet-masque",
-            "sunstone-guild",
-            "harborreach",
-            "dawnspire",
-            "lantern-watch",
-          ]);
+          const validSlugs = new Set<string>(games.map((g) => g.slug));
           if (validSlugs.has(urlTutorial)) {
             autoTutorialTriggeredRef.current = true;
             setTimeout(() => {
@@ -748,6 +809,7 @@ export function CafeExperience() {
         room.onLeave(() => {
           if (mySeq !== connectSeqRef.current || intentionalLeaveRef.current) return;
           cafeRoomRef.current = null;
+          voiceEngineRef.current?.attachRoom(null);
           scheduleReconnect();
         });
       } catch (err) {
@@ -758,7 +820,7 @@ export function CafeExperience() {
           return;
         }
         setConnectionStatus("error");
-        showToast((err as Error).message || "Could not connect to café server.");
+        setConnectionError((err as Error).message || "Could not connect to the café.");
       }
     },
     [clearReconnectTimers, scheduleReconnect, showToast]
@@ -788,6 +850,7 @@ export function CafeExperience() {
       clearReconnectTimers();
       const current = cafeRoomRef.current;
       cafeRoomRef.current = null;
+      voiceEngineRef.current?.attachRoom(null);
       void current?.leave();
     };
   }, [userId, inviteCodeParam, roomIdParam, connectToCafe, clearReconnectTimers]);
@@ -870,6 +933,10 @@ export function CafeExperience() {
     [myPlayer, tables]
   );
 
+  useEffect(() => {
+    if (!mySeatedTable) setChatScope("cafe");
+  }, [mySeatedTable]);
+
   // If the table for a known rejoinGame finished while we're in the café, clear the stale banner!
   useEffect(() => {
     if (!rejoinGame) return;
@@ -903,6 +970,63 @@ export function CafeExperience() {
     return mySeatedTable.seats[myPlayer.seatIndex]?.isReady ?? false;
   }, [mySeatedTable, myPlayer]);
 
+  const targetVoiceChannel = useMemo(() => {
+    if (voiceChannelOverride) {
+      return {
+        id: voiceChannelOverride.id,
+        label: voiceChannelOverride.label,
+        isProximity: false,
+      };
+    }
+    if (mySeatedTable && roomMeta.roomId) {
+      return {
+        id: `table:${roomMeta.roomId}:${mySeatedTable.tableId}`,
+        label: `${mySeatedTable.name} Voice`,
+        isProximity: false,
+      };
+    }
+    if (activeGame) {
+      return {
+        id: `game:${activeGame.gameRoomId}`,
+        label: "Table Voice",
+        isProximity: false,
+      };
+    }
+    return {
+      id: roomMeta.roomId ? `cafe:${roomMeta.roomId}` : "cafe:lobby",
+      label: "Café Proximity",
+      isProximity: true,
+    };
+  }, [voiceChannelOverride, mySeatedTable, activeGame, roomMeta.roomId]);
+
+  isProximityVoiceRef.current = targetVoiceChannel.isProximity;
+
+  // A pending permission prompt belongs to the audience shown when Join was pressed.
+  useEffect(() => {
+    const engine = voiceEngineRef.current;
+    if (engine?.getSnapshot().connecting) engine.leave();
+  }, [targetVoiceChannel.id]);
+
+  // Seamlessly switch voice channel when sitting at a table, entering Versus team, or returning!
+  useEffect(() => {
+    const eng = voiceEngineRef.current;
+    if (!eng || !voiceSnap.joined) return;
+    if (targetVoiceChannel.id && voiceSnap.channelId !== targetVoiceChannel.id) {
+      eng.switchChannel(targetVoiceChannel.id);
+    }
+  }, [targetVoiceChannel.id, voiceSnap.joined, voiceSnap.channelId]);
+
+  const speakingUserIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of voiceSnap.peers) {
+      if (p.speaking && !voiceSnap.deafened && !voiceSnap.localMutedUserIds.includes(p.userId)) set.add(p.userId);
+    }
+    if (voiceSnap.joined && voiceSnap.selfSpeaking && profile?.userId) {
+      set.add(profile.userId);
+    }
+    return set;
+  }, [voiceSnap.peers, voiceSnap.joined, voiceSnap.selfSpeaking, voiceSnap.deafened, voiceSnap.localMutedUserIds, profile?.userId]);
+
   const visibleChat = useMemo(
     () =>
       chatMessages.filter((m) => {
@@ -926,111 +1050,51 @@ export function CafeExperience() {
     return () => cancelAnimationFrame(raf);
   }, [chatOpen, chatScope, visibleChat.length, activeGame]);
 
-  // Inline Instant Guest Join Gate if arriving directly at /cafe or via invite link
-  if (authChecked && !profile) {
+  if (!authChecked) {
+    return <div className="grid min-h-dvh place-items-center font-display text-lg" role="status">Opening the café…</div>;
+  }
+  if (!profile) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-oat-100 p-4">
-        <div className="w-full max-w-md rounded-3xl border-2 border-oat-300 bg-oat-50 p-6 shadow-cozy">
-          <div className="text-center">
-            <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-sage-500 text-white">
-              <Coffee className="h-6 w-6" />
-            </span>
-            <h1 className="mt-3 font-display text-2xl font-bold text-espresso">
-              {inviteCodeParam
-                ? `Invited to Private Café (${inviteCodeParam})`
-                : "Step Into TableFolk"}
-            </h1>
-            <p className="mt-1 text-xs text-espresso-soft">
-              Pick a quick display name to enter immediately as a guest!
-            </p>
-          </div>
-
-          <div className="my-4 flex flex-col items-center">
-            <AvatarSvg config={guestAvatar} size={96} />
-            <button
-              type="button"
-              onClick={() => setGuestAvatar(generateRandomAvatarConfig())}
-              className="mt-2 rounded-xl bg-oat-200 px-3 py-1 text-xs font-bold text-espresso hover:bg-oat-300"
-            >
-              Shuffle Look
-            </button>
-          </div>
-
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setGuestError(null);
-              setGuestSubmitting(true);
-              setGuestWaking(false);
-              const wakeTimer = setTimeout(() => setGuestWaking(true), 3500);
-              try {
-                const res = await loginAsGuest(
-                  guestName.trim() || "Cozy Visitor",
-                  guestAvatar
-                );
-                setProfile(res.profile);
-              } catch (err) {
-                setGuestError((err as Error).message);
-              } finally {
-                clearTimeout(wakeTimer);
-                setGuestWaking(false);
-                setGuestSubmitting(false);
-              }
-            }}
-            className="space-y-3"
-          >
-            <input
-              type="text"
-              value={guestName}
-              onChange={(e) => setGuestName(e.target.value)}
-              placeholder="Your nickname..."
-              maxLength={24}
-              required
-              className="w-full rounded-xl border border-oat-300 bg-white px-4 py-2.5 text-sm font-bold outline-none focus:border-sage-500"
-            />
-            {guestWaking && (
-              <div className="rounded-xl border border-amberwarm-400/60 bg-amberwarm-100 px-3.5 py-2.5 text-xs font-bold text-espresso">
-                Waking up the café server — first visit after idle can take 30–50 seconds. Hang tight!
-              </div>
-            )}
-            {guestError && (
-              <div className="rounded-xl bg-terracotta-100 px-3.5 py-2.5 text-xs font-bold text-terracotta-700">
-                {guestError}
-              </div>
-            )}
-            <button
-              type="submit"
-              disabled={guestSubmitting}
-              className="w-full rounded-2xl bg-sage-500 py-3 font-display text-sm font-bold text-white hover:bg-sage-700 disabled:opacity-60"
-            >
-              {guestSubmitting ? "Opening Café Doors..." : "Enter Café Now"}
-            </button>
-          </form>
-        </div>
-      </div>
+      <Welcome
+        onAuthenticated={setProfile}
+        initialError={guestError}
+        inviteCode={inviteCodeParam}
+        roomId={roomIdParam}
+        tutorial={searchParams.get("tutorial")}
+      />
     );
   }
 
   return (
+    <VoiceProvider session={voiceEngineRef.current && roomMeta.roomId ? {
+      engine: voiceEngineRef.current,
+      snapshot: voiceSnap,
+      myUserId: profile.userId,
+      targetChannelId: targetVoiceChannel.id,
+      channelLabel: targetVoiceChannel.label,
+      isProximity: targetVoiceChannel.isProximity,
+    } : null}>
     <div className="relative h-[100dvh] w-screen overflow-hidden bg-[#F3E7D3] select-none">
       {/* Full-Viewport Phaser 3 Walkable Café */}
       <div ref={mountRef} className="h-full w-full" />
 
       {/* TOP FLOATING BAR */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-2 p-3 short:gap-1 short:p-1.5">
+      <div className="cafe-toolbar">
         {/* Left: Café Instance Pill + Private Invite Copy */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2 short:gap-1.5">
+        <div className="cafe-location">
           <button
             type="button"
             onClick={() => setShowLobbySwitcher(true)}
+            title="Switch or create a café"
+            aria-label={`Switch or create a café. ${roomMeta.cafeName}, ${roomMeta.instanceLabel}, ${players.length} online`}
             className="flex items-center gap-2 rounded-2xl border border-oat-300 bg-oat-50/95 px-3.5 py-2 shadow-cozy backdrop-blur transition hover:bg-white short:px-2.5 short:py-1"
           >
             <Coffee className="h-4 w-4 text-sage-700" />
-            <div className="text-left leading-tight">
-              <div className="font-display text-sm font-bold text-espresso short:text-xs">
+            <div className="min-w-0 text-left leading-tight">
+              <div className="truncate font-display text-sm font-bold text-espresso short:text-xs">
                 {roomMeta.cafeName}
               </div>
-              <div className="text-[10px] font-bold text-espresso-muted">
+              <div className="truncate text-[11px] font-bold text-espresso-muted">
                 {roomMeta.instanceLabel} • {players.length} Online
               </div>
             </div>
@@ -1040,7 +1104,9 @@ export function CafeExperience() {
             <button
               type="button"
               onClick={() => void handleShareInvite()}
-              className="inline-flex items-center gap-1.5 rounded-2xl border border-amberwarm-400 bg-amberwarm-100/95 px-3 py-2 text-xs font-bold text-espresso shadow-sm transition hover:bg-amberwarm-400"
+              title="Invite friends"
+              aria-label={roomMeta.accessCode ? `Invite friends with code ${roomMeta.accessCode}` : "Invite friends"}
+              className="invite-friends inline-flex items-center gap-1.5 rounded-2xl border border-amberwarm-400 bg-amberwarm-100/95 px-3 py-2 text-xs font-bold text-espresso shadow-sm transition hover:bg-amberwarm-400"
             >
               {copiedCode ? (
                 <Check className="h-3.5 w-3.5 text-sage-700" />
@@ -1049,9 +1115,7 @@ export function CafeExperience() {
               ) : (
                 <Share2 className="h-3.5 w-3.5" />
               )}
-              {roomMeta.isPrivate && roomMeta.accessCode
-                ? `Code: ${roomMeta.accessCode}`
-                : "Invite"}
+              <span>{roomMeta.isPrivate && roomMeta.accessCode ? roomMeta.accessCode : "Invite"}</span>
             </button>
           )}
 
@@ -1071,7 +1135,7 @@ export function CafeExperience() {
                     setShowNoticeBoard(true);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 rounded-2xl border border-sage-500 bg-sage-500 px-3 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-sage-700"
+                className="watch-live inline-flex items-center gap-1.5 rounded-2xl border border-sage-500 bg-sage-500 px-3 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-sage-700"
               >
                 <Eye className="h-3.5 w-3.5" />
                 Watch Live (
@@ -1085,92 +1149,68 @@ export function CafeExperience() {
             )}
         </div>
 
-        {/* Right: Shortcuts & Profile */}
-        <div className="pointer-events-auto flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setTutorialInitialTab("tour");
-              setShowCashierModal(true);
-            }}
-            className="hidden items-center gap-1.5 rounded-2xl border border-sage-300 bg-sage-100/95 px-3 py-2 text-xs font-extrabold text-sage-700 shadow-sm hover:bg-sage-300/60 sm:inline-flex"
-          >
-            <Sparkles className="h-3.5 w-3.5" /> Quick Tour
+        <div className="cafe-shortcuts">
+          <button type="button" className="wide-shortcut" onClick={() => setShowWardrobeModal(true)}>
+            <LibraryBig /> Games
           </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setTutorialInitialTab("rules");
-              setShowCashierModal(true);
-            }}
-            className="hidden items-center gap-1.5 rounded-2xl border border-oat-300 bg-oat-50/95 px-3 py-2 text-xs font-bold text-espresso shadow-sm hover:bg-white sm:inline-flex"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-sage-700" /> Rules
+          <button type="button" className="wide-shortcut" onClick={() => setShowNoticeBoard(true)}>
+            <Armchair /> Tables
           </button>
-
-          <button
-            type="button"
-            onClick={() => setShowAvatarModal(true)}
-            className="inline-flex items-center gap-1.5 rounded-2xl border border-oat-300 bg-oat-50/95 px-3 py-1.5 text-xs font-bold text-espresso shadow-sm hover:bg-white"
-          >
-            {profile && <AvatarSvg config={profile.avatarConfig} size={24} />}
-            <span className="max-w-[90px] truncate">{profile?.displayName}</span>
+          <button type="button" className="wide-shortcut" onClick={() => setShowCashierModal(true)}>
+            <BookOpen /> Rules
           </button>
-
-          {profile?.isGuest && (
-            <button
-              type="button"
-              onClick={() => setShowUpgradeModal(true)}
-              className="hidden rounded-2xl bg-amberwarm-400 px-3 py-2 text-xs font-bold text-espresso shadow-sm hover:bg-amberwarm-600 hover:text-white md:inline-block"
-            >
-              Save Account
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setShowJoystick((v) => !v)}
-            title="Toggle On-Screen Joystick"
-            className={`rounded-2xl border border-oat-300 p-2 shadow-sm ${
-              showJoystick ? "bg-sage-500 text-white" : "bg-oat-50/95 text-espresso"
-            }`}
-          >
-            <Gamepad2 className="h-4 w-4" />
+          <button type="button" onClick={() => setShowAvatarModal(true)} title="Customize character" aria-label={`Customize ${profile.displayName}`}>
+            <AvatarSvg config={profile.avatarConfig} size={36} />
+            <span className="max-w-28 truncate">{profile.displayName}</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              const next = !muted;
-              setMuted(next);
-              soundEngine.setMuted(next);
-            }}
-            title={muted ? "Unmute SFX" : "Mute SFX"}
-            className="rounded-2xl border border-oat-300 bg-oat-50/95 p-2 text-espresso shadow-sm hover:bg-white"
-          >
-            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              intentionalLeaveRef.current = true;
-              clearReconnectTimers();
-              void cafeRoomRef.current?.leave();
-              router.push("/");
-            }}
-            title="Leave Café"
-            className="rounded-2xl border border-oat-300 bg-oat-50/95 p-2 text-espresso shadow-sm hover:bg-terracotta-100 hover:text-terracotta-700"
-          >
-            <LogOut className="h-4 w-4" />
+          <button type="button" onClick={() => setShowMenu(true)} aria-label="Café menu" aria-haspopup="dialog">
+            <Menu />
           </button>
         </div>
       </div>
 
+      {showMenu && (
+        <Dialog label="Café menu" onClose={() => setShowMenu(false)}>
+          <div className="cafe-menu">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold">Café menu</h2>
+              <button aria-label="Close menu" onClick={() => setShowMenu(false)}><X /></button>
+            </div>
+            <div className="menu-grid">
+              <button onClick={() => { setShowMenu(false); setShowWardrobeModal(true); }}><LibraryBig /> Games</button>
+              <button onClick={() => { setShowMenu(false); setShowNoticeBoard(true); }}><Armchair /> Tables</button>
+              <button onClick={() => { setShowMenu(false); setTutorialInitialTab("tour"); setShowCashierModal(true); }}><Sparkles /> Quick tour</button>
+              <button onClick={() => { setShowMenu(false); setTutorialInitialTab("rules"); setShowCashierModal(true); }}><BookOpen /> Rules</button>
+              <button aria-pressed={showJoystick} onClick={() => setShowJoystick(v => !v)}>
+                <Gamepad2 /> Joystick {showJoystick ? "on" : "off"}
+              </button>
+              <button aria-pressed={!muted} onClick={() => { soundEngine.setMuted(!muted); setMuted(!muted); }}>
+                {muted ? <VolumeX /> : <Volume2 />} Sound {muted ? "off" : "on"}
+              </button>
+              {profile.isGuest && (
+                <button onClick={() => { setShowMenu(false); setShowUpgradeModal(true); }}>
+                  <UserCheck /> Save account
+                </button>
+              )}
+              <button className="text-terracotta-700" onClick={() => {
+                intentionalLeaveRef.current = true;
+                clearReconnectTimers();
+                void cafeRoomRef.current?.leave();
+                router.push("/");
+              }}>
+                <LogOut /> Leave café
+              </button>
+            </div>
+            <p className="mt-4 text-sm text-espresso-soft">
+              Tap the floor or use the arrow keys to move. Walk up to a table and select a glowing chair to sit.
+            </p>
+          </div>
+        </Dialog>
+      )}
+
       {/* TOAST BANNER */}
       {toast && (
-        <div className="fixed left-1/2 top-20 z-30 -translate-x-1/2 rounded-full bg-espresso px-5 py-2 text-xs font-bold text-oat-50 shadow-cozy">
+        <div role="status" className="fixed left-1/2 top-20 z-30 w-max max-w-[94vw] -translate-x-1/2 break-words rounded-2xl bg-espresso px-5 py-2 text-xs font-bold text-oat-50 shadow-cozy">
           {toast}
         </div>
       )}
@@ -1185,17 +1225,7 @@ export function CafeExperience() {
                 className="h-4 w-4 shrink-0"
               />
               <span className="truncate">
-                {effectiveRejoinGame.gameSlug === "hearthvale"
-                  ? "Active Hearthvale Match"
-                  : effectiveRejoinGame.gameSlug === "velvet-masque"
-                    ? "Active Velvet Masque Gala"
-                    : effectiveRejoinGame.gameSlug === "sunstone-guild"
-                      ? "Active Sunstone Guild Match"
-                      : effectiveRejoinGame.gameSlug === "harborreach"
-                        ? "Active Harborreach Match"
-                        : effectiveRejoinGame.gameSlug === "dawnspire"
-                          ? "Active Dawnspire Match"
-                          : "Active Treasure Trails Match"}
+                Active {games.find(g => g.slug === effectiveRejoinGame.gameSlug)?.title} match
               </span>
             </div>
             <div className="truncate text-[10px] font-semibold text-espresso-muted">
@@ -1213,7 +1243,7 @@ export function CafeExperience() {
       )}
 
       {connectionStatus === "reconnecting" && !activeGame && (
-        <div className="fixed left-1/2 top-28 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-amberwarm-400 bg-espresso/95 px-4 py-1.5 text-xs font-bold text-oat-50 shadow-cozy backdrop-blur">
+        <div role="status" className="fixed left-1/2 top-28 z-30 flex w-max max-w-[96vw] -translate-x-1/2 items-center gap-2 rounded-full border border-amberwarm-400 bg-espresso/95 px-4 py-1.5 text-xs font-bold text-oat-50 shadow-cozy backdrop-blur">
           <RefreshCw className="h-3.5 w-3.5 animate-spin text-amberwarm-400" />
           <span>Reconnecting to café...</span>
           <button
@@ -1230,18 +1260,10 @@ export function CafeExperience() {
       )}
 
       {connectionStatus === "error" && (
-        <div className="fixed left-1/2 top-28 z-30 -translate-x-1/2 rounded-2xl bg-terracotta-500 px-5 py-3 text-center text-xs font-bold text-white shadow-cozy">
-          Disconnected from TableFolk server.
-          <button
-            type="button"
-            onClick={() => {
-              reconnectAttemptRef.current = 0;
-              void connectToCafe(lastCafeTargetRef.current);
-            }}
-            className="ml-3 rounded-lg bg-white px-2.5 py-1 text-terracotta-700"
-          >
-            Reconnect
-          </button>
+        <div role="alert" className="connection-error">
+          <p>{connectionError}</p>
+          <button onClick={() => void connectToCafe(lastCafeTargetRef.current)}>Retry</button>
+          <button onClick={() => setShowLobbySwitcher(true)}>Switch café</button>
         </div>
       )}
 
@@ -1250,9 +1272,9 @@ export function CafeExperience() {
         <button
           type="button"
           onClick={() => engineRef.current?.triggerNearbyInteract()}
-          className="fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border-2 border-sage-500 bg-oat-50/95 px-5 py-2.5 shadow-cozy backdrop-blur transition hover:scale-105 short:bottom-12 short:px-3.5 short:py-1.5"
+          className="nearby-action fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border-2 border-sage-500 bg-oat-50/95 px-5 py-2.5 shadow-cozy backdrop-blur transition hover:scale-105 short:bottom-12 short:px-3.5 short:py-1.5"
         >
-          <span className="rounded-lg bg-sage-500 px-2 py-0.5 text-xs font-extrabold text-white">
+          <span className="rounded-lg bg-sage-500 px-2 py-0.5 touch:hidden text-xs font-extrabold text-white">
             E
           </span>
           <div className="text-left">
@@ -1334,7 +1356,7 @@ export function CafeExperience() {
 
       {/* MOBILE VIRTUAL JOYSTICK */}
       {showJoystick && !mySeatedTable && !activeGame && (
-        <div className="fixed bottom-20 left-5 z-20 short:bottom-3 short:left-3">
+        <div className="fixed bottom-4 left-3 z-20 short:bottom-3 short:left-3">
           <VirtualJoystick
             onVectorChange={(vx, vy) =>
               engineRef.current?.setJoystickVector(vx, vy)
@@ -1345,7 +1367,7 @@ export function CafeExperience() {
 
       {/* BOTTOM-RIGHT SOCIAL CHAT DRAWER */}
       {chatOpen && !activeGame && (
-        <div className="fixed bottom-16 right-3 z-20 flex h-72 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border border-oat-300 bg-oat-50/95 shadow-cozy backdrop-blur short:bottom-11 short:h-[calc(100dvh-5.5rem)] short:rounded-2xl">
+        <div className="social-chat fixed bottom-16 right-3 z-20 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border border-oat-300 bg-oat-50/95 shadow-cozy backdrop-blur short:bottom-11 short:h-[calc(100dvh-5.5rem)] short:rounded-2xl">
           <div className="flex items-center justify-between border-b border-oat-200 px-3.5 py-2">
             <div className="flex gap-1 text-[11px] font-bold">
               <button
@@ -1374,6 +1396,7 @@ export function CafeExperience() {
             </div>
             <button
               type="button"
+              aria-label="Close chat"
               onClick={() => setChatOpen(false)}
               className="rounded-lg p-1 text-espresso-muted hover:bg-oat-200"
             >
@@ -1387,7 +1410,7 @@ export function CafeExperience() {
           >
             {visibleChat.length === 0 && (
               <p className="py-4 text-center text-[11px] text-espresso-muted">
-                Walk with WASD / click floor. Approach any table to sit!
+                Say hello or choose a quick message below.
               </p>
             )}
             {visibleChat.map((m) => (
@@ -1412,7 +1435,7 @@ export function CafeExperience() {
                         name: m.senderName,
                       })
                     }
-                    className="opacity-0 transition group-hover:opacity-100 text-espresso-muted hover:text-terracotta-700"
+                    className="p-1 opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100 touch:opacity-100 text-espresso-muted hover:text-terracotta-700"
                   >
                     <Flag className="h-3 w-3" />
                   </button>
@@ -1456,6 +1479,7 @@ export function CafeExperience() {
           >
             <input
               type="text"
+              aria-label="Chat message"
               value={chatDraft}
               onChange={(e) => setChatDraft(e.target.value)}
               placeholder="Say hi to the café..."
@@ -1464,6 +1488,8 @@ export function CafeExperience() {
             />
             <button
               type="submit"
+              aria-label="Send message"
+              disabled={!chatDraft.trim()}
               className="rounded-xl bg-sage-500 p-2 text-white hover:bg-sage-700"
             >
               <Send className="h-3.5 w-3.5" />
@@ -1473,16 +1499,14 @@ export function CafeExperience() {
       )}
 
       {/* BOTTOM ACTION BAR (Emotes + Chat Toggle + Controls Hint) */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between p-3 short:p-1.5">
+      <div className="cafe-actions pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between p-3 short:p-1.5">
         <div className="pointer-events-auto hidden rounded-2xl border border-oat-300/80 bg-oat-50/90 px-3.5 py-1.5 text-[11px] font-bold text-espresso-soft shadow-sm backdrop-blur md:block short:hidden touch:hidden">
-          Move: <span className="text-espresso">WASD / Arrows / Click Floor</span> •
-          Interact: <span className="text-espresso">E or Click Object</span> • Sit:{" "}
-          <span className="text-espresso">Walk near table &amp; click glowing chair</span>
+          Move with WASD or click the floor. Press E to interact. Select a glowing chair to sit.
         </div>
 
         <div className="pointer-events-auto relative ml-auto flex items-center gap-2 short:gap-1.5">
           {emoteOpen && (
-            <div className="absolute bottom-12 right-0 flex gap-1 rounded-2xl border border-oat-300 bg-oat-50 p-2 shadow-cozy short:bottom-10 short:p-1.5">
+            <div className="absolute bottom-12 right-0 flex w-max max-w-[calc(100vw-24px)] flex-wrap gap-1 rounded-2xl border border-oat-300 bg-oat-50 p-2 shadow-cozy short:bottom-10 short:p-1.5">
               {EMOTE_LIST.map((em) => (
                 <button
                   key={em.id}
@@ -1500,23 +1524,30 @@ export function CafeExperience() {
             </div>
           )}
 
+          {!activeGame && <VoiceChatDock variant="cafe" />}
+
           <button
             type="button"
-            onClick={() => setEmoteOpen((v) => !v)}
+            aria-label="Emote"
+            aria-expanded={emoteOpen}
+            onClick={() => { setChatOpen(false); setEmoteOpen(v => !v); }}
             className="inline-flex items-center gap-1.5 rounded-2xl border border-oat-300 bg-oat-50/95 px-3.5 py-2 text-xs font-bold text-espresso shadow-cozy hover:bg-white short:px-2.5 short:py-1.5"
           >
-            <Smile className="h-4 w-4 text-amberwarm-600" /> Emote
+            <Smile className="h-4 w-4 text-amberwarm-600" /> <span className="cafe-action-name">Emote</span>
           </button>
 
           <button
             type="button"
+            aria-label="Chat"
+            aria-expanded={chatOpen}
             onClick={() => {
+              setEmoteOpen(false);
               setChatOpen((v) => !v);
               setUnreadCafeChat(0);
             }}
             className="relative inline-flex items-center gap-1.5 rounded-2xl border border-oat-300 bg-oat-50/95 px-3.5 py-2 text-xs font-bold text-espresso shadow-cozy hover:bg-white short:px-2.5 short:py-1.5"
           >
-            <MessageCircle className="h-4 w-4 text-sage-700" /> Chat
+            <MessageCircle className="h-4 w-4 text-sage-700" /> <span className="cafe-action-name">Chat</span>
             {!chatOpen && unreadCafeChat > 0 && (
               <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-terracotta-500 px-1 text-[10px] font-extrabold text-white shadow-sm">
                 {unreadCafeChat}
@@ -1599,8 +1630,8 @@ export function CafeExperience() {
 
       {/* Open Tables Notice Board Modal */}
       {showNoticeBoard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-espresso/45 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border-2 border-oat-300 bg-oat-50 p-6 shadow-cozy">
+        <Dialog label="Open tables" onClose={() => setShowNoticeBoard(false)}>
+          <div className="cafe-panel w-full max-w-md rounded-3xl border-2 border-oat-300 bg-oat-50 p-6 shadow-cozy">
             <div className="flex items-center justify-between">
               <h2 className="inline-flex items-center gap-2 font-display text-xl font-bold text-espresso">
                 <GameIcon name="notice-pin" className="h-6 w-6" />
@@ -1609,6 +1640,7 @@ export function CafeExperience() {
               <button
                 type="button"
                 onClick={() => setShowNoticeBoard(false)}
+                aria-label="Close open tables"
                 className="rounded-xl p-1 text-espresso-muted hover:bg-oat-200"
               >
                 <X className="h-5 w-5" />
@@ -1636,19 +1668,12 @@ export function CafeExperience() {
                               className="h-4 w-4 shrink-0"
                             />
                             <span>
-                              {t.selectedGameSlug === "hearthvale"
-                                ? "Hearthvale (2–5p)"
-                                : t.selectedGameSlug === "velvet-masque"
-                                  ? "Velvet Masque (3–8p)"
-                                  : t.selectedGameSlug === "sunstone-guild"
-                                    ? "Sunstone Guild (2–4p)"
-                                    : t.selectedGameSlug === "harborreach"
-                                      ? "Harborreach (2–4p)"
-                                      : t.selectedGameSlug === "dawnspire"
-                                        ? "Dawnspire (2–7p)"
-                                        : t.selectedGameSlug === "lantern-watch"
-                                          ? "Lantern Watch (4–8p)"
-                                          : "Treasure Trails (3–8p)"}
+                              {(() => {
+                                const info = games.find((g) => g.slug === t.selectedGameSlug);
+                                return info
+                                  ? `${info.title} (${info.min}–${info.max}p)`
+                                  : "Treasure Trails (3–8p)";
+                              })()}
                             </span>
                           </>
                         ) : (
@@ -1690,13 +1715,13 @@ export function CafeExperience() {
               })}
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Upgrade Guest -> Full Account Modal */}
       {showUpgradeModal && profile?.isGuest && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-espresso/45 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border-2 border-oat-300 bg-oat-50 p-6 shadow-cozy">
+        <Dialog label="Save account" onClose={() => setShowUpgradeModal(false)}>
+          <div className="cafe-panel w-full max-w-md rounded-3xl border-2 border-oat-300 bg-oat-50 p-6 shadow-cozy">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 font-display text-xl font-bold text-espresso">
                 <UserCheck className="h-5 w-5 text-sage-700" /> Save Your Guest
@@ -1705,6 +1730,7 @@ export function CafeExperience() {
               <button
                 type="button"
                 onClick={() => setShowUpgradeModal(false)}
+                aria-label="Close save account"
                 className="rounded-xl p-1 text-espresso-muted hover:bg-oat-200"
               >
                 <X className="h-5 w-5" />
@@ -1730,6 +1756,7 @@ export function CafeExperience() {
             >
               <input
                 type="email"
+                aria-label="Email address" autoComplete="email"
                 value={upgradeEmail}
                 onChange={(e) => setUpgradeEmail(e.target.value)}
                 placeholder="Email address"
@@ -1738,6 +1765,7 @@ export function CafeExperience() {
               />
               <input
                 type="password"
+                aria-label="New password" autoComplete="new-password"
                 value={upgradePassword}
                 onChange={(e) => setUpgradePassword(e.target.value)}
                 placeholder="Choose a password (6+ chars)"
@@ -1758,13 +1786,13 @@ export function CafeExperience() {
               </button>
             </form>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Moderation: Mute & Report Modal */}
       {reportTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-espresso/45 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-3xl border-2 border-oat-300 bg-oat-50 p-5 shadow-cozy">
+        <Dialog label="Report or mute player" onClose={() => setReportTarget(null)}>
+          <div className="cafe-panel w-full max-w-sm rounded-3xl border-2 border-oat-300 bg-oat-50 p-5 shadow-cozy">
             <h3 className="font-display text-lg font-bold text-espresso">
               Moderation: {reportTarget.name}
             </h3>
@@ -1793,6 +1821,7 @@ export function CafeExperience() {
                 className="space-y-2 border-t border-oat-200 pt-3"
               >
                 <textarea
+                  aria-label="Reason for reporting" minLength={3} maxLength={300}
                   value={reportReason}
                   onChange={(e) => setReportReason(e.target.value)}
                   placeholder="Describe abusive behavior..."
@@ -1818,31 +1847,11 @@ export function CafeExperience() {
               </form>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
-      {/* ACTIVE BOARD GAME OVERLAY (All 7 Games + Guided Bot Tutorials) */}
+      {/* ACTIVE BOARD GAME OVERLAY (All 13 Games + Guided Bot Tutorials) */}
       {activeGame && profile && (() => {
-        const handleOverlayExit = (info?: { finished?: boolean; notice?: string }) => {
-          const wasSpectator = Boolean(activeGame.isSpectator);
-          const wasTutorial = Boolean(activeGame.tutorialMode);
-          setActiveGame(null);
-          if (info?.notice) showToast(info.notice);
-          if (wasTutorial) {
-            cafeRoomRef.current?.send("cafe.endTutorial");
-            setRejoinGame(null);
-            return;
-          }
-          if (wasSpectator) return;
-          if (info?.finished) {
-            setRejoinGame(null);
-          } else {
-            void fetchMyActiveGame()
-              .then((ag) => setRejoinGame(ag))
-              .catch(() => {});
-          }
-        };
-
         const openRulesFor = (slug: string) => () => {
           setTutorialGameSlug(slug);
           setTutorialInitialTab("rules");
@@ -1904,6 +1913,57 @@ export function CafeExperience() {
             />
           );
         }
+        if (activeGame.gameSlug === "grand-promenade") {
+          return (
+            <GrandPromenadeOverlay
+              {...commonProps}
+              onOpenTutorial={openRulesFor("grand-promenade")}
+            />
+          );
+        }
+        if (activeGame.gameSlug === "gilded-deeds") {
+          return (
+            <GildedDeedsOverlay
+              {...commonProps}
+              onOpenTutorial={openRulesFor("gilded-deeds")}
+            />
+          );
+        }
+        if (activeGame.gameSlug === "chroma-flip") {
+          return (
+            <ChromaFlipOverlay
+              {...commonProps}
+              onOpenTutorial={openRulesFor("chroma-flip")}
+            />
+          );
+        }
+        if (activeGame.gameSlug === "sketch-relay") {
+          return (
+            <SketchRelayOverlay
+              {...commonProps}
+              onOpenTutorial={openRulesFor("sketch-relay")}
+            />
+          );
+        }
+        if (activeGame.gameSlug === "bistro-pass") {
+          return (
+            <BistroPassOverlay
+              {...commonProps}
+              speakingUserIds={speakingUserIds}
+              onOpenTutorial={openRulesFor("bistro-pass")}
+            />
+          );
+        }
+        if (activeGame.gameSlug === "skillet-rush") {
+          return (
+            <SkilletRushOverlay
+              {...commonProps}
+              speakingUserIds={speakingUserIds}
+              onVoiceChannelChange={setVoiceChannelOverride}
+              onOpenTutorial={openRulesFor("skillet-rush")}
+            />
+          );
+        }
         return (
           <TreasureTrailsOverlay
             {...commonProps}
@@ -1911,6 +1971,8 @@ export function CafeExperience() {
           />
         );
       })()}
+
     </div>
+    </VoiceProvider>
   );
 }

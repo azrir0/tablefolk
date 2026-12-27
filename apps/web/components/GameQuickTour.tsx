@@ -315,7 +315,7 @@ export function GameQuickTour({
           top: cardTop,
           width: maxCardW,
         }}
-        className="fixed max-h-[calc(100dvh-20px)] overflow-y-auto rounded-3xl border-2 border-amberwarm-400 bg-oat-50 p-4 shadow-2xl transition-[left,top] duration-200 short:rounded-2xl short:p-3"
+        className="spotlight-card fixed max-h-[calc(100dvh-20px)] overflow-y-auto rounded-3xl border-2 border-amberwarm-400 bg-oat-50 p-4 shadow-2xl transition-[left,top] duration-200 short:rounded-2xl short:p-3"
       >
         {/* Top Segmented Progress Bar */}
         <div className="mb-2.5 flex items-center gap-1 short:mb-2">
@@ -395,7 +395,7 @@ export function GameQuickTour({
         </div>
 
         {/* Navigation Footer */}
-        <div className="mt-3 flex items-center justify-between gap-2 border-t border-oat-200 pt-2.5 short:mt-2 short:pt-2">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-oat-200 pt-2.5 short:mt-2 short:pt-2">
           <div className="flex items-center gap-1.5">
             <button
               type="button"

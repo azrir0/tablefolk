@@ -259,3 +259,30 @@ export async function fetchMyActiveGame(): Promise<ActiveGameRef | null> {
   );
   return res.activeGame ?? null;
 }
+
+export interface VoiceIceConfigDTO {
+  iceServers: RTCIceServer[];
+  hasTurn: boolean;
+}
+
+const DEFAULT_PUBLIC_STUN: RTCIceServer[] = [
+  {
+    urls: [
+      "stun:stun.l.google.com:19302",
+      "stun:stun1.l.google.com:19302",
+      "stun:stun.cloudflare.com:3478",
+    ],
+  },
+];
+
+export async function fetchVoiceIceServers(): Promise<VoiceIceConfigDTO> {
+  try {
+    const res = await apiFetch<VoiceIceConfigDTO>("/api/voice/ice-servers");
+    if (Array.isArray(res.iceServers) && res.iceServers.length > 0) {
+      return res;
+    }
+  } catch {
+    // Fall back gracefully to free public STUN servers
+  }
+  return { iceServers: DEFAULT_PUBLIC_STUN, hasTurn: false };
+}

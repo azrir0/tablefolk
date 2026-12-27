@@ -206,12 +206,24 @@ importers:
       '@tablefolk/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@tablefolk/game-bistro-pass':
+        specifier: workspace:*
+        version: link:../../packages/games/bistro-pass
+      '@tablefolk/game-chroma-flip':
+        specifier: workspace:*
+        version: link:../../packages/games/chroma-flip
       '@tablefolk/game-dawnspire':
         specifier: workspace:*
         version: link:../../packages/games/dawnspire
       '@tablefolk/game-engine':
         specifier: workspace:*
         version: link:../../packages/game-engine
+      '@tablefolk/game-gilded-deeds':
+        specifier: workspace:*
+        version: link:../../packages/games/gilded-deeds
+      '@tablefolk/game-grand-promenade':
+        specifier: workspace:*
+        version: link:../../packages/games/grand-promenade
       '@tablefolk/game-harborreach':
         specifier: workspace:*
         version: link:../../packages/games/harborreach
@@ -221,6 +233,12 @@ importers:
       '@tablefolk/game-lantern-watch':
         specifier: workspace:*
         version: link:../../packages/games/lantern-watch
+      '@tablefolk/game-sketch-relay':
+        specifier: workspace:*
+        version: link:../../packages/games/sketch-relay
+      '@tablefolk/game-skillet-rush':
+        specifier: workspace:*
+        version: link:../../packages/games/skillet-rush
       '@tablefolk/game-sunstone-guild':
         specifier: workspace:*
         version: link:../../packages/games/sunstone-guild
@@ -270,12 +288,24 @@ importers:
       '@tablefolk/cafe-engine':
         specifier: workspace:*
         version: link:../../packages/cafe-engine
+      '@tablefolk/game-bistro-pass':
+        specifier: workspace:*
+        version: link:../../packages/games/bistro-pass
+      '@tablefolk/game-chroma-flip':
+        specifier: workspace:*
+        version: link:../../packages/games/chroma-flip
       '@tablefolk/game-dawnspire':
         specifier: workspace:*
         version: link:../../packages/games/dawnspire
       '@tablefolk/game-engine':
         specifier: workspace:*
         version: link:../../packages/game-engine
+      '@tablefolk/game-gilded-deeds':
+        specifier: workspace:*
+        version: link:../../packages/games/gilded-deeds
+      '@tablefolk/game-grand-promenade':
+        specifier: workspace:*
+        version: link:../../packages/games/grand-promenade
       '@tablefolk/game-harborreach':
         specifier: workspace:*
         version: link:../../packages/games/harborreach
@@ -285,6 +315,12 @@ importers:
       '@tablefolk/game-lantern-watch':
         specifier: workspace:*
         version: link:../../packages/games/lantern-watch
+      '@tablefolk/game-sketch-relay':
+        specifier: workspace:*
+        version: link:../../packages/games/sketch-relay
+      '@tablefolk/game-skillet-rush':
+        specifier: workspace:*
+        version: link:../../packages/games/skillet-rush
       '@tablefolk/game-sunstone-guild':
         specifier: workspace:*
         version: link:../../packages/games/sunstone-guild
@@ -382,7 +418,83 @@ importers:
         specifier: ^5.8.2
         version: 5.9.3
 
+  packages/games/bistro-pass:
+    dependencies:
+      '@tablefolk/game-engine':
+        specifier: workspace:*
+        version: link:../../game-engine
+      '@tablefolk/shared':
+        specifier: workspace:*
+        version: link:../../shared
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.6.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15)
+
+  packages/games/chroma-flip:
+    dependencies:
+      '@tablefolk/game-engine':
+        specifier: workspace:*
+        version: link:../../game-engine
+      '@tablefolk/shared':
+        specifier: workspace:*
+        version: link:../../shared
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.6.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15)
+
   packages/games/dawnspire:
+    dependencies:
+      '@tablefolk/game-engine':
+        specifier: workspace:*
+        version: link:../../game-engine
+      '@tablefolk/shared':
+        specifier: workspace:*
+        version: link:../../shared
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.6.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15)
+
+  packages/games/gilded-deeds:
+    dependencies:
+      '@tablefolk/game-engine':
+        specifier: workspace:*
+        version: link:../../game-engine
+      '@tablefolk/shared':
+        specifier: workspace:*
+        version: link:../../shared
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.6.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15)
+
+  packages/games/grand-promenade:
     dependencies:
       '@tablefolk/game-engine':
         specifier: workspace:*
@@ -434,6 +546,44 @@ importers:
         version: 3.2.7(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15)
 
   packages/games/lantern-watch:
+    dependencies:
+      '@tablefolk/game-engine':
+        specifier: workspace:*
+        version: link:../../game-engine
+      '@tablefolk/shared':
+        specifier: workspace:*
+        version: link:../../shared
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.6.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15)
+
+  packages/games/sketch-relay:
+    dependencies:
+      '@tablefolk/game-engine':
+        specifier: workspace:*
+        version: link:../../game-engine
+      '@tablefolk/shared':
+        specifier: workspace:*
+        version: link:../../shared
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.6.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15)
+
+  packages/games/skillet-rush:
     dependencies:
       '@tablefolk/game-engine':
         specifier: workspace:*

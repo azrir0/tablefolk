@@ -1,5 +1,7 @@
 "use client";
 
+import { Dialog } from "./Dialog";
+
 import React, { useState } from "react";
 import { Shuffle, X } from "lucide-react";
 import {
@@ -33,40 +35,46 @@ export function AvatarCustomizerModal({
   const [displayName, setDisplayName] = useState(initialDisplayName);
   const [saving, setSaving] = useState(false);
 
+  const [error, setError] = useState("");
+
   const patch = <K extends keyof AvatarConfig>(key: K, value: AvatarConfig[K]) => {
     setConfig((prev) => ({ ...prev, [key]: value }));
   };
 
   async function handleSave() {
+    setError("");
     setSaving(true);
     try {
       await onSave(config, displayName.trim() || initialDisplayName);
       onClose();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-espresso/45 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy">
+    <Dialog label="Customize character" onClose={onClose}>
+      <div className="avatar-editor flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy">
         <div className="flex items-center justify-between border-b border-oat-200 px-6 py-4">
           <h2 className="font-display text-xl font-bold text-espresso">
-            Customize Your Character
+            Customize character
           </h2>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close customize character"
             className="rounded-xl p-1.5 text-espresso-muted hover:bg-oat-200 hover:text-espresso"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="grid flex-1 gap-6 overflow-y-auto p-6 md:grid-cols-12">
+        <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 sm:p-6 md:grid-cols-12">
           {/* Left Preview */}
-          <div className="flex flex-col items-center justify-center rounded-2xl bg-oat-100 p-5 md:col-span-4">
-            <div className="flex h-40 w-40 items-center justify-center rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-inner">
+          <div className="editor-preview md:col-span-4">
+            <div className="editor-avatar">
               <AvatarSvg config={config} size={145} />
             </div>
             <input
@@ -74,20 +82,21 @@ export function AvatarCustomizerModal({
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               maxLength={24}
-              placeholder="Display Name"
-              className="mt-4 w-full rounded-xl border border-oat-300 bg-white px-3 py-2 text-center text-sm font-bold text-espresso outline-none focus:border-sage-500"
+              placeholder="Display name"
+              aria-label="Display name"
+              className="w-full rounded-xl border border-oat-300 bg-white px-3 py-2 text-center text-sm font-bold text-espresso outline-none focus:border-sage-500"
             />
             <button
               type="button"
               onClick={() => setConfig(generateRandomAvatarConfig(Date.now()))}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-oat-200 px-3.5 py-2 text-xs font-bold text-espresso hover:bg-oat-300"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-oat-200 px-3.5 py-2 text-xs font-bold text-espresso hover:bg-oat-300"
             >
               <Shuffle className="h-3.5 w-3.5" /> Surprise Me
             </button>
           </div>
 
           {/* Right Controls */}
-          <div className="space-y-4 md:col-span-8">
+          <div className="editor-options min-w-0 space-y-4 md:col-span-8">
             {/* Skin Tone */}
             <div>
               <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-espresso-muted">
@@ -99,6 +108,7 @@ export function AvatarCustomizerModal({
                     key={s.id}
                     type="button"
                     title={s.label}
+                    aria-pressed={config.skinTone === s.hex}
                     onClick={() => patch("skinTone", s.hex)}
                     className={`h-7 w-7 rounded-full border-2 transition ${
                       config.skinTone === s.hex
@@ -121,6 +131,7 @@ export function AvatarCustomizerModal({
                   <button
                     key={h.id}
                     type="button"
+                    aria-pressed={config.hairStyle === h.id}
                     onClick={() => patch("hairStyle", h.id)}
                     className={`rounded-xl px-2.5 py-1 text-xs font-bold transition ${
                       config.hairStyle === h.id
@@ -138,6 +149,7 @@ export function AvatarCustomizerModal({
                     key={c.id}
                     type="button"
                     title={c.label}
+                    aria-pressed={config.hairColor === c.hex}
                     onClick={() => patch("hairColor", c.hex)}
                     className={`h-6 w-6 rounded-full border-2 ${
                       config.hairColor === c.hex
@@ -160,6 +172,7 @@ export function AvatarCustomizerModal({
                   <button
                     key={t.id}
                     type="button"
+                    aria-pressed={config.topStyle === t.id}
                     onClick={() => patch("topStyle", t.id)}
                     className={`rounded-xl px-2.5 py-1 text-xs font-bold ${
                       config.topStyle === t.id
@@ -177,6 +190,7 @@ export function AvatarCustomizerModal({
                     key={c.id}
                     type="button"
                     title={c.label}
+                    aria-pressed={config.topColor === c.hex}
                     onClick={() => patch("topColor", c.hex)}
                     className={`h-6 w-6 rounded-full border-2 ${
                       config.topColor === c.hex
@@ -200,6 +214,7 @@ export function AvatarCustomizerModal({
                     <button
                       key={b.id}
                       type="button"
+                      aria-pressed={config.bottomStyle === b.id}
                       onClick={() => patch("bottomStyle", b.id)}
                       className={`rounded-xl px-2.5 py-1 text-xs font-bold ${
                         config.bottomStyle === b.id
@@ -216,6 +231,8 @@ export function AvatarCustomizerModal({
                     <button
                       key={c.id}
                       type="button"
+                      title={c.label}
+                      aria-pressed={config.bottomColor === c.hex}
                       onClick={() => patch("bottomColor", c.hex)}
                       className={`h-5 w-5 rounded-full border-2 ${
                         config.bottomColor === c.hex ? "border-espresso" : "border-oat-300"
@@ -235,6 +252,7 @@ export function AvatarCustomizerModal({
                     <button
                       key={sh.id}
                       type="button"
+                      aria-pressed={config.shoeStyle === sh.id}
                       onClick={() => patch("shoeStyle", sh.id)}
                       className={`rounded-xl px-2.5 py-1 text-xs font-bold ${
                         config.shoeStyle === sh.id
@@ -259,6 +277,7 @@ export function AvatarCustomizerModal({
                   <button
                     key={a.id}
                     type="button"
+                    aria-pressed={config.accessory === a.id}
                     onClick={() => patch("accessory", a.id)}
                     className={`rounded-xl px-2.5 py-1 text-xs font-bold ${
                       config.accessory === a.id
@@ -274,6 +293,7 @@ export function AvatarCustomizerModal({
           </div>
         </div>
 
+        {error && <p role="alert" className="px-4 py-2 text-sm text-terracotta-700">{error}</p>}
         <div className="flex items-center justify-end gap-3 border-t border-oat-200 px-6 py-4">
           <button
             type="button"
@@ -292,6 +312,6 @@ export function AvatarCustomizerModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

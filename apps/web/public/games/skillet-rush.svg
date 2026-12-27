@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sr-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#8A2411"/>
+      <stop offset="52%" stop-color="#D94826"/>
+      <stop offset="100%" stop-color="#F2B749"/>
+    </linearGradient>
+    <linearGradient id="sr-pan" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4B4440"/>
+      <stop offset="100%" stop-color="#272220"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="400" fill="url(#sr-bg)"/>
+  <!-- Subtle Kitchen Tile Strip -->
+  <rect x="0" y="294" width="600" height="106" fill="#FFF8EC" fill-opacity="0.2"/>
+  <g fill="#FFF8EC" fill-opacity="0.14">
+    <rect x="0" y="294" width="60" height="53"/>
+    <rect x="120" y="294" width="60" height="53"/>
+    <rect x="240" y="294" width="60" height="53"/>
+    <rect x="360" y="294" width="60" height="53"/>
+    <rect x="480" y="294" width="60" height="53"/>
+    <rect x="60" y="347" width="60" height="53"/>
+    <rect x="180" y="347" width="60" height="53"/>
+    <rect x="300" y="347" width="60" height="53"/>
+    <rect x="420" y="347" width="60" height="53"/>
+    <rect x="540" y="347" width="60" height="53"/>
+  </g>
+  <!-- Mirrored Kitchen Seed Blueprint Lines -->
+  <g stroke="#FFF8EC" stroke-opacity="0.28" stroke-width="3" fill="none" stroke-dasharray="8 8">
+    <rect x="34" y="36" width="134" height="220" rx="18"/>
+    <rect x="432" y="36" width="134" height="220" rx="18"/>
+  </g>
+  <!-- Rising Golden Flame Arcs Behind Skillet -->
+  <path d="M242 138C236 92 266 72 274 38C298 64 308 90 302 132C318 104 332 88 332 62C358 88 368 120 358 154Z" fill="#FDE047" opacity="0.92"/>
+  <path d="M266 146C266 112 286 94 296 72C314 94 326 116 322 148Z" fill="#FFFBEB" opacity="0.88"/>
+  <!-- Cast-Iron Skillet -->
+  <g transform="translate(152 122)">
+    <!-- Long Handle -->
+    <rect x="234" y="54" width="128" height="28" rx="14" fill="#3B2B26" stroke="#1F1715" stroke-width="5"/>
+    <circle cx="340" cy="68" r="6" fill="#F2B749"/>
+    <!-- Skillet Rim & Pan Body -->
+    <ellipse cx="136" cy="84" rx="126" ry="56" fill="#1F1715"/>
+    <ellipse cx="136" cy="72" rx="122" ry="52" fill="url(#sr-pan)" stroke="#1F1715" stroke-width="5"/>
+    <ellipse cx="136" cy="70" rx="96" ry="38" fill="#3B3330" stroke="#6B5E58" stroke-width="3"/>
+    <!-- Sizzling Gourmet Burger / Herb Medley -->
+    <ellipse cx="116" cy="72" rx="44" ry="22" fill="#9A421E" stroke="#3B2B26" stroke-width="4"/>
+    <ellipse cx="116" cy="67" rx="34" ry="13" fill="#B8562C"/>
+    <!-- Grill Marks -->
+    <path d="M94 64L114 75M110 60L132 72M128 62L142 70" stroke="#4D1E0C" stroke-width="3.5" stroke-linecap="round"/>
+    <!-- Tomato Slice -->
+    <circle cx="176" cy="62" r="21" fill="#E04F45" stroke="#3B2B26" stroke-width="4"/>
+    <circle cx="176" cy="62" r="12" fill="#F78E7E"/>
+    <!-- Crisp Herb Leaf -->
+    <path d="M148 48C156 36 176 38 178 52C164 56 154 55 148 48Z" fill="#43A06A" stroke="#24382A" stroke-width="3.5" stroke-linejoin="round"/>
+    <!-- Sizzle Sparkles -->
+    <circle cx="62" cy="36" r="6" fill="#FDE047"/>
+    <circle cx="206" cy="30" r="5" fill="#FFF8EC"/>
+    <circle cx="164" cy="24" r="4" fill="#FDE047"/>
+  </g>
+  <!-- Flying Tossed Ingredient Arcs (Left & Right) -->
+  <path d="M92 222C102 154 148 122 198 126" fill="none" stroke="#FFF8EC" stroke-width="6" stroke-linecap="round" stroke-dasharray="10 10" opacity="0.85"/>
+  <circle cx="92" cy="222" r="22" fill="#529B76" stroke="#3B2B26" stroke-width="4"/>
+  <circle cx="92" cy="222" r="10" fill="#D5EDD9"/>
+  <path d="M510 220C500 156 458 126 410 128" fill="none" stroke="#FFF8EC" stroke-width="6" stroke-linecap="round" stroke-dasharray="10 10" opacity="0.85"/>
+  <circle cx="510" cy="220" r="22" fill="#F4C145" stroke="#3B2B26" stroke-width="4"/>
+  <path d="M498 220H522M510 208V232" stroke="#9A5C0C" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- 3 Golden Shift Stars -->
+  <g fill="#FDE047" stroke="#3B2B26" stroke-width="3.5" stroke-linejoin="round">
+    <polygon points="240,322 246,336 261,338 250,348 253,363 240,355 227,363 230,348 219,338 234,336"/>
+    <polygon points="300,312 307,328 324,330 311,341 315,358 300,349 285,358 289,341 276,330 293,328"/>
+    <polygon points="360,322 366,336 381,338 370,348 373,363 360,355 347,363 350,348 339,338 354,336"/>
+  </g>
+</svg>

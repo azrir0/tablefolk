@@ -1,9 +1,12 @@
 "use client";
 
+import { Dialog } from "./Dialog";
+
 import React, { useEffect, useState } from "react";
 import { BookOpen, Clock, Compass, Film, PackageCheck, Users, X } from "lucide-react";
 import type { GameCatalogueItemDTO } from "@tablefolk/shared";
 import { fetchGameCatalogue } from "@/lib/api";
+import { GameCover } from "./GameShelf";
 import { GameIcon, gameSlugToIconName } from "./GameIcons";
 
 interface WardrobeModalProps {
@@ -23,20 +26,25 @@ export function WardrobeModal({
   const [category, setCategory] = useState("All");
   const [loading, setLoading] = useState(true);
 
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
+    setLoading(true);
+    setFailed(false);
     fetchGameCatalogue()
       .then(setGames)
-      .catch(console.error)
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
-  }, []);
+  }, [attempt]);
 
   const categories = ["All", ...Array.from(new Set(games.map((g) => g.category)))];
   const filtered =
     category === "All" ? games : games.filter((g) => g.category === category);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-espresso/45 p-4 backdrop-blur-sm short:p-2">
-      <div className="flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy short:max-h-[95dvh] short:rounded-2xl">
+    <Dialog label="Game wardrobe" onClose={onClose}>
+      <div className="wardrobe flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy short:max-h-[95dvh] short:rounded-2xl">
         <div className="flex items-center justify-between border-b border-oat-200 px-6 py-4 short:px-4 short:py-2">
           <div>
             <h2 className="inline-flex items-center gap-2 font-display text-xl font-bold text-espresso short:text-base">
@@ -44,25 +52,27 @@ export function WardrobeModal({
               Game Wardrobe
             </h2>
             <p className="text-xs text-espresso-muted short:hidden">
-              Check rules &amp; video walkthroughs first, then pick up a box to carry to any table!
+              Pick a box to bring to your table.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close game wardrobe"
             className="rounded-xl p-1.5 text-espresso-muted hover:bg-oat-200 short:p-1"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-2 border-b border-oat-200 bg-oat-100/70 px-6 py-3 short:gap-1.5 short:px-4 short:py-1.5">
+        <div className="flex shrink-0 gap-2 overflow-x-auto border-b border-oat-200 bg-oat-100/70 px-4 py-2">
           {categories.map((cat) => (
             <button
               key={cat}
+              aria-pressed={category === cat}
               type="button"
               onClick={() => setCategory(cat)}
-              className={`rounded-full px-3.5 py-1 text-xs font-bold transition short:px-2.5 short:py-0.5 short:text-[11px] ${
+              className={`min-h-9 shrink-0 rounded-full px-3.5 py-1 text-xs font-bold transition short:px-2.5 short:py-0.5 short:text-[11px] ${
                 category === cat
                   ? "bg-espresso text-oat-50"
                   : "bg-oat-50 text-espresso-soft hover:bg-oat-200"
@@ -73,13 +83,19 @@ export function WardrobeModal({
           ))}
         </div>
 
-        <div className="grid flex-1 gap-4 overflow-y-auto p-6 sm:grid-cols-2 short:gap-2.5 short:p-3">
+        <div className="grid min-h-0 flex-1 auto-rows-max gap-4 overflow-y-auto p-3 sm:grid-cols-2 sm:p-5 short:gap-2.5 short:p-3">
           {loading && (
-            <div className="col-span-2 py-12 text-center text-sm font-bold text-espresso-muted">
+            <div role="status" className="col-span-full py-12 text-center text-sm font-bold text-espresso-muted">
               Opening the wooden shelves...
             </div>
           )}
 
+          {!loading && (failed || !games.length) && (
+            <div className="col-span-full p-5 text-center text-sm" role="alert">
+              The games couldn’t load.
+              <button className="ml-3 rounded-xl bg-sage-100 p-3 font-bold text-sage-700" onClick={() => setAttempt(n => n + 1)}>Try again</button>
+            </div>
+          )}
           {filtered.map((game) => {
             const isCarrying = carryingSlug === game.slug;
             const canOpenRules = game.isAvailable || game.tutorialAvailable;
@@ -88,8 +104,9 @@ export function WardrobeModal({
                 key={game.id}
                 className="flex flex-col justify-between overflow-hidden rounded-2xl border border-oat-300 bg-white shadow-sm"
               >
+                <GameCover slug={game.slug} />
                 <div className={`bg-gradient-to-br ${game.coverTheme} p-4`}>
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
                     <span className="rounded-full bg-white/85 px-2.5 py-0.5 text-[11px] font-bold text-espresso">
                       {game.category}
                     </span>
@@ -178,7 +195,7 @@ export function WardrobeModal({
                         }`}
                       >
                         <PackageCheck className="h-4 w-4" />
-                        {isCarrying ? "Put Box Back" : "Carry Box to Table"}
+                        {isCarrying ? "Return box" : "Carry box"}
                       </button>
                     ) : (
                       <button
@@ -209,6 +226,6 @@ export function WardrobeModal({
           })}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

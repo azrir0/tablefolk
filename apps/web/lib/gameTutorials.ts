@@ -8,7 +8,13 @@ export type SupportedGameSlug =
   | "sunstone-guild"
   | "harborreach"
   | "dawnspire"
-  | "lantern-watch";
+  | "lantern-watch"
+  | "grand-promenade"
+  | "gilded-deeds"
+  | "chroma-flip"
+  | "sketch-relay"
+  | "bistro-pass"
+  | "skillet-rush";
 
 export interface WalkthroughChapter {
   id: string;
@@ -1973,6 +1979,1428 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
       videoUrl: null,
     },
   },
+  "grand-promenade": {
+    slug: "grand-promenade",
+    title: "Grand Promenade",
+    icon: "game-promenade",
+    accentBg: "from-emerald-100/90 via-oat-50 to-amber-100/80",
+    accentBorder: "border-[#2B6E5B]/45",
+    atAGlance: {
+      players: "2–6 Players",
+      duration: "8–15 min",
+      category: "Property & Trading",
+      difficulty: "Medium",
+      winGoal:
+        "Reach the Net Worth target ($2,500 Quick or $4,000 Classic), be Last Tycoon Standing, or hold the highest Net Worth at Round 20!",
+      signatureTwist:
+        "Compact 24-space Sunlit Boulevard with instant simultaneous Sealed-Bid Auctions, two-choice Gazette cards, and Market Plaza catch-up stipends!",
+    },
+    turnSteps: [
+      {
+        step: 1,
+        title: "Roll 2d6 & Stroll",
+        icon: "game-promenade",
+        accent: "sage",
+        summary:
+          "Advance around the 24-space loop! Pass **Promenade Start** for **+$200** (or land directly on Start for **+$300**). Doubles grant an extra roll!",
+      },
+      {
+        step: 2,
+        title: "Buy or Sealed Auction",
+        icon: "gp-auction",
+        accent: "amber",
+        summary:
+          "Land on an unowned deed to **Buy** at list price — or **Decline** to open a fast simultaneous **Sealed-Bid Auction** across all players!",
+      },
+      {
+        step: 3,
+        title: "Build Shops & Trade",
+        icon: "gp-hotel",
+        accent: "terracotta",
+        summary:
+          "Complete a color district to **double rent** and build evenly up to **3 Shops + 1 Grand Hotel**, mortgage deeds, or send **1-Click Trades**!",
+      },
+    ],
+    scoringPillars: [
+      {
+        label: "Net Worth Target",
+        value: "$2,500 / $4,000",
+        detail:
+          "Cash + Deeds + Buildings count toward Net Worth — hit the goal in Quick or Classic mode to win cleanly!",
+        icon: "coin-gold",
+        tone: "sage",
+      },
+      {
+        label: "Grand Hotels",
+        value: "3 Shops → Hotel",
+        detail:
+          "Complete any 2–3 property color district to unlock even development and huge rent payouts.",
+        icon: "gp-hotel",
+        tone: "amber",
+      },
+      {
+        label: "20-Round Cap",
+        value: "No 3-Hour Drag",
+        detail:
+          "Last Tycoon Standing or highest Net Worth at Round 20 claims the Boulevard trophy!",
+        icon: "trophy",
+        tone: "terracotta",
+      },
+    ],
+    firstMatchTips: [
+      {
+        kind: "do",
+        text: "Even when low on cash, sending a deed to **Sealed-Bid Auction** can snag properties below list price and boost Net Worth!",
+      },
+      {
+        kind: "do",
+        text: "Use **1-Click Trade Offers** to complete a color district — Practice Bots evaluate fair trades intelligently!",
+      },
+      {
+        kind: "watch",
+        text: "Landing on **Market Plaza** pays **+$100** to whoever has the **lowest Net Worth**, keeping trailing tycoons in contention!",
+      },
+      {
+        kind: "watch",
+        text: "Rolling **3 doubles in a row** sends you to **Cozy Jail** — keep $50 or an Escape Pass handy!",
+      },
+    ],
+    walkthroughDurationSec: 50,
+    walkthroughChapters: [
+      {
+        id: "gp-ch-1",
+        title: "24-Space Sunlit Boulevard",
+        badge: "BOARD",
+        startSec: 0,
+        endSec: 10,
+        caption:
+          "A brisk 24-space loop with 6 color districts, 2 Tram Stations, Guild Exchange, and Net Worth victory targets ($2.5k / $4k).",
+        narration:
+          "Welcome to Grand Promenade! Stroll the compact 24-space Sunlit Boulevard and race to the Net Worth target in just 8 to 15 minutes.",
+      },
+      {
+        id: "gp-ch-2",
+        title: "Buy or Sealed-Bid Auctions",
+        badge: "AUCTION",
+        startSec: 10,
+        endSec: 20,
+        caption:
+          "Declining an unowned deed launches a simultaneous Sealed-Bid Auction — everyone submits 1 hidden bid at once!",
+        narration:
+          "Land on an unowned property to buy it directly, or decline to launch a simultaneous sealed-bid auction so deeds distribute fast.",
+      },
+      {
+        id: "gp-ch-3",
+        title: "Shops, Grand Hotels & Rent",
+        badge: "BUILD",
+        startSec: 20,
+        endSec: 30,
+        caption:
+          "Own every deed in a district to double base rent and build evenly up to 3 Shops and 1 Grand Hotel!",
+        narration:
+          "Completing a color district doubles base rent and lets you develop evenly up to three Shops and a gleaming Grand Hotel.",
+      },
+      {
+        id: "gp-ch-4",
+        title: "1-Click Trades & Events",
+        badge: "DEALS",
+        startSec: 30,
+        endSec: 40,
+        caption:
+          "Propose cash + deed trades with humans or Bots, and pick tactical choices on Sunlit Gazette & Town Chest cards!",
+        narration:
+          "Strike structured cash and deed trades with rivals or smart Practice Bots, and pick your favorite option on Gazette and Chest cards.",
+      },
+      {
+        id: "gp-ch-5",
+        title: "Debt Settlement & Victory",
+        badge: "WIN",
+        startSec: 40,
+        endSec: 50,
+        caption:
+          "Mortgage or sell buildings to cover surprise rent — hit the Net Worth target, outlast rivals, or lead at Round 20!",
+        narration:
+          "Manage your cash with instant mortgaging, cross the Net Worth goal first, or lead at Round 20 to become Boulevard Tycoon!",
+      },
+    ],
+    shortClips: [
+      {
+        id: "gp-ch-2",
+        title: "Simultaneous Sealed-Bid Auctions",
+        durationSec: 10,
+        tag: "Auctions",
+        icon: "gp-auction",
+        explanation:
+          "When any player declines an unowned property, every active player submits 1 hidden bid simultaneously. Highest bid wins!",
+        proTip: "Ties break clockwise starting after the player who declined the deed.",
+      },
+      {
+        id: "gp-ch-3",
+        title: "Even Building & Grand Hotels",
+        durationSec: 10,
+        tag: "Development",
+        icon: "gp-hotel",
+        explanation:
+          "Once you own a full color district, build Shops evenly across all deeds (up to 3 each), then crown them with a Grand Hotel!",
+        proTip: "Even 1 Shop per deed skyrockets rent while raising your Net Worth toward victory.",
+      },
+      {
+        id: "gp-ch-4",
+        title: "1-Click Cash & Deed Trading",
+        durationSec: 10,
+        tag: "Trading",
+        icon: "gp-gazette",
+        explanation:
+          "Open the Trade composer on your turn to bundle cash and deeds in one click — Practice Bots weigh set synergy before answering!",
+        proTip: "Offer a rival the last deed of a cheaper district in exchange for your high-value district deed.",
+      },
+      {
+        id: "gp-ch-5",
+        title: "Market Plaza & Start Bonuses",
+        durationSec: 10,
+        tag: "Pacing",
+        icon: "coin-gold",
+        explanation:
+          "Passing Start pays +$200, landing directly on Start pays +$300, and Market Plaza awards +$100 to the lowest-net-worth player!",
+        proTip: "In Cozy Jail, pay $50 early to keep buying deeds, or roll for doubles late to dodge expensive hotel rows!",
+      },
+    ],
+    fallbackTutorial: {
+      gameSlug: "grand-promenade",
+      title: "Grand Promenade",
+      summary:
+        "Roll 2d6 around the 24-space Sunlit Boulevard, buy deeds or trigger simultaneous Sealed-Bid Auctions, build 3 Shops + 1 Grand Hotel, and hit the Net Worth target first!",
+      rulesMarkdown: `### Goal of the Game
+- Reach the **Net Worth target** (**$2,500** Quick / **$4,000** Classic), be **Last Tycoon Standing**, or lead Net Worth after **20 Rounds**.
+### On Your Turn
+1. **Roll 2d6:** Pass Start for **+$200** (land directly on Start for **+$300**).
+2. **Buy or Sealed-Bid Auction:** Buy unowned deeds or open simultaneous sealed bidding.
+3. **Build, Mortgage & Trade:** Complete districts for 2× rent and even Shops/Hotels.`,
+      cardReference: [
+        {
+          name: "6 Colored Districts",
+          category: "Properties",
+          icon: "game-promenade",
+          description: "Complete 2–3 deed districts to double rent and unlock Shops & Grand Hotels.",
+        },
+        {
+          name: "Shops & Grand Hotels",
+          category: "Development",
+          icon: "gp-hotel",
+          description: "Build evenly up to 3 Shops + 1 Grand Hotel per full district.",
+        },
+        {
+          name: "Sealed-Bid Auctions",
+          category: "Fast Bidding",
+          icon: "gp-auction",
+          description: "Declined deeds go immediately to 1-shot simultaneous hidden bids!",
+        },
+        {
+          name: "Trams & Exchange",
+          category: "Transit & Utility",
+          icon: "gp-tram",
+          description: "Own both Tram Stations for 2× fare; Guild Exchange scales with dice roll.",
+        },
+      ],
+      faq: [
+        {
+          q: "How do Sealed-Bid Auctions break ties?",
+          a: "The tied bidder earliest clockwise after the player who declined the deed wins!",
+        },
+        {
+          q: "What counts toward Net Worth?",
+          a: "Cash + Property purchase values (half if mortgaged) + Shops & Grand Hotel value.",
+        },
+      ],
+      videoUrl: null,
+    },
+  },
+  "gilded-deeds": {
+    slug: "gilded-deeds",
+    title: "Gilded Deeds",
+    icon: "game-deeds",
+    accentBg: "from-amber-100/90 via-oat-50 to-orange-100/80",
+    accentBorder: "border-[#A85D1F]/45",
+    atAGlance: {
+      players: "2–5 Players",
+      duration: "6–12 min",
+      category: "Action Cards",
+      difficulty: "Easy",
+      winGoal:
+        "Be the first mogul to assemble 3 complete different-colored Property Sets (or 2 Sets in Quick mode) on your Estate!",
+      signatureTwist:
+        "Crystal-clear No Deal! counter chains, Auto-Select Minimum payments (no accidental $10M overpays!), free Wild rearranging, and Turn-1 Deal Breaker guard!",
+    },
+    turnSteps: [
+      {
+        step: 1,
+        title: "Draw 2 (or 5 Empty!)",
+        icon: "game-deeds",
+        accent: "sage",
+        summary:
+          "Start every turn drawing **2 cards** — or draw **5 fresh cards** if your hand starts completely empty!",
+      },
+      {
+        step: 2,
+        title: "Play up to 3 Cards",
+        icon: "gd-wild",
+        accent: "amber",
+        summary:
+          "**Bank** cash/spare actions, lay **Property Deeds & Wilds**, or unleash **Rent & Action** attacks. Moving Wilds is **100% FREE**!",
+      },
+      {
+        step: 3,
+        title: "Counter & Settle Cleanly",
+        icon: "gd-nodeal",
+        accent: "terracotta",
+        summary:
+          "Cancel rival steals with **No Deal!** chains, pay debts via **Auto-Select Minimum**, and end your turn with **≤ 7 cards**!",
+      },
+    ],
+    scoringPillars: [
+      {
+        label: "3 Complete Sets",
+        value: "Instant Win!",
+        detail:
+          "3 different colors (2 in Quick mode). Every complete set must include at least 1 real colored deed!",
+        icon: "trophy",
+        tone: "sage",
+      },
+      {
+        label: "No Deal! Stack",
+        value: "Counter Chains",
+        detail:
+          "Negate Rent, Sly/Forced Deal, or Deal Breaker — and attackers can counter back with their own No Deal!",
+        icon: "gd-nodeal",
+        tone: "terracotta",
+      },
+      {
+        label: "Rent Combos",
+        value: "2× + Villa",
+        detail:
+          "Stack Double The Rent (2 plays) with Boutique (+$3M) & Grand Villa (+$4M) upgrades!",
+        icon: "gd-bank",
+        tone: "amber",
+      },
+    ],
+    firstMatchTips: [
+      {
+        kind: "do",
+        text: "Stock **small $1M–$3M bills** in your Bank early — payments never give change, so small notes protect big assets!",
+      },
+      {
+        kind: "do",
+        text: "Use **Auto-Select Minimum** in the Payment Picker to pay debts cleanly without accidentally surrendering a $10M note!",
+      },
+      {
+        kind: "watch",
+        text: "**Deal Breaker** is locked during **Round 1** — from Round 2 onward, keep a **No Deal!** card in hand when holding complete sets!",
+      },
+      {
+        kind: "watch",
+        text: "Rearranging Wild cards (`Move Wild`) on your turn costs **0 plays** — shift Wilds to finish sets or maximize Rent!",
+      },
+    ],
+    walkthroughDurationSec: 50,
+    walkthroughChapters: [
+      {
+        id: "gd-ch-1",
+        title: "Race to 3 Complete Sets",
+        badge: "GOAL",
+        startSec: 0,
+        endSec: 10,
+        caption:
+          "Draw 2 cards (or 5 if empty!), play up to 3 cards a turn, and be first to finish 3 different-colored Property Sets!",
+        narration:
+          "Welcome to Gilded Deeds! Draw two cards, play up to three cards per turn, and race to complete three different property sets.",
+      },
+      {
+        id: "gd-ch-2",
+        title: "Bank Cash & Free Wild Moves",
+        badge: "ESTATE",
+        startSec: 10,
+        endSec: 20,
+        caption:
+          "Bank Cash or spare Action cards for defense, lay Property Deeds, and freely slide Dual or Rainbow Wilds across sets!",
+        narration:
+          "Bank cash and spare actions to protect your deeds. Remember: moving Wild cards between sets on your turn is completely free!",
+      },
+      {
+        id: "gd-ch-3",
+        title: "Rent, Double Rent & Actions",
+        badge: "ATTACK",
+        startSec: 20,
+        endSec: 30,
+        caption:
+          "Trigger Pass Go (+2 cards), Debt Collector ($5M), Gala Birthday, Sly/Forced Deal, Deal Breaker, or Rent + Double The Rent!",
+        narration:
+          "Spend your plays on Pass Go, Debt Collector, Sly Deal, Deal Breaker, or devastating Double Rent combos enhanced by Boutiques and Villas.",
+      },
+      {
+        id: "gd-ch-4",
+        title: "No Deal! Counter Chains",
+        badge: "COUNTER",
+        startSec: 30,
+        endSec: 40,
+        caption:
+          "Every targeted attack opens a clean Counter Window — slam No Deal! to block it (or counter a counter!).",
+        narration:
+          "Targeted by a steal or huge rent bill? Play No Deal during the counter window to cancel it — and watch out for counter-counters!",
+      },
+      {
+        id: "gd-ch-5",
+        title: "Auto-Select Minimum Payment",
+        badge: "SETTLE",
+        startSec: 40,
+        endSec: 50,
+        caption:
+          "Payments never give change — tap Auto-Select Minimum to pick the exact cheapest mix from your Bank and Estate!",
+        narration:
+          "When paying rent, payments never give change. Tap Auto-Select Minimum to pay the cleanest mix from your Bank without misclicking!",
+      },
+    ],
+    shortClips: [
+      {
+        id: "gd-ch-2",
+        title: "Free Wild Moves & Rainbow Rule",
+        durationSec: 10,
+        tag: "Estate",
+        icon: "gd-wild",
+        explanation:
+          "Move Dual or Rainbow Wilds anytime on your turn for 0 plays! Every complete set needs at least 1 real colored deed.",
+        proTip: "Move a Wild onto your biggest set right before playing Rent, then shift it back if needed!",
+      },
+      {
+        id: "gd-ch-3",
+        title: "Deal Breaker Guard & Set Steals",
+        durationSec: 10,
+        tag: "Actions",
+        icon: "gd-dealbreaker",
+        explanation:
+          "Deal Breaker steals an entire completed set (locked during Round 1!). Sly Deal steals 1 incomplete deed; Forced Deal swaps deeds.",
+        proTip: "Delay completing your 2nd set until you have No Deal! in hand or can win on the same turn!",
+      },
+      {
+        id: "gd-ch-4",
+        title: "No Deal! Counter Chains",
+        durationSec: 10,
+        tag: "Reaction",
+        icon: "gd-nodeal",
+        explanation:
+          "When targeted, play No Deal! to cancel the effect. The attacker can counter back with their own No Deal! until someone passes.",
+        proTip: "Save No Deal! for Deal Breakers or massive $8M+ Double Rent hits — let small $2M Birthdays pass!",
+      },
+      {
+        id: "gd-ch-5",
+        title: "Auto-Select Minimum Payments",
+        durationSec: 10,
+        tag: "Payments",
+        icon: "gd-bank",
+        explanation:
+          "Payments come only from your Bank and Table Properties (never your hand) and never give change. Auto-Select Minimum picks optimally!",
+        proTip: "If you have $0 on the table, you owe nothing — dumping your hand down to 0 also lets you Draw 5 next turn!",
+      },
+    ],
+    fallbackTutorial: {
+      gameSlug: "gilded-deeds",
+      title: "Gilded Deeds",
+      summary:
+        "Draw 2 cards (or 5 if empty!), play up to 3 cards per turn, counter attacks with No Deal! chains, and assemble 3 complete different-colored property sets first!",
+      rulesMarkdown: `### Goal of the Game
+- First player to **3 Complete Property Sets** of different colors wins!
+### Turn Structure
+1. **Draw 2** (or **Draw 5** if hand is empty).
+2. **Play up to 3 cards** (Bank, Property/Wild, Action/Rent). Moving Wilds is FREE!
+3. **Discard down to 7** at end of turn.`,
+      cardReference: [
+        {
+          name: "Property Deeds & Wilds",
+          category: "Estate",
+          icon: "gd-wild",
+          description: "10 color sets + Dual/Rainbow Wilds. Complete sets require ≥1 real colored deed.",
+        },
+        {
+          name: "Bank Cash ($1M–$10M)",
+          category: "Defense",
+          icon: "gd-bank",
+          description: "Bank cash or spare actions so you don't lose properties when paying rent.",
+        },
+        {
+          name: "No Deal! Counter",
+          category: "Reaction",
+          icon: "gd-nodeal",
+          description: "Cancel any targeted Rent, steal, or Deal Breaker — even counter another No Deal!",
+        },
+        {
+          name: "Deal Breaker & Rent",
+          category: "Attacks",
+          icon: "gd-dealbreaker",
+          description: "Steal complete sets (Round 2+) or stack Double The Rent with Boutiques & Villas!",
+        },
+      ],
+      faq: [
+        {
+          q: "Does moving a Wild cost 1 of my 3 plays?",
+          a: "Never! Rearranging Wilds during your turn is completely free.",
+        },
+        {
+          q: "Why is Deal Breaker disabled on Round 1?",
+          a: "Our Turn-1 Guard ensures everyone gets a fair opening turn before full sets can be stolen.",
+        },
+      ],
+      videoUrl: null,
+    },
+  },
+  "chroma-flip": {
+    slug: "chroma-flip",
+    title: "Chroma Flip",
+    icon: "game-chroma",
+    accentBg: "from-rose-100/90 via-amber-50 to-sky-100/80",
+    accentBorder: "border-[#C93B3B]/45",
+    atAGlance: {
+      players: "2–8 Players",
+      duration: "4–10 min",
+      category: "Card Party",
+      difficulty: "Easy",
+      winGoal:
+        "Empty your hand first in Quick Single Round — or reach 150 points from rivals' remaining cards in Classic 150-Pt Match!",
+      signatureTwist:
+        "100% colorblind-safe symbols (◆ ● ▲ ★), server-enforced +12 max stacking, real Wild +4 Bluff Challenges, Smart Draw 1, and Arm CHROMA! / CATCH (+2)!",
+    },
+    turnSteps: [
+      {
+        step: 1,
+        title: "Match Color or Symbol",
+        icon: "game-chroma",
+        accent: "sage",
+        summary:
+          "Play any glowing card matching the center pile's **Color & Shape** (**◆ ● ▲ ★**), **Number/Action**, or drop a **Wild**!",
+      },
+      {
+        step: 2,
+        title: "Smart Draw & Stack (+12)",
+        icon: "cf-stack",
+        accent: "amber",
+        summary:
+          "Stuck? **Draw 1** — if playable, click **Play Drawn** or **Keep & Pass**! Stack **+2/+4** penalties cleanly capped at **+12**!",
+      },
+      {
+        step: 3,
+        title: "Bluff, CHROMA! & Catch",
+        icon: "cf-megaphone",
+        accent: "terracotta",
+        summary:
+          "Challenge opening **Wild +4** bluffs, **Arm CHROMA!** at 2 cards, and smash **CATCH! (+2)** on forgetful rivals!",
+      },
+    ],
+    scoringPillars: [
+      {
+        label: "Quick or 150-Pt",
+        value: "Empty Hand Wins",
+        detail:
+          "Quick Round wins on first empty hand; Classic 150 scores Number (face), Action (20), and Wild (50)!",
+        icon: "trophy",
+        tone: "sage",
+      },
+      {
+        label: "Capped Stacking",
+        value: "Max +12 Cards",
+        detail:
+          "Deflect +2 on +2 and +4 on +4 without ever spiraling into unfun +24 card traps!",
+        icon: "cf-stack",
+        tone: "amber",
+      },
+      {
+        label: "Wild +4 Challenge",
+        value: "Guilty +4 / Miss +6",
+        detail:
+          "Catch a rival playing Wild +4 while holding the active color — they draw 4 and you play!",
+        icon: "cf-wild",
+        tone: "terracotta",
+      },
+    ],
+    firstMatchTips: [
+      {
+        kind: "do",
+        text: "When down to **2 cards**, tap **Arm CHROMA!** before playing so you shout CHROMA! automatically with zero lag!",
+      },
+      {
+        kind: "do",
+        text: "Watch rival card counts — if someone drops to **1 card** without shouting CHROMA!, smash **CATCH! (+2)** before the next play!",
+      },
+      {
+        kind: "watch",
+        text: "In **2-player** matches, **Reverse** acts canonically as a **Skip** so you immediately take another turn!",
+      },
+      {
+        kind: "watch",
+        text: "Enable **7-0 Chaos** in Host Settings for wild hand-swaps (**7**) and full-table hand rotations (**0**)!",
+      },
+    ],
+    walkthroughDurationSec: 50,
+    walkthroughChapters: [
+      {
+        id: "cf-ch-1",
+        title: "Colorblind-Safe Suits & Direction",
+        badge: "BASICS",
+        startSec: 0,
+        endSec: 10,
+        caption:
+          "Match ◆ Crimson, ● Cobalt, ▲ Emerald, or ★ Amber — or match the top number/action. Reverse flips the glowing direction ring!",
+        narration:
+          "Welcome to Chroma Flip! Match the center pile by color, shape, or value. Every suit carries a unique symbol for total clarity.",
+      },
+      {
+        id: "cf-ch-2",
+        title: "Smart Draw 1 & Stacking (+12 Cap)",
+        badge: "STACK",
+        startSec: 10,
+        endSec: 20,
+        caption:
+          "Draw 1 playable card to play it instantly — and stack +2 on +2 or +4 on +4 cleanly capped at +12!",
+        narration:
+          "Can't match? Tap Draw 1 — if it fits, play it in one click! And deflect incoming draw penalties up to a balanced plus twelve cap.",
+      },
+      {
+        id: "cf-ch-3",
+        title: "Wild +4 Bluff & Challenge",
+        badge: "BLUFF",
+        startSec: 20,
+        endSec: 30,
+        caption:
+          "Hit by an opening Wild +4? Accept (+4) or Challenge Bluff! Guilty bluffers draw 4 instead; innocent makes you draw 6!",
+        narration:
+          "Think a rival bluffed Wild Plus Four while holding the active color? Hit Challenge! Guilty bluffers draw four instead of you.",
+      },
+      {
+        id: "cf-ch-4",
+        title: "Arm CHROMA! & CATCH (+2)",
+        badge: "SHOUT",
+        startSec: 30,
+        endSec: 40,
+        caption:
+          "Pre-arm CHROMA! at 2 cards or shout it at 1 card — catch anyone who forgets for an instant +2 penalty!",
+        narration:
+          "Before dropping to your last card, tap Arm Chroma so you shout automatically — and catch forgetful rivals for two penalty cards!",
+      },
+      {
+        id: "cf-ch-5",
+        title: "7-0 Chaos & 150-Pt Scoring",
+        badge: "MODES",
+        startSec: 40,
+        endSec: 50,
+        caption:
+          "Toggle 7-0 Chaos to swap hands on 7 and rotate all hands on 0, in Quick Single Round or Classic 150-Point matches!",
+        narration:
+          "Spice up party tables with optional Seven Zero Chaos swaps and rotations, playing Quick rounds or Classic 150-point matches!",
+      },
+    ],
+    shortClips: [
+      {
+        id: "cf-ch-2",
+        title: "Capped +12 Draw Stacking",
+        durationSec: 10,
+        tag: "Stacking",
+        icon: "cf-stack",
+        explanation:
+          "Stack +2 onto +2 and Wild +4 onto Wild +4 to deflect penalties down the table — strictly capped at +12 max!",
+        proTip: "Holding a +2 in reserve is your best insurance policy against late-game stacks.",
+      },
+      {
+        id: "cf-ch-3",
+        title: "Wild +4 Bluff & Challenge",
+        durationSec: 10,
+        tag: "Bluffing",
+        icon: "cf-wild",
+        explanation:
+          "The server privately checks whether the Wild +4 player held the previous active color — without leaking their hand!",
+        proTip: "A rival with 5+ cards playing Wild +4 is very often bluffing — challenge boldly!",
+      },
+      {
+        id: "cf-ch-4",
+        title: "Arm CHROMA! & Catch Window",
+        durationSec: 10,
+        tag: "Endgame",
+        icon: "cf-megaphone",
+        explanation:
+          "Pre-arm CHROMA! when holding 2 cards. If someone forgets to shout at 1 card, anyone can hit CATCH (+2) before the next card plays!",
+        proTip: "Even bots occasionally forget CHROMA! — keep an eye on the orange CATCH banner!",
+      },
+      {
+        id: "cf-ch-5",
+        title: "2p Reverse = Skip & 7-0 Chaos",
+        durationSec: 10,
+        tag: "House Rules",
+        icon: "cf-reverse",
+        explanation:
+          "In 2-player duels, Reverse skips your opponent immediately. In 7-0 mode, 7 swaps hands with any rival and 0 rotates all hands!",
+        proTip: "In 7-0 Chaos, save a 7 to steal a 1-card hand right before your rival wins!",
+      },
+    ],
+    fallbackTutorial: {
+      gameSlug: "chroma-flip",
+      title: "Chroma Flip",
+      summary:
+        "Match colorblind-safe colors & symbols (◆ ● ▲ ★), stack +2/+4 capped at +12, challenge Wild +4 bluffs, toggle 7-0 Chaos, and shout CHROMA!",
+      rulesMarkdown: `### Goal of the Game
+- Empty your hand first in **Quick Single Round**, or reach **150 Points** across rounds!
+### Core Rules
+1. Match active **Color & Symbol (◆ ● ▲ ★)**, **Value**, or play **Wild / Wild +4**.
+2. **Smart Draw 1:** Play a matching drawn card in 1 click or Keep & Pass.
+3. **Stacking (+12 Max), Wild +4 Challenge, Arm CHROMA! & CATCH (+2).**`,
+      cardReference: [
+        {
+          name: "4 Colorblind-Safe Suits",
+          category: "0–9 Cards",
+          icon: "game-chroma",
+          description: "◆ Crimson, ● Cobalt, ▲ Emerald, ★ Amber — distinct shapes on every corner.",
+        },
+        {
+          name: "+2 & Wild +4 Stacking",
+          category: "Max +12",
+          icon: "cf-stack",
+          description: "Stack +2 on +2 and +4 on +4 up to a +12 cap.",
+        },
+        {
+          name: "Wild +4 Bluff Challenge",
+          category: "Mind Game",
+          icon: "cf-wild",
+          description: "Challenge opening Wild +4: guilty draws 4, innocent challenger draws 6!",
+        },
+        {
+          name: "CHROMA! & CATCH (+2)",
+          category: "Last Card",
+          icon: "cf-megaphone",
+          description: "Pre-arm at 2 cards or catch forgetful rivals for +2 cards!",
+        },
+      ],
+      faq: [
+        {
+          q: "What does Reverse do with 2 players?",
+          a: "In 2-player games, Reverse acts canonically as a Skip so you go right again!",
+        },
+        {
+          q: "How high can draw stacks go?",
+          a: "Stacking is strictly capped at +12 cards so matches stay fast and joyful.",
+        },
+      ],
+      videoUrl: null,
+    },
+  },
+  "sketch-relay": {
+    slug: "sketch-relay",
+    title: "Sketch Relay",
+    icon: "game-sketch",
+    accentBg: "from-violet-100/90 via-oat-50 to-pink-100/80",
+    accentBorder: "border-[#6E46A8]/45",
+    atAGlance: {
+      players: "2–8 Players",
+      duration: "6–15 min",
+      category: "Drawing Party",
+      difficulty: "Easy",
+      winGoal:
+        "Create hilarious telephone chains, speed knock-offs, collaborative doodles, or looping flipbooks — then react & export Comic Strips in the Album Showcase!",
+      signatureTwist:
+        "Real Flood-Fill Bucket, Onion-Skin Flipbooks, Dynamic Timer, 5 always-visible modes, and hilarious Café Practice Bots that actually draw & guess!",
+    },
+    turnSteps: [
+      {
+        step: 1,
+        title: "Pick 1 of 5 Modes",
+        icon: "game-sketch",
+        accent: "sage",
+        summary:
+          "Choose **Classic Telephone**, **Speed Knock-Off**, **Sandwich**, **Finish the Doodle**, or **Flipbook Studio** — with live Estimated Duration!",
+      },
+      {
+        step: 2,
+        title: "Write, Paint & Guess",
+        icon: "sr-bucket",
+        accent: "amber",
+        summary:
+          "Use **Inspire Me** for prompts, then paint with **Pen (B)**, **Flood-Fill (G)**, **Shapes**, **Onion-Skin (H)** & **20-step Undo**. **DONE!** unlocks after 1 stroke!",
+      },
+      {
+        step: 3,
+        title: "Album Showcase & Strip",
+        icon: "sr-album",
+        accent: "terracotta",
+        summary:
+          "Step through every chain (or looping Flipbook!), spam **😂 🔥 🤯 🎨** reactions, win Superlatives & **Download Comic Strip PNG**!",
+      },
+    ],
+    scoringPillars: [
+      {
+        label: "5 Studio Modes",
+        value: "Telephone → Flipbook",
+        detail:
+          "Alternate prompts & art, redraw faster in Knock-Off, draw over locked starters, or animate frames!",
+        icon: "sr-flipbook",
+        tone: "sage",
+      },
+      {
+        label: "Full Studio Canvas",
+        value: "Flood-Fill + Hotkeys",
+        detail:
+          "Pen, Eraser, Flood-Fill Bucket, Line, Rect, Ellipse, Eyedropper, Onion-Skin, 18 colors + Recent row!",
+        icon: "sr-bucket",
+        tone: "amber",
+      },
+      {
+        label: "Album Showcase",
+        value: "Reactions + PNG",
+        detail:
+          "Synchronized reveal with emoji reactions, Fun Superlative Awards, and 1-click Comic Strip PNG!",
+        icon: "sr-album",
+        tone: "terracotta",
+      },
+    ],
+    firstMatchTips: [
+      {
+        kind: "do",
+        text: "Draw bold closed outlines first, then press **G** (**Flood-Fill Bucket**) to color huge areas in 1 click!",
+      },
+      {
+        kind: "do",
+        text: "Blank mind on a Write round? Tap **Inspire Me** for an instant cozy café prompt!",
+      },
+      {
+        kind: "watch",
+        text: "**DONE!** stays safely locked until you paint at least **1 stroke** so nobody accidentally submits an empty page!",
+      },
+      {
+        kind: "watch",
+        text: "In **Flipbook Studio** & **Finish the Doodle**, press **H** to toggle translucent **Onion-Skin** ghosting!",
+      },
+    ],
+    walkthroughDurationSec: 50,
+    walkthroughChapters: [
+      {
+        id: "sr-ch-1",
+        title: "5 Always-Visible Studio Modes",
+        badge: "MODES",
+        startSec: 0,
+        endSec: 10,
+        caption:
+          "Pick Telephone, Speed Knock-Off, Sandwich, Finish the Doodle, or Flipbook Studio — with clear subtitles & Estimated Duration!",
+        narration:
+          "Welcome to Sketch Relay! Pick from five creative modes right in Studio Setup, with clear flow summaries and a Dynamic Timer option.",
+      },
+      {
+        id: "sr-ch-2",
+        title: "Prompts & Inspire Me Helper",
+        badge: "WRITE",
+        startSec: 10,
+        endSec: 20,
+        caption:
+          "Write a funny phrase for the next artist to illustrate — or click Inspire Me for a quirky café prompt!",
+        narration:
+          "Start by writing a playful visual prompt — or tap Inspire Me for instant inspiration — then hit Done to pass your sketchbook along!",
+      },
+      {
+        id: "sr-ch-3",
+        title: "Spiral Sketchbook & Flood-Fill",
+        badge: "DRAW",
+        startSec: 20,
+        endSec: 30,
+        caption:
+          "Paint with Pen (B), real Flood-Fill Bucket (G), Shapes, Eyedropper, 18 colors + Recent Colors & 20-step Undo/Redo!",
+        narration:
+          "Draw right on the spiral sketchbook using Pen, Shapes, Eraser, and a real Flood-Fill Bucket tool. Done unlocks after your first stroke!",
+      },
+      {
+        id: "sr-ch-4",
+        title: "Onion-Skin & Flipbook Animation",
+        badge: "ANIMATE",
+        startSec: 30,
+        endSec: 40,
+        caption:
+          "In Flipbook Studio & Finish the Doodle, toggle Onion-Skin (H) to trace and evolve the previous artist's frame!",
+        narration:
+          "Turn on Onion-Skin ghosting in Flipbook Studio to animate frame by frame into a real looping group animation!",
+      },
+      {
+        id: "sr-ch-5",
+        title: "Album Showcase & Comic Strip PNG",
+        badge: "SHOWCASE",
+        startSec: 40,
+        endSec: 50,
+        caption:
+          "Step through every chain together, fire 😂 🔥 🤯 🎨 reactions, crown Superlatives & export a 1-click Comic Strip PNG!",
+        narration:
+          "Laugh together during the Album Showcase! Drop live emoji reactions, celebrate Superlative Awards, and download your Comic Strip PNG!",
+      },
+    ],
+    shortClips: [
+      {
+        id: "sr-ch-1",
+        title: "Choosing From 5 Studio Modes",
+        durationSec: 10,
+        tag: "Modes",
+        icon: "game-sketch",
+        explanation:
+          "Try Classic Telephone for prompt-draw-guess twists, Speed Knock-Off for frantic redraws, or Flipbook Studio for group animations!",
+        proTip: "Turn on Dynamic Timer so the countdown waits calmly until the majority clicks DONE!",
+      },
+      {
+        id: "sr-ch-3",
+        title: "Flood-Fill Bucket & Shortcuts",
+        durationSec: 10,
+        tag: "Canvas",
+        icon: "sr-bucket",
+        explanation:
+          "Every tool shows its label and hotkey: B Pen, E Eraser, G Fill Bucket, L Line, R Rect, O Ellipse, I Eyedropper, Ctrl+Z Undo.",
+        proTip: "Works seamlessly with touch/stylus on phones and tablets with zero accidental page scrolling!",
+      },
+      {
+        id: "sr-ch-4",
+        title: "Onion-Skin Flipbook & Doodle Twists",
+        durationSec: 10,
+        tag: "Creative",
+        icon: "sr-flipbook",
+        explanation:
+          "Onion-Skin overlays a faint ghost of the previous frame (H) so each player nudges the character forward smoothly!",
+        proTip: "In Album Showcase, toggle Flipbook speed between 2, 4, and 6 FPS!",
+      },
+      {
+        id: "sr-ch-5",
+        title: "Album Showcase & Comic Strip PNG",
+        durationSec: 10,
+        tag: "Showcase",
+        icon: "sr-album",
+        explanation:
+          "Host steps through each book (or toggles Auto-Advance) while everyone reacts with 😂 🔥 🤯 🎨 and downloads Comic Strip PNGs!",
+        proTip: "Even solo with Café Bots, bots sketch charming vector cats, pizzas, rockets & dragons!",
+      },
+    ],
+    fallbackTutorial: {
+      gameSlug: "sketch-relay",
+      title: "Sketch Relay",
+      summary:
+        "Choose from 5 creative drawing modes, paint with Flood-Fill & Onion-Skin, and laugh together through the synchronized Album Showcase!",
+      rulesMarkdown: `### 5 Playable Studio Modes
+1. **Classic Telephone:** Write → Draw → Guess → Draw!
+2. **Speed Knock-Off:** Redraw faster and faster!
+3. **Sandwich:** Write → Draw → Draw → Guess!
+4. **Finish the Doodle:** Draw on top of locked starter lines!
+5. **Flipbook Studio:** Collaborative Onion-Skin looping animations!`,
+      cardReference: [
+        {
+          name: "Drawing Studio + Flood-Fill",
+          category: "Canvas Tools",
+          icon: "sr-bucket",
+          description: "Pen (B), Eraser (E), Fill Bucket (G), Shapes (L/R/O), Eyedropper (I), 20-step Undo.",
+        },
+        {
+          name: "Onion-Skin & Flipbooks",
+          category: "Animation",
+          icon: "sr-flipbook",
+          description: "Ghost the previous frame (H) to build looping 2/4/6 FPS group animations!",
+        },
+        {
+          name: "Dynamic Timer & Inspire Me",
+          category: "Pacing",
+          icon: "sr-brush",
+          description: "Wait calmly until majority clicks DONE!, or tap Inspire Me for instant prompts.",
+        },
+        {
+          name: "Album Showcase & PNG",
+          category: "Finale",
+          icon: "sr-album",
+          description: "Live 😂 🔥 🤯 🎨 reactions, Fun Superlatives & 1-click Comic Strip download!",
+        },
+      ],
+      faq: [
+        {
+          q: "Can I play Sketch Relay with Practice Bots?",
+          a: "Yes! Bots write prompts, draw 16 recognizable vector doodles, guess your sketches, and react in the Showcase!",
+        },
+        {
+          q: "Why is DONE! locked until I draw?",
+          a: "At least 1 stroke is required before clicking DONE! to prevent accidental blank submissions.",
+        },
+      ],
+      videoUrl: null,
+    },
+  },
+  "bistro-pass": {
+    slug: "bistro-pass",
+    title: "Bistro Pass",
+    icon: "game-bistro",
+    accentBg: "from-orange-100/90 via-amber-50 to-rose-100/80",
+    accentBorder: "border-[#C85A32]/45",
+    atAGlance: {
+      players: "2–8 Chefs (Co-op)",
+      duration: "5–10 min",
+      category: "Co-op Kitchen",
+      difficulty: "Easy",
+      winGoal:
+        "Clear all 3 Dinner Service Waves (Appetizers → Main Courses → Grand Desserts) before losing all 5 shared Kitchen Hearts to earn 1–3 Michelin Café Stars!",
+      signatureTwist:
+        "Circular Left ↔ You ↔ Right supply chain with toggleable Supply-Chain Compass (Cozy vs Chaos), 1-tap Prep, Shout Pills, Anti-Softlock Pantry & helpful AI Sous-Chef Bots!",
+    },
+    turnSteps: [
+      {
+        step: 1,
+        title: "Pass Around the Ring",
+        icon: "bp-pass",
+        accent: "sage",
+        summary:
+          "Your chute drops items needed by OTHER chefs! Tap **← (Left)** or **→ (Right)** following the Supply Compass or Neighbor Request Badges!",
+      },
+      {
+        step: 2,
+        title: "1-Tap Prep & Plate",
+        icon: "bp-prep",
+        accent: "amber",
+        summary:
+          "Match your active **Dish Ticket** and tap **Plate**! In Waves 2 & 3, tap amber **Chop/Sear** once before plating!",
+      },
+      {
+        step: 3,
+        title: "Compost & Save Hearts",
+        icon: "bp-heart",
+        accent: "terracotta",
+        summary:
+          "Keep your **6-slot Prep Counter** under 6/6 so teammates aren't blocked — protect all **5 Kitchen Hearts** for **3 Michelin Stars**!",
+      },
+    ],
+    scoringPillars: [
+      {
+        label: "3 Dinner Waves",
+        value: "App → Main → Dessert",
+        detail:
+          "Complete team dish targets across 3 escalating waves with combo streaks!",
+        icon: "bp-dish",
+        tone: "sage",
+      },
+      {
+        label: "Michelin Café Rating",
+        value: "1–3 ★ Stars",
+        detail:
+          "5 Hearts = 3 Stars · 4 Hearts = 2 Stars · 1–3 Hearts = 1 Star!",
+        icon: "bp-heart",
+        tone: "amber",
+      },
+      {
+        label: "MVP Chef Awards",
+        value: "4 Team Titles",
+        detail:
+          "Top Plater, Relay Hero, Cleanest Counter & Prep Virtuoso celebrated at service end!",
+        icon: "trophy",
+        tone: "terracotta",
+      },
+    ],
+    firstMatchTips: [
+      {
+        kind: "do",
+        text: "Follow the **← / → Supply Compass** badges in Cozy Service to send ingredients down the shortest path around the ring!",
+      },
+      {
+        kind: "do",
+        text: "Tap any missing ingredient pill directly on your **Dish Ticket** to fire a live **Shout** above your chef!",
+      },
+      {
+        kind: "watch",
+        text: "Never leave your counter at **6/6 FULL** — incoming passes from neighbors bounce until you **Compost** or **Plate**!",
+      },
+      {
+        kind: "watch",
+        text: "In Waves 2 & 3, you can even **pre-Prep (Chop/Sear)** an ingredient before passing it to save a busy teammate time!",
+      },
+    ],
+    walkthroughDurationSec: 50,
+    walkthroughChapters: [
+      {
+        id: "bp-ch-1",
+        title: "Circular Kitchen Ring & 5 Hearts",
+        badge: "CO-OP",
+        startSec: 0,
+        endSec: 10,
+        caption:
+          "Every chef sits in a ring (Left ↔ You ↔ Right) with a timed Dish Ticket and 5 shared Kitchen Hearts across 3 Waves!",
+        narration:
+          "Welcome to Bistro Pass! Sit in a circular kitchen with 2 to 8 chefs and clear three waves of timed dishes before losing your five shared hearts.",
+      },
+      {
+        id: "bp-ch-2",
+        title: "Pass Left (←) & Pass Right (→)",
+        badge: "RELAY",
+        startSec: 10,
+        endSec: 20,
+        caption:
+          "Your Pantry Chute drops ingredients needed by OTHER chefs — follow the Supply Compass arrows to slide them Left or Right!",
+        narration:
+          "Your pantry drops ingredients for other chefs around the table. Tap Left or Right along the Supply Compass to relay them down the ring!",
+      },
+      {
+        id: "bp-ch-3",
+        title: "1-Tap Prep & Plating Dishes",
+        badge: "COOK",
+        startSec: 20,
+        endSec: 30,
+        caption:
+          "Tap green Plate when a needed item arrives! In Waves 2 & 3, tap amber Prep (Chop/Sear) once before plating!",
+        narration:
+          "When your ingredient arrives, tap green Plate! Starting in Wave 2, give amber ingredients a quick one-tap Chop or Sear first.",
+      },
+      {
+        id: "bp-ch-4",
+        title: "Compost Clutter & Shout Pills",
+        badge: "FLOW",
+        startSec: 30,
+        endSec: 40,
+        caption:
+          "A 6/6 full counter blocks incoming passes! Compost unneeded clutter quickly and tap Shout Pills to coordinate!",
+        narration:
+          "Keep your six-slot prep counter clear by composting clutter so passes never jam — and use one-click Shout Pills to call out requests!",
+      },
+      {
+        id: "bp-ch-5",
+        title: "Michelin Stars & MVP Awards",
+        badge: "WIN",
+        startSec: 40,
+        endSec: 50,
+        caption:
+          "Clear Wave 3 Grand Desserts with Hearts intact to earn up to 3 Michelin Café Stars and fun Chef MVP titles!",
+        narration:
+          "Finish all three dinner waves together to earn up to three Michelin Café Stars plus Top Plater and Relay Hero MVP awards!",
+      },
+    ],
+    shortClips: [
+      {
+        id: "bp-ch-2",
+        title: "Supply Compass & Circular Relay",
+        durationSec: 10,
+        tag: "Relay",
+        icon: "bp-pass",
+        explanation:
+          "In Cozy Service, every item needed by a teammate displays ← or → showing the shortest route around the ring!",
+        proTip: "Switch to Chaos Rush in Host Settings to hide compass arrows for pure kitchen mayhem!",
+      },
+      {
+        id: "bp-ch-3",
+        title: "Wave 2–3 One-Tap Prep & Plate",
+        durationSec: 10,
+        tag: "Cooking",
+        icon: "bp-prep",
+        explanation:
+          "Amber-badged ingredients require one quick tap to Chop or Sear before clicking Plate onto your Dish Ticket.",
+        proTip: "Plating back-to-back dishes builds Combo Streaks across the whole kitchen!",
+      },
+      {
+        id: "bp-ch-4",
+        title: "Preventing 6/6 Counter Jams",
+        durationSec: 10,
+        tag: "Counters",
+        icon: "game-bistro",
+        explanation:
+          "Each counter holds 6 items. If yours hits 6/6, neighbors cannot pass to you until you Plate, Pass, or Compost!",
+        proTip: "Composting unneeded spares quickly keeps traffic flowing and earns Cleanest Counter MVP!",
+      },
+      {
+        id: "bp-ch-5",
+        title: "Michelin Rating & Sous-Chef Bots",
+        durationSec: 10,
+        tag: "Teamwork",
+        icon: "bp-heart",
+        explanation:
+          "Anti-Softlock Pantry drops missing ingredients onto teammates' counters, and AI Sous-Chef Bots actively relay them right to you!",
+        proTip: "Protect all 5 Hearts for the sparkling 3-Star Michelin Café rating!",
+      },
+    ],
+    fallbackTutorial: {
+      gameSlug: "bistro-pass",
+      title: "Bistro Pass",
+      summary:
+        "Pass fragmented ingredients Left & Right around the kitchen ring, 1-tap Prep & Plate 3 Dinner Waves, keep counters clear, and earn 3 Michelin Stars!",
+      rulesMarkdown: `### Goal of the Game
+- Cooperatively clear **3 Dinner Service Waves** before losing all **5 Shared Kitchen Hearts**!
+### Core Kitchen Controls
+1. **Plate / 1-Tap Prep:** Plate matching items (tap amber Prep first in Waves 2 & 3).
+2. **Pass Left (←) / Right (→):** Relay items around the circular table along the shortest path!
+3. **Compost:** Keep your 6-slot counter under 6/6 so incoming passes never block!`,
+      cardReference: [
+        {
+          name: "Timed Dish Tickets",
+          category: "3 Waves",
+          icon: "bp-dish",
+          description: "Appetizers → Main Courses → Grand Desserts. Expired dishes cost 1 shared Heart!",
+        },
+        {
+          name: "Circular Pass Lanes",
+          category: "Supply Chain",
+          icon: "bp-pass",
+          description: "Slide items Left or Right around the ring using Supply Compass hints.",
+        },
+        {
+          name: "1-Tap Prep (Chop/Sear)",
+          category: "Waves 2–3",
+          icon: "bp-prep",
+          description: "Tap amber Prep once before plating — or pre-prep for teammates!",
+        },
+        {
+          name: "Kitchen Hearts & Stars",
+          category: "Co-op Rating",
+          icon: "bp-heart",
+          description: "Finish with 5/4/1+ Hearts for 3/2/1 Michelin Stars + MVP awards!",
+        },
+      ],
+      faq: [
+        {
+          q: "What happens if my counter hits 6/6?",
+          a: "Neighbors can't pass items to you until you Plate, Pass, or Compost at least 1 slot!",
+        },
+        {
+          q: "Cozy Service vs Chaos Rush?",
+          a: "Cozy turns ON Supply-Chain Compass arrows (←/→); Chaos disables them for frantic communication!",
+        },
+      ],
+      videoUrl: null,
+    },
+  },
+  "skillet-rush": {
+    slug: "skillet-rush",
+    title: "Skillet Rush",
+    icon: "game-skillet",
+    accentBg: "from-orange-100/90 via-amber-50 to-red-100/80",
+    accentBorder: "border-[#D94826]/45",
+    atAGlance: {
+      players: "2–4 Chefs (Co-op or 1v1 / 2v2 Versus)",
+      duration: "2–3 min",
+      category: "Co-op & Versus Kitchen",
+      difficulty: "Easy",
+      winGoal:
+        "Cook, plate, and serve orders in procedurally randomized kitchens — beat path-normalized 1–3★ targets in Co-op Kitchen, or outscore your rival side in Mirrored Versus!",
+      signatureTwist:
+        "Every match rolls 1 of 6 spatial archetypes × 4 cuisines verified for fairness, opens with a 6s Blueprint Preview, triggers 1 Halfway Twist, and lets you Replay Same Kitchen (Seed Code) or roll a New Kitchen!",
+    },
+    turnSteps: [
+      {
+        step: 1,
+        title: "Study 6s Blueprint & Dash",
+        icon: "srush-dash",
+        accent: "sage",
+        summary:
+          "Use the **6-second Blueprint Preview** to spot Crates, Boards, Stoves, Sink & Pass! Move smoothly with **WASD / Arrows** (or mobile joystick) and **Shift** to **Dash**!",
+      },
+      {
+        step: 2,
+        title: "Chop, Cook, Throw & Plate",
+        icon: "srush-skillet",
+        accent: "amber",
+        summary:
+          "**Space** grabs/drops/plates/serves; **E** chops, washes dirty plates, extinguishes fires, or **Throws** raw/chopped ingredients across counters and gaps!",
+      },
+      {
+        step: 3,
+        title: "Keep Tips, Wash & Stop Fires",
+        icon: "srush-fire",
+        accent: "terracotta",
+        summary:
+          "Serve the **leftmost order** first to climb to **×4 Tip Multiplier**, wash returning dirty plates at the Sink, and rescue bubbling pots before they ignite!",
+      },
+    ],
+    scoringPillars: [
+      {
+        label: "Leftmost Tip Streak",
+        value: "×1 → ×4 Tips",
+        detail:
+          "Serving the leftmost ticket climbs your Tip Streak for massive bonus points — VIP Golden Orders pay 2×!",
+        icon: "srush-plate",
+        tone: "sage",
+      },
+      {
+        label: "Fair Path Normalization",
+        value: "1–3 ★ Stars",
+        detail:
+          "Co-op Star thresholds scale mathematically from BFS walking distance so tight & spread layouts are equally fair!",
+        icon: "game-skillet",
+        tone: "amber",
+      },
+      {
+        label: "Mirrored Versus",
+        value: "Red vs Blue",
+        detail:
+          "Identical horizontally mirrored kitchens, shared order deck, auto-Bot balancing on 3p, and Replay Same Seed rematches!",
+        icon: "trophy",
+        tone: "terracotta",
+      },
+    ],
+    firstMatchTips: [
+      {
+        kind: "do",
+        text: "During the **6s Blueprint Preview**, split roles with teammates (or let your AI Sous-Chef wash & chop) before the whistle blows!",
+      },
+      {
+        kind: "do",
+        text: "Press **E** while holding a raw or chopped ingredient facing an open space to **Throw** it over center islands and straight onto cutting boards!",
+      },
+      {
+        kind: "watch",
+        text: "Pull cooked food out of simmering Pots, Pans, or Ovens before the red warning ring fills — if a fire starts, grab the **Fire Extinguisher** and hold **E**!",
+      },
+      {
+        kind: "watch",
+        text: "Watch the **Halfway Shift Twist** banner! Conveyors can reverse, VIP 2× orders arrive, or the Sliding Pass shifts lanes mid-match!",
+      },
+    ],
+    walkthroughDurationSec: 50,
+    walkthroughChapters: [
+      {
+        id: "srush-ch-1",
+        title: "Fair Random Kitchens & 6s Blueprint",
+        badge: "FAIR RNG",
+        startSec: 0,
+        endSec: 10,
+        caption:
+          "Every shift rolls 1 of 6 archetypes × 4 cuisines verified by BFS reachability, with a 6s labeled Blueprint Preview & Seed Code!",
+        narration:
+          "Welcome to Skillet Rush! Every shift generates a fresh fair kitchen from six spatial archetypes and four cuisines, opening with a six-second Blueprint Preview.",
+      },
+      {
+        id: "srush-ch-2",
+        title: "Grab, Chop, Cook & Plate Loop",
+        badge: "COOK",
+        startSec: 10,
+        endSec: 20,
+        caption:
+          "Move smoothly with WASD/Arrows + Shift Dash. Space grabs, plates, and serves; E chops on cutting boards and cooks on stoves!",
+        narration:
+          "Grab ingredients from crates with Space, chop on boards with E, cook in pots, pans, or ovens, then scoop onto a clean plate and deliver to the Serve Pass!",
+      },
+      {
+        id: "srush-ch-3",
+        title: "Throwing, Dirty Plates & Fires",
+        badge: "ACTION",
+        startSec: 20,
+        endSec: 30,
+        caption:
+          "Throw raw or chopped items across counters with E! Wash returning dirty plates at the Sink and douse overcook fires with the Extinguisher!",
+        narration:
+          "Throw raw or chopped ingredients across islands using E, wash returning dirty plates at the sink, and extinguish burning pans before flames spread!",
+      },
+      {
+        id: "srush-ch-4",
+        title: "Leftmost Tip Streak & Halfway Twist",
+        badge: "TWIST",
+        startSec: 30,
+        endSec: 40,
+        caption:
+          "Serve the leftmost ticket first to climb to ×4 Tips — and adapt when the Halfway Shift Twist triggers (VIP 2×, Conveyor Reverse, Dinner Rush, or Sliding Pass)!",
+        narration:
+          "Serve the leftmost order first to stack tips up to four times! At halfway, adapt to one fair shift twist like Conveyor Reverse or VIP Double Tip.",
+      },
+      {
+        id: "srush-ch-5",
+        title: "Co-op Stars, Mirrored Versus & Seed Rematch",
+        badge: "MODES",
+        startSec: 40,
+        endSec: 50,
+        caption:
+          "Earn normalized 1–3★ in Co-op or battle side-by-side in Mirrored Versus — then Replay Same Kitchen (Seed Code) or roll a New Kitchen!",
+        narration:
+          "Chase fair path-normalized stars in Co-op or race rivals in identically Mirrored Versus kitchens — then replay the exact seed or roll a brand new layout!",
+      },
+    ],
+    shortClips: [
+      {
+        id: "srush-ch-1",
+        title: "6s Blueprint Preview & Fair Seeds",
+        durationSec: 10,
+        tag: "Fairness",
+        icon: "game-skillet",
+        explanation:
+          "Every kitchen layout passes BFS reachability & path-length scoring, shows all station labels for 6 seconds, and displays a shareable Seed Code!",
+        proTip: "Use Replay Same Kitchen on the Results screen to master a tricky seed and beat your old star score!",
+      },
+      {
+        id: "srush-ch-2",
+        title: "Space Grab/Plate & E Chop/Cook",
+        durationSec: 10,
+        tag: "Controls",
+        icon: "srush-skillet",
+        explanation:
+          "The glowing golden floor tile always shows which station Space or E will target — press Shift to Dash across wide aisles!",
+        proTip: "You can scoop finished food directly out of a Pot or Pan while holding a Clean Plate with Space!",
+      },
+      {
+        id: "srush-ch-3",
+        title: "Throwing, Sink Washing & Fires",
+        durationSec: 10,
+        tag: "Chaos",
+        icon: "srush-fire",
+        explanation:
+          "Press E facing open space to throw raw/chopped ingredients over islands! Watch red overcook rings and wash returning dirty plates early.",
+        proTip: "Never let all plates pile up dirty — one quick Sink wash keeps your whole brigade plating!",
+      },
+      {
+        id: "srush-ch-5",
+        title: "Mirrored Versus & Tip Streaks",
+        durationSec: 10,
+        tag: "Scoring",
+        icon: "srush-plate",
+        explanation:
+          "In Mirrored Versus, Red & Blue teams get identical mirrored kitchens and synchronized orders. Leftmost orders climb ×1 → ×4 Tip Streaks!",
+        proTip: "On 3-player Versus tables, an AI Sous-Chef automatically balances the 1-chef kitchen to 2v2!",
+      },
+    ],
+    fallbackTutorial: {
+      gameSlug: "skillet-rush",
+      title: "Skillet Rush",
+      summary:
+        "Procedurally fair real-time cooking across 6 kitchen archetypes & 4 random cuisines! Play Co-op Star Shifts or Mirrored Versus (1v1 / 2v2) with throws, fires, dirty plates & halfway twists.",
+      rulesMarkdown: `### Goal of the Game
+- **Co-op Kitchen (1–4p + Bots):** Score points before the 2:00 or 3:00 shift ends to earn path-normalized **1–3 Stars**!
+- **Mirrored Versus (1v1 / 2v2):** Outscore the rival team inside identically mirrored random kitchens sharing the exact same order queue!
+
+### Controls & Full Kitchen Loop
+1. **Move & Dash:** WASD / Arrows (or touch joystick) + **Shift** to Dash.
+2. **Space (Grab / Plate / Serve):** Pick up or drop ingredients, plates, pots, pans, and extinguisher; assemble plates and deliver to the Serve Pass!
+3. **E (Chop / Wash / Extinguish / Throw):** Chop on cutting boards, wash dirty plates at the Sink, spray burning fires, or **Throw** raw/chopped items across islands!`,
+      cardReference: [
+        {
+          name: "6 Kitchen Archetypes & Seed",
+          category: "Fair RNG",
+          icon: "game-skillet",
+          description:
+            "Central Island, Pass-Through, Twin Wings, Conveyor Hall, Split Counter & Corner Flow — every seed BFS-validated!",
+        },
+        {
+          name: "4 Random Cuisine Packs",
+          category: "Menus",
+          icon: "srush-skillet",
+          description:
+            "Café Burgers, Hearth Soups, Sushi Bar, and Bistro Pasta & Pizza — fresh recipes each shift!",
+        },
+        {
+          name: "Dirty Plates & Overcook Fires",
+          category: "Hazards",
+          icon: "srush-fire",
+          description:
+            "Served plates return dirty — wash them at the Sink! Rescue sizzling cookware before flames ignite!",
+        },
+        {
+          name: "Dash, Throw & Tip Streaks",
+          category: "Speed Tech",
+          icon: "srush-dash",
+          description:
+            "Shift-Dash past bottlenecks, E-Throw ingredients over counters, and serve leftmost orders for ×4 Tips!",
+        },
+      ],
+      faq: [
+        {
+          q: "How are random kitchens kept fair for everyone?",
+          a: "In Co-op, Star thresholds scale automatically using BFS walking distances between key stations. In Mirrored Versus, both teams get mathematically mirrored kitchens and identical order decks!",
+        },
+        {
+          q: "Can we rematch the exact same random kitchen?",
+          a: "Yes! Results show both Replay Same Kitchen (keeping your Seed Code) and New Random Kitchen buttons.",
+        },
+      ],
+      videoUrl: null,
+    },
+  },
 };
 
 export function getOnboardingCurriculum(slug: string): GameOnboardingCurriculum {
@@ -1982,5 +3410,11 @@ export function getOnboardingCurriculum(slug: string): GameOnboardingCurriculum 
   if (slug === "harborreach") return GAME_ONBOARDING.harborreach;
   if (slug === "dawnspire") return GAME_ONBOARDING.dawnspire;
   if (slug === "lantern-watch") return GAME_ONBOARDING["lantern-watch"];
+  if (slug === "grand-promenade") return GAME_ONBOARDING["grand-promenade"];
+  if (slug === "gilded-deeds") return GAME_ONBOARDING["gilded-deeds"];
+  if (slug === "chroma-flip") return GAME_ONBOARDING["chroma-flip"];
+  if (slug === "sketch-relay") return GAME_ONBOARDING["sketch-relay"];
+  if (slug === "bistro-pass") return GAME_ONBOARDING["bistro-pass"];
+  if (slug === "skillet-rush") return GAME_ONBOARDING["skillet-rush"];
   return GAME_ONBOARDING["treasure-trails"];
 }

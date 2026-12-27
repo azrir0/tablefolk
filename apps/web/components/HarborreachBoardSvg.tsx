@@ -122,13 +122,26 @@ export function HarborreachBoardSvg({
   onClickEdge,
   onClickHex,
 }: HarborreachBoardSvgProps) {
+  const boardTarget = (label: string, select: () => void) => ({
+    role: "button",
+    tabIndex: 0,
+    "aria-label": label,
+    onClick: select,
+    onKeyDown: (event: React.KeyboardEvent<SVGGElement>) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        select();
+      }
+    },
+  });
+
   const getColor = (uid: string) => getPlayerColorMeta(playerColorById[uid] ?? 0).hex;
 
   return (
     <svg
       viewBox="-310 -278 620 556"
       className="h-full w-full select-none"
-      role="img"
+      role="group"
       aria-label="Harborreach Hex Island Board"
     >
       <defs>
@@ -243,7 +256,7 @@ export function HarborreachBoardSvg({
         return (
           <g
             key={`hex_${hex.id}`}
-            onClick={isBanditTarget ? () => onClickHex?.(hex.id) : undefined}
+            {...(isBanditTarget && boardTarget(`Move fox to ${hex.terrain} hex ${hex.id + 1}`, () => onClickHex?.(hex.id)))}
             className={isBanditTarget ? "cursor-pointer" : undefined}
           >
             <polygon
@@ -348,7 +361,7 @@ export function HarborreachBoardSvg({
         return (
           <g
             key={`road_target_${edge.id}`}
-            onClick={() => onClickEdge?.(edge.id)}
+            {...boardTarget(`Place road on edge ${edge.id + 1}`, () => onClickEdge?.(edge.id))}
             className="cursor-pointer"
           >
             {/* Large invisible hit zone for easy mobile tapping */}
@@ -358,7 +371,7 @@ export function HarborreachBoardSvg({
               x2={edge.x2}
               y2={edge.y2}
               stroke="transparent"
-              strokeWidth="20"
+              strokeWidth="30"
               strokeLinecap="round"
             />
             <line
@@ -431,10 +444,10 @@ export function HarborreachBoardSvg({
           <g
             key={`v_target_${v.id}`}
             transform={`translate(${v.x}, ${v.y})`}
-            onClick={() => onClickVertex?.(v.id)}
+            {...boardTarget(`Build on corner ${v.id + 1}`, () => onClickVertex?.(v.id))}
             className="cursor-pointer"
           >
-            <circle cx="0" cy="0" r="16" fill="transparent" />
+            <circle cx="0" cy="0" r="22" fill="transparent" />
             <circle
               cx="0"
               cy="0"

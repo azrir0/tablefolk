@@ -1510,7 +1510,7 @@ export class CozyCafeScene extends Phaser.Scene {
         const signKey = "cafe-sign-cashier";
         renderSmoothPillTexture(this, signKey, s, {
           text: obj.label,
-          fontSize: 10,
+          fontSize: 13,
           fontWeight: "800",
           textColor: "#4F3422",
           bgColor: "rgba(255, 250, 240, 0.96)",
@@ -1615,34 +1615,21 @@ export class CozyCafeScene extends Phaser.Scene {
     const key = `cafe-gamebox-${slug}`;
     ensureSmoothTexture(this, key, 44, 34, this.smoothTexScale, (ctx) => {
       ctx.translate(22, 17);
-      const outerColor =
-        slug === "velvet-masque"
-          ? 0x7a1c34
-          : slug === "hearthvale"
-            ? 0xd97c5e
-            : slug === "sunstone-guild"
-              ? 0x2b5096
-              : slug === "harborreach"
-                ? 0x1e7d74
-                : slug === "dawnspire"
-                  ? 0x8b3a62
-                  : slug === "lantern-watch"
-                    ? 0x2d3a59
-                    : 0xf2c25b;
-      const innerColor =
-        slug === "velvet-masque"
-          ? 0xf4c145
-          : slug === "hearthvale"
-            ? 0x7db37a
-            : slug === "sunstone-guild"
-              ? 0xf3c349
-              : slug === "harborreach"
-                ? 0xf2d17a
-                : slug === "dawnspire"
-                  ? 0xf4c762
-                  : slug === "lantern-watch"
-                    ? 0xf2b749
-                    : 0x529b76;
+      const colors: Record<string, [number, number]> = {
+        "velvet-masque": [0x7a1c34, 0xf4c145],
+        hearthvale: [0xd97c5e, 0x7db37a],
+        "sunstone-guild": [0x2b5096, 0xf3c349],
+        harborreach: [0x1e7d74, 0xf2d17a],
+        dawnspire: [0x8b3a62, 0xf4c762],
+        "lantern-watch": [0x2d3a59, 0xf2b749],
+        "grand-promenade": [0x2b6e5b, 0xf5d06e],
+        "gilded-deeds": [0xa85d1f, 0xffe49e],
+        "chroma-flip": [0xc93b3b, 0x4db8ff],
+        "sketch-relay": [0x6e46a8, 0xf9b86c],
+        "bistro-pass": [0xc85a32, 0xf7e4b4],
+        "skillet-rush": [0xd94826, 0xf2b749],
+      };
+      const [outerColor, innerColor] = colors[slug] ?? [0xf2c25b, 0x529b76];
       drawRoundedRect(ctx, -15, -10, 30, 20, 4, toRgba(outerColor, 1), toRgba(0x5c3e29, 1), 1.8);
       drawRoundedRect(ctx, -10, -6.5, 20, 13, 2, toRgba(innerColor, 1));
     });
@@ -1720,7 +1707,7 @@ export class CozyCafeScene extends Phaser.Scene {
 
     renderSmoothPillTexture(this, key, this.smoothTexScale, {
       text,
-      fontSize: 9.2,
+      fontSize: 12,
       fontWeight: "800",
       textColor: palette.text,
       bgColor: palette.bg,
@@ -1813,7 +1800,7 @@ export class CozyCafeScene extends Phaser.Scene {
         }).setVisible(false);
 
         const hitZone = this.add
-          .zone(seat.x, seat.y, 38, 38)
+          .zone(seat.x, seat.y, 48, 48)
           .setInteractive({ useHandCursor: true })
           .setDepth(2300);
 
@@ -1902,7 +1889,7 @@ export class CozyCafeScene extends Phaser.Scene {
 
       // Handcrafted Rounded Parchment Table Placard:
       // Tucked neatly along lower edge of standard/large tables, or cleanly below compact Window Nook!
-      const placardMaxW = isCompact ? 116 : tw - 12;
+      const placardMaxW = isCompact ? 150 : tw - 12;
       const placardY = isCompact ? ty + th + 12 : ty + th - 11;
       const placardKey = this.renderTablePlacard(
         tbl.id,
@@ -1939,15 +1926,15 @@ export class CozyCafeScene extends Phaser.Scene {
 
       if (placard) {
         const isCompact = tblDef.tileH * T <= T;
-        const maxW = isCompact ? 116 : tblDef.tileW * T - 12;
+        const maxW = isCompact ? 150 : tblDef.tileW * T - 12;
         let text = `${tblDef.name} · 0/${tblDef.capacity}`;
         let tone: "open" | "join" | "live" = "open";
 
         if (state?.status === "IN_PROGRESS") {
-          text = `LIVE · ${tblDef.name} (${occupied}) · Watch`;
+          text = `Live · Watch (${occupied})`;
           tone = "live";
         } else if (occupied > 0) {
-          text = `${tblDef.name} · ${occupied}/${tblDef.capacity} · Join`;
+          text = `${tblDef.name} · ${occupied}/${tblDef.capacity}`;
           tone = "join";
         }
 

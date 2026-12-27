@@ -1232,6 +1232,540 @@ function StepInteractiveStage({ visualId }: { visualId: QuickTourVisualId }) {
           </div>
         </div>
       );
+
+    /* ========================= GRAND PROMENADE ========================= */
+    case "gp-goal":
+      return (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#2B6E5B]/40 bg-gradient-to-r from-[#1E5245] to-[#2B6E5B] p-3.5 text-oat-50">
+          <div className="flex items-center gap-2.5">
+            <GameIcon name="game-promenade" className="h-9 w-9 shrink-0" />
+            <div className="text-left">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amberwarm-100">
+                24-Space Sunlit Boulevard
+              </div>
+              <div className="font-display text-sm font-black">
+                $2,500 Quick · $4,000 Classic · 20-Rd Cap
+              </div>
+            </div>
+          </div>
+          <span className="rounded-xl bg-amberwarm-400 px-2.5 py-1 text-[10px] font-black text-espresso">
+            +$300 Direct Start
+          </span>
+        </div>
+      );
+
+    case "gp-board":
+      return (
+        <div className="grid grid-cols-3 gap-2 rounded-2xl border border-oat-300 bg-oat-100 p-3 text-center">
+          <div className="flex flex-col items-center rounded-xl bg-white p-2 shadow-sm">
+            <GameIcon name="coin-gold" className="h-6 w-6" />
+            <div className="mt-1 text-[11px] font-extrabold text-espresso">Start +$300</div>
+            <div className="text-[9.5px] font-semibold text-sage-700">+$200 Passing</div>
+          </div>
+          <div className="flex flex-col items-center rounded-xl bg-white p-2 shadow-sm">
+            <GameIcon name="gp-gazette" className="h-6 w-6" />
+            <div className="mt-1 text-[11px] font-extrabold text-espresso">Gazette / Chest</div>
+            <div className="text-[9.5px] font-semibold text-amberwarm-600">Pick Choice A or B</div>
+          </div>
+          <div className="flex flex-col items-center rounded-xl bg-white p-2 shadow-sm">
+            <GameIcon name="gp-tram" className="h-6 w-6" />
+            <div className="mt-1 text-[11px] font-extrabold text-espresso">Market Plaza</div>
+            <div className="text-[9.5px] font-semibold text-terracotta-700">+$100 Catch-Up</div>
+          </div>
+        </div>
+      );
+
+    case "gp-auction":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-amberwarm-400/60 bg-amberwarm-100/70 p-3">
+          <GameIcon name="gp-auction" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">
+              Simultaneous Sealed-Bid Auction!
+            </div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Decline an unowned deed → every tycoon submits 1 hidden bid at once → highest bidder claims it!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "gp-build":
+      return (
+        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-oat-300 bg-oat-100 p-3">
+          <div className="rounded-xl border border-emerald-300 bg-white p-2.5 text-left shadow-sm">
+            <div className="text-[11px] font-extrabold text-[#2B6E5B]">1–3 Even Shops</div>
+            <p className="text-[10px] font-semibold text-espresso-soft">
+              Full color district doubles rent &amp; unlocks even Shop building!
+            </p>
+          </div>
+          <div className="rounded-xl border border-rose-300 bg-white p-2.5 text-left shadow-sm">
+            <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-terracotta-700">
+              <GameIcon name="gp-hotel" className="h-4 w-4" /> Grand Hotel
+            </div>
+            <p className="text-[10px] font-semibold text-espresso-soft">
+              Crown any 3-Shop deed with a gleaming Grand Hotel!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "gp-trade":
+      return (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-sage-300 bg-sage-100/65 p-3">
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">1-Click Cash + Deed Trades</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Swap deeds &amp; cash to complete color districts — Practice Bots weigh set value fairly!
+            </p>
+          </div>
+          <GameIcon name="gp-tram" className="h-8 w-8 shrink-0" />
+        </div>
+      );
+
+    case "gp-players":
+      return (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-oat-300 bg-white p-3 shadow-sm">
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Net Worth Tracker</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Cash + Deeds + Buildings count live toward your $2,500 / $4,000 win goal!
+            </p>
+          </div>
+          <span className="rounded-xl bg-[#2B6E5B] px-3 py-1.5 text-xs font-black text-amberwarm-100">
+            $2,500 ★
+          </span>
+        </div>
+      );
+
+    /* ========================= GILDED DEEDS ========================= */
+    case "gd-goal":
+      return (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#A85D1F]/40 bg-gradient-to-r from-[#7C3F12] to-[#B86B22] p-3.5 text-oat-50">
+          <div className="flex items-center gap-2.5">
+            <GameIcon name="game-deeds" className="h-9 w-9 shrink-0" />
+            <div className="text-left">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amberwarm-100">
+                Draw 2 (or 5 Empty!) · Play 3
+              </div>
+              <div className="font-display text-sm font-black">
+                First to 3 Complete Property Sets Wins!
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+
+    case "gd-hand":
+      return (
+        <div className="grid grid-cols-3 gap-2 rounded-2xl border border-oat-300 bg-oat-100 p-3 text-center">
+          <div className="rounded-xl bg-white p-2 shadow-sm">
+            <GameIcon name="gd-bank" className="mx-auto h-6 w-6" />
+            <div className="mt-1 text-[10.5px] font-extrabold text-espresso">Bank Cash</div>
+          </div>
+          <div className="rounded-xl bg-white p-2 shadow-sm">
+            <GameIcon name="gd-wild" className="mx-auto h-6 w-6" />
+            <div className="mt-1 text-[10.5px] font-extrabold text-espresso">Lay Deeds</div>
+          </div>
+          <div className="rounded-xl bg-white p-2 shadow-sm">
+            <GameIcon name="gd-dealbreaker" className="mx-auto h-6 w-6" />
+            <div className="mt-1 text-[10.5px] font-extrabold text-espresso">Play Action</div>
+          </div>
+        </div>
+      );
+
+    case "gd-bank":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-sage-300 bg-sage-100/70 p-3">
+          <GameIcon name="gd-bank" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Bank Shield ($1M–$10M)</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Bank cash &amp; spare Actions so rent never forces you to give up prized deeds!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "gd-sets":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-amberwarm-400/60 bg-amberwarm-100/70 p-3">
+          <GameIcon name="gd-wild" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">
+              Free Wild Rearranging (0 Plays!)
+            </div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Slide Dual/Rainbow Wilds freely on your turn — every complete set needs ≥1 real deed!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "gd-counter":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-rose-400/50 bg-rose-50 p-3">
+          <GameIcon name="gd-nodeal" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-rose-900">
+              No Deal! Counter Chains
+            </div>
+            <p className="text-[10.5px] font-semibold text-rose-800/80">
+              Block Rent, Sly Deal, or Deal Breaker out of turn — attackers can even counter back!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "gd-payment":
+      return (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-oat-300 bg-white p-3 shadow-sm">
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Auto-Select Minimum</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              1-click optimal bill selection enforces no-change payments with zero accidental overpay!
+            </p>
+          </div>
+          <span className="rounded-xl bg-[#A85D1F] px-2.5 py-1 text-[10px] font-black text-white">
+            Auto-Pay ✓
+          </span>
+        </div>
+      );
+
+    /* ========================= CHROMA FLIP ========================= */
+    case "cf-goal":
+      return (
+        <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-oat-300 bg-[#251A2B] p-3 text-white">
+          {(
+            [
+              ["◆ Crimson", "bg-[#E04F45]"],
+              ["● Cobalt", "bg-[#3B82F6]"],
+              ["▲ Emerald", "bg-[#28965A]"],
+              ["★ Amber", "bg-[#F4B93B] text-espresso"],
+            ] as const
+          ).map(([label, cls]) => (
+            <span key={label} className={`rounded-xl px-2.5 py-1 text-xs font-black shadow-sm ${cls}`}>
+              {label}
+            </span>
+          ))}
+        </div>
+      );
+
+    case "cf-pile":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-sage-300 bg-sage-100/65 p-3">
+          <GameIcon name="cf-reverse" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Smart Draw 1 + 2p Reverse = Skip</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Draw 1 playable card → choose Play Drawn or Keep &amp; Pass in 1 click!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "cf-stack":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-amberwarm-400/60 bg-amberwarm-100/75 p-3">
+          <GameIcon name="cf-stack" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Capped Stacking (+12 Max!)</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Stack +2 on +2 and +4 on +4 cleanly up to +12 so matches stay thrilling!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "cf-challenge":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-rose-400/50 bg-[#2A1B2E] p-3 text-oat-50">
+          <GameIcon name="cf-wild" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-amberwarm-400">Wild +4 Bluff Challenge!</div>
+            <p className="text-[10.5px] text-oat-200">
+              Guilty bluffer draws 4 &amp; you play · Innocent play makes challenger draw 6!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "cf-chroma":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-terracotta-500/40 bg-terracotta-100/70 p-3">
+          <GameIcon name="cf-megaphone" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Arm CHROMA! or CATCH (+2)</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Pre-arm at 2 cards for automatic callout — catch rivals who forget before the next card!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "cf-rules":
+      return (
+        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-oat-300 bg-oat-100 p-3 text-left">
+          <div className="rounded-xl bg-white p-2 shadow-sm">
+            <div className="text-[11px] font-extrabold text-[#C93B3B]">7-0 Chaos (Optional)</div>
+            <div className="text-[10px] font-semibold text-espresso-soft">7 swaps hands · 0 rotates all!</div>
+          </div>
+          <div className="rounded-xl bg-white p-2 shadow-sm">
+            <div className="text-[11px] font-extrabold text-sage-700">Quick or 150-Pt</div>
+            <div className="text-[10px] font-semibold text-espresso-soft">Single round or multi-round score!</div>
+          </div>
+        </div>
+      );
+
+    /* ========================= SKETCH RELAY ========================= */
+    case "sr-modes":
+      return (
+        <div className="flex flex-wrap justify-center gap-1.5 rounded-2xl border border-[#6E46A8]/35 bg-[#4A2C7A] p-3 text-[10.5px] font-extrabold text-white">
+          {["Telephone", "Speed Knock-Off", "Sandwich", "Finish the Doodle", "Flipbook Studio"].map(
+            (m) => (
+              <span key={m} className="rounded-lg bg-white/15 px-2.5 py-1">
+                {m}
+              </span>
+            )
+          )}
+        </div>
+      );
+
+    case "sr-prompt":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-amberwarm-400/50 bg-amberwarm-100/70 p-3">
+          <GameIcon name="sr-brush" className="h-8 w-8 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Write Prompt or Tap Inspire Me!</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Short funny scenes spark the wildest telephone transformations!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "sr-canvas":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-oat-300 bg-white p-3 shadow-sm">
+          <GameIcon name="game-sketch" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Spiral Sketchbook Canvas</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Touch-friendly drawing studio — DONE! unlocks safely after your first stroke!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "sr-tools":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-sky-300 bg-sky-50 p-3">
+          <GameIcon name="sr-bucket" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Flood-Fill (G) + Full Hotkeys</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              B Pen · E Eraser · G Fill · L Line · R Rect · O Ellipse · I Eyedropper · Ctrl+Z Undo!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "sr-onion":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-violet-300 bg-violet-50 p-3">
+          <GameIcon name="sr-flipbook" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Onion-Skin (H) &amp; Flipbooks</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Trace faint previous-frame ghosts to animate looping 2/4/6 FPS group Flipbooks!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "sr-album":
+      return (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-oat-300 bg-oat-100 p-3">
+          <div className="flex items-center gap-2.5 text-left">
+            <GameIcon name="sr-album" className="h-9 w-9 shrink-0" />
+            <div>
+              <div className="text-xs font-extrabold text-espresso">Album Showcase + Comic Strip</div>
+              <div className="text-[10.5px] font-semibold text-espresso-soft">
+                React with 😂 🔥 🤯 🎨 &amp; download PNG strips!
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+
+    /* ========================= BISTRO PASS ========================= */
+    case "bp-goal":
+      return (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#C85A32]/40 bg-gradient-to-r from-[#9A3B1E] to-[#C85A32] p-3.5 text-oat-50">
+          <div className="flex items-center gap-2.5">
+            <GameIcon name="bp-heart" className="h-9 w-9 shrink-0" />
+            <div className="text-left">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amberwarm-100">
+                Co-op 3-Wave Service
+              </div>
+              <div className="font-display text-sm font-black">
+                5 Shared Hearts → Up to 3 Michelin Stars!
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+
+    case "bp-ticket":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-amberwarm-400/50 bg-amberwarm-100/70 p-3">
+          <GameIcon name="bp-dish" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Timed Dish Ticket</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Tap any missing ingredient right on your ticket to shout a request around the ring!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "bp-pass":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-sage-300 bg-sage-100/70 p-3">
+          <GameIcon name="bp-pass" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Pass Left (←) &amp; Pass Right (→)</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Follow the Supply-Chain Compass arrows to relay ingredients down the shortest route!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "bp-prep":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-oat-300 bg-white p-3 shadow-sm">
+          <GameIcon name="bp-prep" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">1-Tap Prep &amp; Keep Counter &lt; 6/6</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Chop/Sear amber items in 1 click, Plate green matches, and Compost clutter fast!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "bp-ring":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-oat-300 bg-oat-100 p-3">
+          <GameIcon name="game-bistro" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Kitchen Ring &amp; Shout Pills</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              See every chef&apos;s timer &amp; needs at a glance — Sous-Chef Bots relay items right to you!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "bp-stars":
+      return (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-amberwarm-400 bg-gradient-to-r from-[#FFFDF7] to-[#FEF3D5] p-3">
+          <div className="flex items-center gap-2 text-left">
+            <GameIcon name="trophy" className="h-8 w-8 shrink-0" />
+            <div>
+              <div className="text-xs font-extrabold text-espresso">3-Star Michelin Rating &amp; MVPs</div>
+              <div className="text-[10.5px] font-semibold text-espresso-soft">
+                Top Plater · Relay Hero · Cleanest Counter · Prep Virtuoso!
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+
+    /* ========================= SKILLET RUSH ========================= */
+    case "srush-blueprint":
+      return (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#D94826]/40 bg-gradient-to-r from-[#8A2411] to-[#D94826] p-3.5 text-oat-50">
+          <div className="flex items-center gap-2.5">
+            <GameIcon name="game-skillet" className="h-9 w-9 shrink-0" />
+            <div className="text-left">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amberwarm-100">
+                6s Blueprint Preview · Seed SR-XXXX
+              </div>
+              <div className="font-display text-sm font-black">
+                6 Fair Archetypes × 4 Random Cuisines!
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+
+    case "srush-orders":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-amberwarm-400/60 bg-amberwarm-100/75 p-3">
+          <GameIcon name="srush-plate" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Leftmost Tip Streak (×1 → ×4) &amp; VIP 2×</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Deliver the NEXT leftmost ticket in sequence to stack tip bonuses on every dish!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "srush-cook":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-sage-300 bg-sage-100/70 p-3">
+          <GameIcon name="srush-skillet" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">WASD + Shift Dash · Space Grab · E Chop</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Follow the glowing floor target tile — scoop cooked dishes straight onto a Clean Plate!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "srush-throw":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-amberwarm-400/50 bg-white p-3 shadow-sm">
+          <GameIcon name="srush-dash" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Throw Across Counters &amp; Islands (E)</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Press E facing open space while holding raw/chopped ingredients to toss them over gaps!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "srush-fire":
+      return (
+        <div className="flex items-center gap-3 rounded-2xl border border-red-400/50 bg-red-50 p-3">
+          <GameIcon name="srush-fire" className="h-9 w-9 shrink-0" />
+          <div className="text-left">
+            <div className="text-xs font-extrabold text-espresso">Sink Washing, Overcook Fires &amp; Halfway Twist</div>
+            <p className="text-[10.5px] font-semibold text-espresso-soft">
+              Wash returning dirty plates at the Sink, spray burning pots with the Extinguisher, and adapt at halfway!
+            </p>
+          </div>
+        </div>
+      );
+
+    case "srush-modes":
+      return (
+        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-oat-300 bg-oat-100 p-3 text-left">
+          <div className="rounded-xl bg-white p-2 shadow-sm">
+            <div className="text-[11px] font-extrabold text-[#D94826]">Co-op Kitchen (1–4p)</div>
+            <div className="text-[10px] font-semibold text-espresso-soft">BFS-normalized 1–3★ stars + Seed replay!</div>
+          </div>
+          <div className="rounded-xl bg-white p-2 shadow-sm">
+            <div className="text-[11px] font-extrabold text-sky-700">Mirrored Versus (1v1 / 2v2)</div>
+            <div className="text-[10px] font-semibold text-espresso-soft">Identical mirrored sides + auto-Bot 3p balance!</div>
+          </div>
+        </div>
+      );
   }
 }
 
@@ -1290,7 +1824,8 @@ export function QuickTutorialStepper({
                   setCompleted(false);
                 }}
                 title={`${idx + 1}. ${s.title}`}
-                className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-extrabold transition ${
+                aria-current={idx === stepIdx ? "step" : undefined}
+                className={`flex h-8 w-8 items-center justify-center rounded-full text-[12px] font-extrabold transition ${
                   idx === stepIdx
                     ? "bg-sage-500 text-white shadow-sm ring-2 ring-sage-300"
                     : idx < stepIdx || completed

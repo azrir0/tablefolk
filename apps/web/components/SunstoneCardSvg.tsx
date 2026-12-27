@@ -112,6 +112,7 @@ export function GemBankButton({
   return (
     <button
       type="button"
+      aria-pressed={interactive ? selectedCount > 0 : undefined}
       disabled={!interactive}
       onClick={onClick}
       title={
@@ -119,7 +120,7 @@ export function GemBankButton({
           ? `${meta.label} (${count} left) — Earned by Reserving a Relic`
           : `${meta.label} (${count} in bank)${highlightDouble ? " · Tap again to take 2!" : ""}`
       }
-      className={`group relative flex flex-col items-center justify-center rounded-2xl border-2 px-2 py-1.5 transition short:rounded-xl short:px-1.5 short:py-1 ${
+      className={`gem-button group relative flex flex-col items-center justify-center rounded-2xl border-2 px-2 py-1.5 transition short:rounded-xl short:px-1.5 short:py-1 ${
         selectedCount > 0
           ? "scale-[1.04] border-emerald-500 bg-white shadow-md ring-2 ring-emerald-400/50"
           : isGold
@@ -153,7 +154,7 @@ export function GemBankButton({
 
       {/* Top-right Stock Pill */}
       <span
-        className={`absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border px-1 text-[10px] font-extrabold shadow-sm short:h-4 short:min-w-4 short:text-[9px] ${
+        className={`absolute -right-0.5 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border px-1 text-[10px] font-extrabold shadow-sm short:h-4 short:min-w-4 short:text-[9px] ${
           count === 0
             ? "border-oat-300 bg-oat-200 text-espresso-muted"
             : count >= 4 && !isGold
@@ -252,6 +253,8 @@ export function RelicCardTile({
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={isSelected}
+      title={card.name}
       className={`group relative flex h-full w-full flex-col justify-between overflow-hidden rounded-2xl border-2 text-left transition short:rounded-xl ${
         style.cardBg
       } ${

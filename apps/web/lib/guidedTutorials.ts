@@ -1,4 +1,35 @@
 import type { SupportedGameSlug } from "./gameTutorials";
+import { BISTRO_PASS_TUTORIAL_META } from "./guides/bistro-pass";
+import { CHROMA_FLIP_TUTORIAL_META } from "./guides/chroma-flip";
+import { GILDED_DEEDS_TUTORIAL_META } from "./guides/gilded-deeds";
+import { GRAND_PROMENADE_TUTORIAL_META } from "./guides/grand-promenade";
+import { SKETCH_RELAY_TUTORIAL_META } from "./guides/sketch-relay";
+import { SKILLET_RUSH_TUTORIAL_META } from "./guides/skillet-rush";
+
+export {
+  buildBistroPassGuide,
+  type BistroPassGuideInput,
+} from "./guides/bistro-pass";
+export {
+  buildChromaFlipGuide,
+  type ChromaFlipGuideInput,
+} from "./guides/chroma-flip";
+export {
+  buildGildedDeedsGuide,
+  type GildedDeedsGuideInput,
+} from "./guides/gilded-deeds";
+export {
+  buildGrandPromenadeGuide,
+  type GrandPromenadeGuideInput,
+} from "./guides/grand-promenade";
+export {
+  buildSketchRelayGuide,
+  type SketchRelayGuideInput,
+} from "./guides/sketch-relay";
+export {
+  buildSkilletRushGuide,
+  type SkilletRushGuideInput,
+} from "./guides/skillet-rush";
 
 export interface GuidedCoachStep {
   id: string;
@@ -78,6 +109,12 @@ export const GUIDED_TUTORIAL_META: Record<
     botSummary: "1 vs 4 Café Bots · 5p Oracle & Shade Mode",
     quickPitch: "Practice team proposals, Council Ledger votes, secret beacons & Brass Spyglass!",
   },
+  "grand-promenade": GRAND_PROMENADE_TUTORIAL_META,
+  "gilded-deeds": GILDED_DEEDS_TUTORIAL_META,
+  "chroma-flip": CHROMA_FLIP_TUTORIAL_META,
+  "sketch-relay": SKETCH_RELAY_TUTORIAL_META,
+  "bistro-pass": BISTRO_PASS_TUTORIAL_META,
+  "skillet-rush": SKILLET_RUSH_TUTORIAL_META,
 };
 
 /* ============================================================================

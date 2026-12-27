@@ -1,5 +1,11 @@
 "use client";
 
+import { VoiceChatDock } from "./VoiceChatDock";
+
+import { Dialog } from "./Dialog";
+
+import { MatchResults, LeaveMatchButton, ConnectionLost } from "./MatchPanels";
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Client as ColyseusClient, type Room } from "colyseus.js";
 import {
@@ -83,6 +89,8 @@ export function HarborreachOverlay({
   onExitGame,
   onOpenTutorial,
 }: HarborreachOverlayProps) {
+  const [disconnected, setDisconnected] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [publicState, setPublicState] = useState<HarborPublicState | null>(null);
   const [privateState, setPrivateState] = useState<HarborPrivateState | null>(null);
   const [turnEndsAt, setTurnEndsAt] = useState<number>(0);
@@ -93,6 +101,7 @@ export function HarborreachOverlay({
   const [spectatorCount, setSpectatorCount] = useState<number>(0);
   const [isSpectator, setIsSpectator] = useState<boolean>(false);
 
+  const [zoomed, setZoomed] = useState(false);
   const [buildMode, setBuildMode] = useState<BuildMode>("none");
   const [showTradeModal, setShowTradeModal] = useState(false);
   const [tradeTab, setTradeTab] = useState<"bank" | "player">("bank");
@@ -134,6 +143,7 @@ export function HarborreachOverlay({
 
   useEffect(() => {
     let disposed = false;
+    let finished = false;
     let joinedRoom: Room | null = null;
 
     async function connect() {
@@ -164,6 +174,7 @@ export function HarborreachOverlay({
             isSpectator?: boolean;
             events?: HarborEvent[];
           }) => {
+            finished = payload.state.phase === "GAME_END";
             setPublicState(payload.state);
             setTurnEndsAt(payload.turnEndsAt || 0);
             if (payload.botControlledUserIds) setBotControlledUserIds(payload.botControlledUserIds);
@@ -178,8 +189,13 @@ export function HarborreachOverlay({
               setIsSpectator(payload.isSpectator);
             }
 
-            setBuildMode("none");
-            setPendingBanditHex(null);
+            if (payload.state.step !== "MAIN_PHASE" || payload.state.activePlayerId !== myUserId) {
+              setShowTradeModal(false);
+              setShowCompassPicker(false);
+              setPendingScrollModal(null);
+              setBuildMode("none");
+            }
+            if (payload.state.step !== "MOVE_BANDIT") setPendingBanditHex(null);
             if (payload.state.step !== "DISCARD_RESOURCES") {
               setDiscardPool(createEmptyResources());
             }
@@ -238,7 +254,10 @@ export function HarborreachOverlay({
         });
 
         room.onLeave(() => {
-          if (!disposed) roomRef.current = null;
+          if (!disposed) {
+            roomRef.current = null;
+            if (!finished) setDisconnected(true);
+          }
         });
 
         room.send("game.sync");
@@ -261,7 +280,7 @@ export function HarborreachOverlay({
       roomRef.current = null;
       if (joinedRoom) void joinedRoom.leave();
     };
-  }, [gameRoomId, myUserId, onExitGame, flashNotice, flashBanner]);
+  }, [retryCount, gameRoomId, myUserId, onExitGame, flashNotice, flashBanner]);
 
   const hasPublicState = Boolean(publicState);
   useEffect(() => {
@@ -386,6 +405,10 @@ export function HarborreachOverlay({
 
   const canMoveBandit = isMyTurn && step === "MOVE_BANDIT";
 
+  useEffect(() => {
+    if (!isMyTurn || step === "ROLL_DICE") setZoomed(false);
+  }, [isMyTurn, step]);
+
   const handleClickVertex = (vertexId: number) => {
     if (!isMyTurn) return;
     if (step === "SETUP_SETTLE") {
@@ -505,26 +528,36 @@ export function HarborreachOverlay({
 
   const turnStatusLabel = isMyTurn
     ? step === "SETUP_SETTLE"
-      ? "Tap a glowing corner to found your Cottage!"
+      ? "Pick a corner for a cottage"
       : step === "SETUP_ROAD"
-        ? "Tap a glowing coastal road beside your Cottage!"
+        ? "Place a road by your cottage"
         : step === "ROLL_DICE"
-          ? "Roll 2d6 to harvest the island!"
+          ? "Roll the dice to harvest"
           : step === "MOVE_BANDIT"
-            ? "Tap any other hex to send the Bandit Fox!"
+            ? "Move the fox to another hex"
             : step === "FREE_ROADS"
               ? `Place Free Road (${publicState.freeRoadsLeft} left)!`
               : step === "DISCARD_RESOURCES"
                 ? "Waiting for pioneers to discard..."
-                : "Trade & Build — then End Turn"
+                : "Build, trade or end turn"
     : `${activePlayer?.displayName ?? "Pioneer"}'s Turn`;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-gradient-to-br from-[#F6EFE2] via-[#EFE4D0] to-[#E5D5BC] text-espresso">
       {/* ==================== TOP HEADER BAR ==================== */}
+      {disconnected && (
+        <ConnectionLost
+          retry={() => {
+            setDisconnected(false);
+            setPublicState(null);
+            setRetryCount(count => count + 1);
+          }}
+          leave={() => onExitGame({ finished: false })}
+        />
+      )}
       <header
         data-tour="hr-header"
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-oat-300 bg-oat-50/95 px-3 py-2 shadow-sm backdrop-blur short:px-2.5 short:py-1"
+        className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-oat-300 bg-oat-50/95 px-3 py-2 shadow-sm backdrop-blur short:px-2.5 short:py-1"
       >
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amberwarm-400/60 bg-[#1E7D74]/15 shadow-sm short:h-7 short:w-7">
@@ -555,7 +588,7 @@ export function HarborreachOverlay({
         {/* Center Active Turn Pill */}
         {publicState.phase === "IN_PROGRESS" && activePlayer && (
           <div
-            className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-extrabold shadow-sm short:px-2.5 short:py-0.5 short:text-[11px] ${
+            className={`match-turn flex min-w-0 max-w-full items-center gap-2 rounded-full border px-3 py-1 text-xs font-extrabold shadow-sm short:px-2.5 short:py-0.5 short:text-[11px] ${
               isMyTurn
                 ? "border-emerald-500 bg-emerald-100 text-emerald-900"
                 : "border-oat-300 bg-white text-espresso"
@@ -585,6 +618,7 @@ export function HarborreachOverlay({
           )}
           <button
             type="button"
+            aria-label="Quick tour"
             onClick={() => setShowQuickTour(true)}
             className="inline-flex items-center gap-1 rounded-xl border border-sage-300 bg-sage-100 px-2.5 py-1.5 text-[11px] font-bold text-sage-700 transition hover:bg-sage-200 short:px-2 short:py-1"
             title="Interactive 6-Step Tour"
@@ -594,6 +628,7 @@ export function HarborreachOverlay({
           </button>
           <button
             type="button"
+            aria-label="Rules"
             onClick={onOpenTutorial}
             className="inline-flex items-center gap-1 rounded-xl border border-oat-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-espresso transition hover:bg-oat-100 short:px-2 short:py-1"
             title="Rules & Reference"
@@ -603,6 +638,7 @@ export function HarborreachOverlay({
           </button>
           <button
             type="button"
+            aria-label={muted ? "Unmute sound" : "Mute sound"}
             onClick={toggleMute}
             className="rounded-xl border border-oat-300 bg-white p-1.5 text-espresso transition hover:bg-oat-100 short:p-1"
           >
@@ -610,6 +646,7 @@ export function HarborreachOverlay({
           </button>
           <button
             type="button"
+            aria-label="Table chat"
             onClick={() => {
               setShowChat((v) => !v);
               setUnreadChat(0);
@@ -623,14 +660,17 @@ export function HarborreachOverlay({
               </span>
             )}
           </button>
-          <button
+          <VoiceChatDock />
+          <LeaveMatchButton
             type="button"
-            onClick={() => onExitGame({ finished: publicState.phase === "GAME_END" })}
+            active={!isSpectator && publicState.phase !== "GAME_END"}
+            practice={tutorialMode}
+            onLeave={() => onExitGame({ finished: publicState.phase === "GAME_END" })}
             className="inline-flex items-center gap-1 rounded-xl border border-terracotta-500/35 bg-terracotta-100 px-2.5 py-1.5 text-[11px] font-bold text-terracotta-700 transition hover:bg-terracotta-500 hover:text-white short:px-2 short:py-1"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Café</span>
-          </button>
+          </LeaveMatchButton>
         </div>
       </header>
 
@@ -657,6 +697,9 @@ export function HarborreachOverlay({
           data-tour="hr-board"
           className="relative flex aspect-[10/9] w-full shrink-0 flex-col items-center justify-center overflow-hidden rounded-3xl border-2 border-[#2B6475]/55 bg-[radial-gradient(circle_at_45%_40%,#64B4C4_0%,#428D9F_58%,#2C697B_100%)] p-1.5 shadow-cozy lg:aspect-auto lg:min-h-0 lg:flex-1 short:aspect-auto short:min-h-0 short:flex-1 short:rounded-2xl short:p-1"
         >
+          <button type="button" className="island-zoom" aria-pressed={zoomed}
+            onClick={() => setZoomed(z => !z)}>{zoomed ? "Fit island" : "Zoom"}</button>
+          <div className="island-scroll" data-zoom={zoomed}>
           <HarborreachBoardSvg
             board={publicState.board}
             buildings={publicState.buildings}
@@ -671,6 +714,7 @@ export function HarborreachOverlay({
             onClickEdge={handleClickEdge}
             onClickHex={handleClickHex}
           />
+          </div>
 
           {/* Floating Big Roll Dice CTA */}
           {isMyTurn && step === "ROLL_DICE" && (
@@ -687,16 +731,17 @@ export function HarborreachOverlay({
 
           {/* Active Build Mode Hint Banner */}
           {isMyTurn && step === "MAIN_PHASE" && buildMode !== "none" && (
-            <div className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border-2 border-emerald-500 bg-white/95 px-3.5 py-1.5 text-xs font-extrabold text-emerald-900 shadow-lg">
+            <div className="build-hint absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border-2 border-emerald-500 bg-white/95 px-3.5 py-1.5 text-xs font-extrabold text-emerald-900 shadow-lg">
               <span>
                 {buildMode === "road"
-                  ? "Tap a glowing dashed Road edge"
+                  ? "Pick a highlighted road"
                   : buildMode === "cottage"
-                    ? "Tap a glowing green corner to build Cottage"
-                    : "Tap a glowing Cottage to upgrade into a Town"}
+                    ? "Pick a highlighted corner"
+                    : "Pick a cottage to upgrade"}
               </span>
               <button
                 type="button"
+                aria-label="Cancel building"
                 onClick={() => setBuildMode("none")}
                 className="rounded-full bg-oat-200 p-0.5 text-espresso hover:bg-oat-300"
               >
@@ -1102,7 +1147,7 @@ export function HarborreachOverlay({
 
       {/* ==================== 7-ROLL DISCARD MODAL ==================== */}
       {mustDiscard > 0 && !isSpectator && (
-        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-espresso/55 p-4 backdrop-blur-sm">
+        <Dialog className="choice-dialog" label="Discard resources" onClose={() => setDiscardPool(createEmptyResources())}>
           <div className="w-full max-w-md rounded-3xl border-2 border-terracotta-500 bg-oat-50 p-5 shadow-cozy">
             <h3 className="font-display text-lg font-extrabold text-espresso">
               🦊 Bandit Fox Prowls! Discard {mustDiscard} Cards
@@ -1110,7 +1155,7 @@ export function HarborreachOverlay({
             <p className="mt-1 text-xs font-semibold text-espresso-soft">
               You hold more than 7 cards — pick <strong>{mustDiscard}</strong> to shed.
             </p>
-            <div className="mt-3 grid grid-cols-5 gap-1.5">
+            <div className="resource-pickers">
               {RESOURCES.map((r) => {
                 const meta = RESOURCE_META[r];
                 return (
@@ -1126,15 +1171,19 @@ export function HarborreachOverlay({
                     <div className="mt-1 flex gap-1">
                       <button
                         type="button"
+                        disabled={discardPool[r] === 0}
+                        aria-label={`Keep one more ${meta.label}`}
                         onClick={() => handleAdjustDiscard(r, -1)}
-                        className="h-5 w-5 rounded bg-white text-xs font-black text-espresso shadow-sm"
+                        className="resource-step h-5 w-5 rounded bg-white text-xs font-black text-espresso shadow-sm"
                       >
                         −
                       </button>
                       <button
                         type="button"
+                        disabled={discardPool[r] >= myResources[r] || countResources(discardPool) >= mustDiscard}
+                        aria-label={`Discard one ${meta.label}`}
                         onClick={() => handleAdjustDiscard(r, 1)}
-                        className="h-5 w-5 rounded bg-terracotta-500 text-xs font-black text-white shadow-sm"
+                        className="resource-step h-5 w-5 rounded bg-terracotta-500 text-xs font-black text-white shadow-sm"
                       >
                         +
                       </button>
@@ -1152,12 +1201,12 @@ export function HarborreachOverlay({
               Discard {countResources(discardPool)}/{mustDiscard} Cards
             </button>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* ==================== BANDIT STEAL VICTIM PICKER ==================== */}
       {pendingBanditHex !== null && banditVictimCandidates.length > 1 && (
-        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-espresso/55 p-4 backdrop-blur-sm">
+        <Dialog className="choice-dialog" label="Choose a player" onClose={() => setPendingBanditHex(null)}>
           <div className="w-full max-w-sm rounded-3xl border-2 border-amberwarm-400 bg-oat-50 p-5 shadow-cozy">
             <h3 className="font-display text-base font-extrabold text-espresso">
               🦊 Choose Pioneer to Swipe 1 Card From
@@ -1183,12 +1232,12 @@ export function HarborreachOverlay({
               ))}
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* ==================== COMPASS REDEEM PICKER ==================== */}
       {showCompassPicker && (
-        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-espresso/55 p-4 backdrop-blur-sm">
+        <Dialog className="choice-dialog" label="Trade compass" onClose={() => setShowCompassPicker(false)}>
           <div className="w-full max-w-sm rounded-3xl border-2 border-amberwarm-400 bg-oat-50 p-5 shadow-cozy">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-extrabold text-espresso">
@@ -1196,6 +1245,7 @@ export function HarborreachOverlay({
               </h3>
               <button
                 type="button"
+                aria-label="Close compass"
                 onClick={() => setShowCompassPicker(false)}
                 className="rounded-lg p-1 text-espresso-soft hover:bg-oat-200"
               >
@@ -1225,12 +1275,12 @@ export function HarborreachOverlay({
               })}
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* ==================== PLENTY / MONOPOLY SCROLL MODAL ==================== */}
       {pendingScrollModal && (
-        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-espresso/55 p-4 backdrop-blur-sm">
+        <Dialog className="choice-dialog" label="Play a scroll" onClose={() => setPendingScrollModal(null)}>
           <div className="w-full max-w-sm rounded-3xl border-2 border-[#2B5096] bg-oat-50 p-5 shadow-cozy">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-extrabold text-espresso">
@@ -1238,6 +1288,7 @@ export function HarborreachOverlay({
               </h3>
               <button
                 type="button"
+                aria-label="Close scroll"
                 onClick={() => setPendingScrollModal(null)}
                 className="rounded-lg p-1 text-espresso-soft hover:bg-oat-200"
               >
@@ -1326,12 +1377,12 @@ export function HarborreachOverlay({
               </div>
             )}
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* ==================== HARBOR BANK & PLAYER TRADE MODAL ==================== */}
       {showTradeModal && (
-        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-espresso/55 p-4 backdrop-blur-sm">
+        <Dialog className="choice-dialog" label="Trade resources" onClose={() => setShowTradeModal(false)}>
           <div className="w-full max-w-md rounded-3xl border-2 border-amberwarm-400 bg-oat-50 p-5 shadow-cozy">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-extrabold text-espresso">
@@ -1339,6 +1390,7 @@ export function HarborreachOverlay({
               </h3>
               <button
                 type="button"
+                aria-label="Close trade"
                 onClick={() => setShowTradeModal(false)}
                 className="rounded-lg p-1 text-espresso-soft hover:bg-oat-200"
               >
@@ -1441,7 +1493,7 @@ export function HarborreachOverlay({
               <div className="mt-3 space-y-3">
                 <div>
                   <div className="mb-1 text-xs font-bold text-espresso-soft">You Offer:</div>
-                  <div className="grid grid-cols-5 gap-1.5">
+                  <div className="resource-pickers">
                     {RESOURCES.map((r) => (
                       <div key={r} className="flex flex-col items-center rounded-xl border border-oat-300 bg-white p-1.5">
                         <GameIcon name={harborResourceToIconName(r)} className="h-4 w-4" />
@@ -1451,22 +1503,24 @@ export function HarborreachOverlay({
                         <div className="mt-0.5 flex gap-1">
                           <button
                             type="button"
+                            aria-label={`Offer less ${RESOURCE_META[r].label}`}
                             onClick={() =>
                               setOfferGive((p) => ({ ...p, [r]: Math.max(0, p[r] - 1) }))
                             }
-                            className="h-5 w-5 rounded bg-oat-200 text-xs font-black"
+                            className="resource-step h-5 w-5 rounded bg-oat-200 text-xs font-black"
                           >
                             −
                           </button>
                           <button
                             type="button"
+                            aria-label={`Offer more ${RESOURCE_META[r].label}`}
                             onClick={() =>
                               setOfferGive((p) => ({
                                 ...p,
                                 [r]: Math.min(myResources[r], p[r] + 1),
                               }))
                             }
-                            className="h-5 w-5 rounded bg-sage-500 text-xs font-black text-white"
+                            className="resource-step h-5 w-5 rounded bg-sage-500 text-xs font-black text-white"
                           >
                             +
                           </button>
@@ -1478,7 +1532,7 @@ export function HarborreachOverlay({
 
                 <div>
                   <div className="mb-1 text-xs font-bold text-espresso-soft">You Request:</div>
-                  <div className="grid grid-cols-5 gap-1.5">
+                  <div className="resource-pickers">
                     {RESOURCES.map((r) => (
                       <div key={r} className="flex flex-col items-center rounded-xl border border-oat-300 bg-white p-1.5">
                         <GameIcon name={harborResourceToIconName(r)} className="h-4 w-4" />
@@ -1486,19 +1540,21 @@ export function HarborreachOverlay({
                         <div className="mt-0.5 flex gap-1">
                           <button
                             type="button"
+                            aria-label={`Request less ${RESOURCE_META[r].label}`}
                             onClick={() =>
                               setOfferWant((p) => ({ ...p, [r]: Math.max(0, p[r] - 1) }))
                             }
-                            className="h-5 w-5 rounded bg-oat-200 text-xs font-black"
+                            className="resource-step h-5 w-5 rounded bg-oat-200 text-xs font-black"
                           >
                             −
                           </button>
                           <button
                             type="button"
+                            aria-label={`Request more ${RESOURCE_META[r].label}`}
                             onClick={() =>
                               setOfferWant((p) => ({ ...p, [r]: Math.min(4, p[r] + 1) }))
                             }
-                            className="h-5 w-5 rounded bg-amberwarm-400 text-xs font-black text-espresso"
+                            className="resource-step h-5 w-5 rounded bg-amberwarm-400 text-xs font-black text-espresso"
                           >
                             +
                           </button>
@@ -1528,7 +1584,7 @@ export function HarborreachOverlay({
               </div>
             )}
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* ==================== SLIDE-OUT CHAT & QUICK LINES ==================== */}
@@ -1538,7 +1594,7 @@ export function HarborreachOverlay({
             <span className="font-display text-xs font-extrabold text-espresso">
               Harbor Table Chat
             </span>
-            <button
+            <button aria-label="Close chat"
               type="button"
               onClick={() => setShowChat(false)}
               className="rounded-lg p-1 text-espresso-soft hover:bg-oat-100"
@@ -1577,13 +1633,14 @@ export function HarborreachOverlay({
             className="flex items-center gap-1.5 border-t border-oat-200 bg-white p-2"
           >
             <input
+              aria-label="Chat message"
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               placeholder="Offer a trade..."
               className="min-w-0 flex-1 rounded-xl border border-oat-300 bg-oat-50 px-2.5 py-1.5 text-xs font-medium text-espresso outline-none focus:border-sage-500"
             />
-            <button type="submit" className="rounded-xl bg-sage-500 p-2 text-white hover:bg-sage-700">
+            <button type="submit" aria-label="Send chat message" className="rounded-xl bg-sage-500 p-2 text-white hover:bg-sage-700">
               <Send className="h-3.5 w-3.5" />
             </button>
           </form>
@@ -1592,69 +1649,21 @@ export function HarborreachOverlay({
 
       {/* ==================== VICTORY CELEBRATION OVERLAY ==================== */}
       {publicState.phase === "GAME_END" && publicState.results && (
-        <div className="fixed inset-0 z-[58] flex items-center justify-center bg-espresso/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border-2 border-amberwarm-400 bg-gradient-to-b from-oat-50 to-amberwarm-100/40 p-6 text-center shadow-cozy">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-amberwarm-400 bg-amberwarm-100 shadow">
-              <Crown className="h-8 w-8 text-amberwarm-600" />
-            </div>
-            <h3 className="mt-3 font-display text-2xl font-black text-espresso">
-              Ruler of Harborreach!
-            </h3>
-            <p className="mt-1 text-sm font-bold text-espresso-soft">
-              {publicState.results.headline}
-            </p>
-            <div className="mt-4 space-y-2 text-left">
-              {publicState.results.players.map((p, idx) => (
-                <div
-                  key={p.userId}
-                  className={`flex items-center justify-between rounded-2xl border-2 px-3.5 py-2.5 ${
-                    p.isWinner
-                      ? "border-amberwarm-400 bg-amberwarm-100/90 shadow-sm"
-                      : "border-oat-200 bg-white/90"
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center gap-1.5 text-sm font-extrabold text-espresso">
-                      <span>#{idx + 1}</span>
-                      <span>{p.displayName}</span>
-                      {p.isWinner && <Crown className="h-4 w-4 text-amberwarm-600" />}
-                    </div>
-                    {p.roleLabel && (
-                      <div className="text-[11px] font-semibold text-espresso-muted">
-                        {p.roleLabel}
-                      </div>
-                    )}
-                  </div>
-                  <span className="rounded-full bg-white px-3 py-1 font-display text-base font-black text-amberwarm-600 shadow-sm">
-                    {p.score} VP
-                  </span>
-                </div>
-              ))}
-            </div>
-            <div className="mt-5 flex items-center justify-center gap-2.5">
-              {!isSpectator && (
-                <button
-                  type="button"
-                  onClick={() => roomRef.current?.send("game.playAgain")}
-                  disabled={rematchVotes.includes(myUserId)}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-sage-500 px-4 py-2.5 font-display text-sm font-extrabold text-white shadow-sm transition hover:bg-sage-700 disabled:opacity-60"
-                >
-                  <RefreshCw className="h-4 w-4" />
-                  {rematchVotes.includes(myUserId)
-                    ? `Waiting (${rematchVotes.length}/${connectedHumanCount})`
-                    : "Play Again"}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onExitGame({ finished: true })}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl border-2 border-oat-300 bg-white px-4 py-2.5 font-display text-sm font-extrabold text-espresso transition hover:bg-oat-100"
-              >
-                <LogOut className="h-4 w-4" /> Back to Café
-              </button>
-            </div>
-          </div>
-        </div>
+        <MatchResults
+          slug="harborreach"
+          title="Ruler of Harborreach"
+          summary={publicState.results.headline}
+          rows={publicState.results.players.map(p => ({
+            id: p.userId, name: p.displayName, winner: p.isWinner,
+            detail: p.roleLabel, score: `${p.score} VP`,
+          }))}
+          myUserId={myUserId}
+          isSpectator={isSpectator}
+          votes={rematchVotes}
+          needed={connectedHumanCount}
+          onRematch={() => roomRef.current?.send("game.playAgain")}
+          onExit={() => onExitGame({ finished: true })}
+        />
       )}
 
       {/* ==================== 6-STEP LIVE SPOTLIGHT QUICK TOUR ==================== */}

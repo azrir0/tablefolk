@@ -1,5 +1,9 @@
 "use client";
 
+import { VoiceChatDock } from "./VoiceChatDock";
+
+import { MatchResults, LeaveMatchButton, ConnectionLost } from "./MatchPanels";
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Client as ColyseusClient, type Room } from "colyseus.js";
 import {
@@ -97,6 +101,8 @@ export function LanternWatchOverlay({
   onExitGame,
   onOpenTutorial,
 }: LanternWatchOverlayProps) {
+  const [disconnected, setDisconnected] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [publicState, setPublicState] = useState<LanternPublicState | null>(null);
   const [privateState, setPrivateState] = useState<LanternPrivateState | null>(null);
   const [results, setResults] = useState<GameResultSummary | null>(null);
@@ -148,6 +154,7 @@ export function LanternWatchOverlay({
   // Connect to LanternWatchRoom
   useEffect(() => {
     let active = true;
+    let finished = false;
     const token = getStoredToken();
     if (!token) {
       setConnectError("Missing auth token — please return to the café.");
@@ -175,6 +182,7 @@ export function LanternWatchOverlay({
             results?: GameResultSummary | null;
             events?: LanternEvent[];
           }) => {
+            finished = payload.publicState.phase === "FINISHED";
             setPublicState(payload.publicState);
             setPrivateState(payload.privateState);
             setTurnEndsAt(payload.turnEndsAt);
@@ -185,7 +193,7 @@ export function LanternWatchOverlay({
             }
 
             if (payload.publicState.phase === "FINISHED") {
-              setShowVictoryModal(true);
+              if (!prevPhaseKeyRef.current.includes(":FINISHED:")) setShowVictoryModal(true);
             }
 
             const phaseKey = `${payload.publicState.missionIndex}:${payload.publicState.phase}:${payload.publicState.rejectTrack}`;
@@ -246,6 +254,7 @@ export function LanternWatchOverlay({
         room.onLeave(() => {
           if (active) {
             roomRef.current = null;
+            if (!finished) setDisconnected(true);
           }
         });
       })
@@ -261,7 +270,7 @@ export function LanternWatchOverlay({
       void roomRef.current?.leave();
       roomRef.current = null;
     };
-  }, [gameRoomId, myUserId]);
+  }, [retryCount, gameRoomId, myUserId]);
 
   // Turn countdown tick
   useEffect(() => {
@@ -379,10 +388,14 @@ export function LanternWatchOverlay({
 
   const toggleDraftMember = (uid: string) => {
     if (!privateState?.canPropose) return;
+    if (draftTeamIds.length >= currentMission.teamSize && !draftTeamIds.includes(uid)) {
+      showNotice("Team full. Deselect a courier before choosing another.");
+      return;
+    }
     setDraftTeamIds((prev) => {
       if (prev.includes(uid)) return prev.filter((id) => id !== uid);
       if (prev.length >= currentMission.teamSize) {
-        return [...prev.slice(1), uid];
+        return prev;
       }
       return [...prev, uid];
     });
@@ -425,9 +438,19 @@ export function LanternWatchOverlay({
   return (
     <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#1D253B] text-espresso">
       {/* ================= TOP GASLAMP HUD HEADER ================= */}
+      {disconnected && (
+        <ConnectionLost
+          retry={() => {
+            setDisconnected(false);
+            setPublicState(null);
+            setRetryCount(count => count + 1);
+          }}
+          leave={() => onExitGame({ finished: false })}
+        />
+      )}
       <header
         data-tour="lw-header"
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#F2B749]/30 bg-gradient-to-r from-[#1E2740] via-[#273352] to-[#1E2740] px-3 py-2 text-oat-50 shadow-md short:flex-nowrap short:gap-1.5 short:px-2.5 short:py-1"
+        className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#F2B749]/30 bg-gradient-to-r from-[#1E2740] via-[#273352] to-[#1E2740] px-3 py-2 text-oat-50 shadow-md short:flex-nowrap short:gap-1.5 short:px-2.5 short:py-1"
       >
         {/* Left: Game Brand + Mode Pill */}
         <div className="flex min-w-0 items-center gap-2 short:gap-1.5">
@@ -507,12 +530,14 @@ export function LanternWatchOverlay({
         </div>
 
         {/* Right: Role Privacy Pill + Clock + Utility Controls */}
-        <div className="flex shrink-0 items-center gap-1.5 short:gap-1">
+        <div className="council-tools flex shrink-0 items-center gap-1.5 short:gap-1">
           {privateState && !isSpectator && (
             <button
               type="button"
               onClick={() => setHideRole((v) => !v)}
-              title="Toggle role privacy for couch or stream play"
+              aria-pressed={hideRole}
+              aria-label={hideRole ? "Show private role" : "Hide private role"}
+              title="Toggle role privacy"
               className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl border px-2 py-1 text-[10px] font-extrabold transition short:px-1.5 short:py-0.5 ${
                 hideRole
                   ? "border-white/25 bg-white/10 text-oat-200"
@@ -547,6 +572,7 @@ export function LanternWatchOverlay({
 
           <button
             type="button"
+            aria-label="Quick tour"
             onClick={() => setShowQuickTour(true)}
             title="Interactive Quick Tour"
             className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
@@ -557,6 +583,7 @@ export function LanternWatchOverlay({
 
           <button
             type="button"
+            aria-label="Rules"
             onClick={onOpenTutorial}
             title="Rules & Roles Guide"
             className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
@@ -592,14 +619,17 @@ export function LanternWatchOverlay({
             )}
           </button>
 
-          <button
+          <VoiceChatDock />
+          <LeaveMatchButton
             type="button"
-            onClick={() => onExitGame({ finished: isFinished })}
+            active={!isSpectator && !isFinished}
+            practice={tutorialMode}
+            onLeave={() => onExitGame({ finished: isFinished })}
             className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-oat-100/15 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-rose-600/80 short:px-1.5 short:py-0.5"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span className="hidden sm:inline short:hidden">Café</span>
-          </button>
+          </LeaveMatchButton>
         </div>
       </header>
 
@@ -713,8 +743,8 @@ export function LanternWatchOverlay({
                   privateState?.canUseSpyglass &&
                   publicState.spyglassEligibleTargetIds.includes(p.userId);
                 const isAssassinateCandidate =
-                  privateState?.canAssassinate && !knownShadowIds.has(p.userId);
-                const isTargetSelected = selectedTargetId === p.userId;
+                  !hideRole && privateState?.canAssassinate && !knownShadowIds.has(p.userId);
+                const isTargetSelected = !hideRole && selectedTargetId === p.userId;
 
                 const clickable =
                   Boolean(privateState?.canPropose) ||
@@ -732,6 +762,7 @@ export function LanternWatchOverlay({
                     key={p.userId}
                     type="button"
                     disabled={!clickable}
+                    aria-pressed={clickable ? isDraftSelected || isTargetSelected : undefined}
                     onClick={() => handleSeatClick(p.userId)}
                     className={`group relative flex flex-col justify-between rounded-2xl border-2 p-2.5 text-left transition short:rounded-xl short:p-1.5 ${
                       isDraftSelected || isTargetSelected
@@ -888,7 +919,13 @@ export function LanternWatchOverlay({
             data-tour="lw-actions"
             className="rounded-3xl border-2 border-oat-300 bg-oat-50 p-3.5 shadow-sm short:rounded-2xl short:p-2.5"
           >
-            {/* 1. PROPOSE_TEAM */}
+            {hideRole && !isSpectator && (publicState.phase === "EXECUTE_MISSION" || publicState.phase === "ASSASSINATE_ORACLE") ? (
+              <div className="sealed-choice">
+                <p>Private choices are hidden.</p>
+                <button type="button" onClick={() => setHideRole(false)}>Show private role</button>
+              </div>
+            ) : (
+              <>
             {publicState.phase === "PROPOSE_TEAM" && (
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="min-w-0">
@@ -900,7 +937,9 @@ export function LanternWatchOverlay({
                   </div>
                   <p className="mt-0.5 text-xs font-medium text-espresso-soft short:text-[11px]">
                     {privateState?.canPropose
-                      ? `Tap any ${currentMission.teamSize} seats above (${draftTeamIds.length}/${currentMission.teamSize} selected).`
+                      ? draftTeamIds.length
+                        ? draftTeamIds.map(id => publicState.players.find(p => p.userId === id)?.displayName).join(" · ")
+                        : "Select your crew from the council."
                       : `Proposal attempt ${publicState.rejectTrack + 1} of 5 before Shadow Collapse.`}
                   </p>
                 </div>
@@ -982,7 +1021,7 @@ export function LanternWatchOverlay({
                   ) : (
                     <span className="rounded-xl bg-oat-200 px-3 py-1.5 text-xs font-extrabold text-espresso">
                       {privateState?.myPendingVote
-                        ? `You voted ${privateState.myPendingVote.toUpperCase()} · Waiting (${publicState.votedPlayerIds.length}/${publicState.playerCount})`
+                        ? hideRole ? "Vote saved. Waiting for the council." : `You voted ${privateState.myPendingVote.toUpperCase()} · Waiting (${publicState.votedPlayerIds.length}/${publicState.playerCount})`
                         : `Council voting (${publicState.votedPlayerIds.length}/${publicState.playerCount})...`}
                     </span>
                   )}
@@ -1137,6 +1176,8 @@ export function LanternWatchOverlay({
                   Show Role Reveal
                 </button>
               </div>
+            )}
+              </>
             )}
           </div>
 
@@ -1460,7 +1501,7 @@ export function LanternWatchOverlay({
         <div className="fixed bottom-3 right-3 z-50 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-[#2D3A59]/30 bg-oat-50 shadow-cozy">
           <div className="flex items-center justify-between border-b border-oat-200 bg-[#232D47] px-3.5 py-2 text-oat-50">
             <span className="font-display text-xs font-bold">Council Table Chat</span>
-            <button
+            <button aria-label="Close chat"
               type="button"
               onClick={() => setChatOpen(false)}
               className="rounded-lg p-1 hover:bg-white/15"
@@ -1503,6 +1544,7 @@ export function LanternWatchOverlay({
             className="flex items-center gap-1.5 border-t border-oat-200 bg-white p-2"
           >
             <input
+              aria-label="Chat message"
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
@@ -1511,7 +1553,7 @@ export function LanternWatchOverlay({
               className="min-w-0 flex-1 rounded-xl bg-oat-100 px-3 py-1.5 text-xs outline-none"
             />
             <button
-              type="submit"
+              type="submit" aria-label="Send chat message"
               className="rounded-xl bg-[#2D3A59] p-1.5 text-[#FDE68A] hover:brightness-110"
             >
               <Send className="h-3.5 w-3.5" />
@@ -1522,99 +1564,24 @@ export function LanternWatchOverlay({
 
       {/* ================= FULL ROLE REVEAL VICTORY MODAL ================= */}
       {isFinished && showVictoryModal && results && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141B2D]/75 p-4 backdrop-blur-sm">
-          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-3xl border-2 border-[#F2B749]/70 bg-oat-50 p-6 shadow-cozy">
-            <div className="text-center">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#232D47] shadow-md">
-                <GameIcon
-                  name={publicState.winner === "loyal" ? "lw-beacon" : "lw-nightblade"}
-                  className="h-9 w-9"
-                />
-              </div>
-              <span
-                className={`mt-3 inline-block rounded-full px-3 py-0.5 text-xs font-extrabold uppercase tracking-wider ${
-                  publicState.winner === "loyal"
-                    ? "bg-amberwarm-100 text-amberwarm-600"
-                    : "bg-rose-100 text-rose-700"
-                }`}
-              >
-                {results.winningTeam} Victory!
-              </span>
-              <h2 className="mt-1 font-display text-2xl font-bold text-espresso">
-                {results.headline}
-              </h2>
-              <p className="mt-1 text-xs font-bold text-espresso-soft">
-                Beacons: {publicState.loyalWins} Lit · {publicState.shadowWins} Extinguished
-              </p>
-            </div>
-
-            {/* Full Identities Reveal Grid */}
-            <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              {publicState.players.map((p) => {
-                const role = p.revealedRole ?? "loyal_courier";
-                const meta = LANTERN_ROLE_META[role];
-                const isWinner = p.revealedFaction === publicState.winner;
-                return (
-                  <div
-                    key={p.userId}
-                    className={`flex items-center justify-between rounded-2xl border-2 px-3 py-2 ${
-                      p.revealedFaction === "loyal"
-                        ? "border-amber-300 bg-amber-50/80"
-                        : "border-rose-300 bg-rose-50/80"
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <GameIcon name={roleToIconName(role)} className="h-6 w-6 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-extrabold text-espresso">
-                          {p.displayName}
-                        </div>
-                        <div className="text-[10.5px] font-bold text-espresso-soft">
-                          {meta.name}
-                        </div>
-                      </div>
-                    </div>
-                    {isWinner && (
-                      <span className="rounded-full bg-amberwarm-400 px-2 py-0.5 text-[10px] font-black text-espresso">
-                        ★ Win
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-              {!isSpectator && (
-                <button
-                  type="button"
-                  onClick={() => roomRef.current?.send("game.rematch")}
-                  className="inline-flex items-center gap-1.5 rounded-2xl bg-[#2D3A59] px-5 py-2.5 font-display text-sm font-bold text-[#FDE68A] shadow-sm transition hover:brightness-110"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  Play Again
-                  {rematchStatus.votes.length > 0
-                    ? ` (${rematchStatus.votes.length}/${rematchStatus.needed})`
-                    : ""}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowVictoryModal(false)}
-                className="rounded-2xl border border-oat-300 bg-white px-4 py-2.5 text-xs font-bold text-espresso hover:bg-oat-100"
-              >
-                Inspect Ledger
-              </button>
-              <button
-                type="button"
-                onClick={() => onExitGame({ finished: true })}
-                className="rounded-2xl bg-oat-200 px-4 py-2.5 text-xs font-bold text-espresso hover:bg-oat-300"
-              >
-                Back to Café
-              </button>
-            </div>
-          </div>
-        </div>
+        <MatchResults
+          slug="lantern-watch"
+          title={`${results.winningTeam} win!`}
+          summary={`${results.headline} · ${publicState.loyalWins} lit, ${publicState.shadowWins} extinguished`}
+          inspectLabel="View ledger"
+          onInspect={() => setShowVictoryModal(false)}
+          rows={publicState.players.map(p => ({
+            id: p.userId, name: p.displayName, winner: p.revealedFaction === publicState.winner,
+            score: p.revealedFaction === publicState.winner ? "Won" : undefined,
+            detail: p.revealedRole && LANTERN_ROLE_META[p.revealedRole].name,
+          }))}
+          myUserId={myUserId}
+          isSpectator={isSpectator}
+          votes={rematchStatus.votes}
+          needed={rematchStatus.needed}
+          onRematch={() => roomRef.current?.send("game.rematch")}
+          onExit={() => onExitGame({ finished: true })}
+        />
       )}
 
       {/* ================= INTERACTIVE SPOTLIGHT QUICK TOUR ================= */}

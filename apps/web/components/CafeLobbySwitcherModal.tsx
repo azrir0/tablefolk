@@ -1,5 +1,7 @@
 "use client";
 
+import { Dialog } from "./Dialog";
+
 import React, { useEffect, useState } from "react";
 import { KeyRound, Lock, Plus, Users, X } from "lucide-react";
 import type { CafeInstanceSummaryDTO } from "@tablefolk/shared";
@@ -64,33 +66,34 @@ export function CafeLobbySwitcherModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-espresso/45 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-xl overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy">
+    <Dialog label="Switch or create café" onClose={onClose}>
+      <div className="flex w-full max-w-xl flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy">
         <div className="flex items-center justify-between border-b border-oat-200 px-6 py-4">
           <h2 className="inline-flex items-center gap-2 font-display text-xl font-bold text-espresso">
             <GameIcon name="cafe-cup" className="h-6 w-6" />
-            Switch or Create Café
+            Switch café
           </h2>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close switch or create café"
             className="rounded-xl p-1.5 text-espresso-muted hover:bg-oat-200"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="space-y-5 p-6">
+        <div className="min-h-0 space-y-4 overflow-y-auto p-4 sm:p-6">
           {/* Public Café Instances */}
           <div>
             <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-espresso-muted">
-              Public Sunlit Oak Instances
+              Public cafés
             </h3>
             <div className="space-y-2">
               {cafes.map((c) => (
                 <div
                   key={c.roomId}
-                  className="flex items-center justify-between rounded-2xl border border-oat-300 bg-white px-4 py-3"
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-oat-300 bg-white px-4 py-3"
                 >
                   <div>
                     <div className="font-display text-sm font-bold text-espresso">
@@ -135,13 +138,13 @@ export function CafeLobbySwitcherModal({
             className="space-y-2.5 rounded-2xl bg-oat-100 p-4"
           >
             <div className="flex items-center gap-1.5 font-display text-sm font-bold text-espresso">
-              <Lock className="h-4 w-4 text-amberwarm-600" /> Create Private
-              Invite-Only Café
+              <Lock className="h-4 w-4 text-amberwarm-600" /> Create a private café
             </div>
-            <div className="flex gap-2">
+            <div className="room-fields flex gap-2">
               <input
                 type="text"
-                value={privateName}
+                aria-label="New private café name"
+                minLength={2} required value={privateName}
                 onChange={(e) => setPrivateName(e.target.value)}
                 maxLength={40}
                 className="flex-1 rounded-xl border border-oat-300 bg-white px-3 py-2 text-xs font-semibold outline-none focus:border-sage-500"
@@ -162,12 +165,12 @@ export function CafeLobbySwitcherModal({
             className="space-y-2.5 rounded-2xl bg-oat-100 p-4"
           >
             <div className="flex items-center gap-1.5 font-display text-sm font-bold text-espresso">
-              <KeyRound className="h-4 w-4 text-sage-700" /> Join Private Café
-              with Code
+              <KeyRound className="h-4 w-4 text-sage-700" /> Join with an invite code
             </div>
-            <div className="flex gap-2">
+            <div className="room-fields flex gap-2">
               <input
                 type="text"
+                aria-label="Private café code"
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="e.g. A1B2C3"
@@ -191,6 +194,6 @@ export function CafeLobbySwitcherModal({
           )}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

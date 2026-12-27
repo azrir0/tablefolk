@@ -20,6 +20,7 @@ const cafeHandlers = new Map<
 >();
 const gameAbortHandlers = new Map<string, GameAbortHandler>();
 const privateCodeToRoomId = new Map<string, string>();
+const voiceTeams = new Map<string, (userId: string) => string | null>();
 const activeUserGames = new Map<string, ActiveUserGameRef>();
 
 export function registerCafeRoom(
@@ -56,9 +57,11 @@ export function registerGameRoom(
   gameRoomId: string,
   onAbort: GameAbortHandler,
   humanUserIds: string[],
-  meta: Omit<ActiveUserGameRef, "gameRoomId">
+  meta: Omit<ActiveUserGameRef, "gameRoomId">,
+  getTeam?: (userId: string) => string | null
 ): void {
   gameAbortHandlers.set(gameRoomId, onAbort);
+  if (getTeam) voiceTeams.set(gameRoomId, getTeam);
   for (const uid of humanUserIds) {
     activeUserGames.set(uid, { gameRoomId, ...meta });
   }
@@ -66,6 +69,7 @@ export function registerGameRoom(
 
 export function unregisterGameRoom(gameRoomId: string): void {
   gameAbortHandlers.delete(gameRoomId);
+  voiceTeams.delete(gameRoomId);
   for (const [uid, ref] of activeUserGames.entries()) {
     if (ref.gameRoomId === gameRoomId) {
       activeUserGames.delete(uid);
@@ -83,6 +87,13 @@ export function clearActiveGameForUser(userId: string, gameRoomId?: string): voi
 
 export function getActiveGameForUser(userId: string): ActiveUserGameRef | null {
   return activeUserGames.get(userId) ?? null;
+}
+
+export function getTeamVoiceChannel(userId: string, cafeRoomId: string): string | null {
+  const game = activeUserGames.get(userId);
+  if (!game || game.cafeRoomId !== cafeRoomId) return null;
+  const team = voiceTeams.get(game.gameRoomId)?.(userId);
+  return team ? `game:${game.gameRoomId}:${team}` : null;
 }
 
 export function abortGameRoom(gameRoomId: string): void {

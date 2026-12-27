@@ -31,6 +31,7 @@ import {
   GameShortClipsPlayer,
   GameWalkthroughPlayer,
 } from "./GameWalkthroughPlayer";
+import { Dialog } from "./Dialog";
 import { QuickTutorialStepper } from "./QuickTutorialStepper";
 
 export type TutorialModalTab = "tour" | "rules" | "clips" | "cards" | "faq";
@@ -52,16 +53,28 @@ const AVAILABLE_RULEBOOKS: Array<{
   label: string;
   icon: GameIconName;
 }> = [
-  { slug: "treasure-trails", label: "Treasure Trails", icon: "game-trails" },
-  { slug: "hearthvale", label: "Hearthvale", icon: "game-hearthvale" },
-  { slug: "velvet-masque", label: "Velvet Masque", icon: "game-masque" },
-  { slug: "sunstone-guild", label: "Sunstone Guild", icon: "game-sunstone" },
-  { slug: "harborreach", label: "Harborreach", icon: "game-harbor" },
-  { slug: "dawnspire", label: "Dawnspire", icon: "game-dawnspire" },
+  { slug: "skillet-rush", label: "Skillet Rush", icon: "game-skillet" },
+  { slug: "bistro-pass", label: "Bistro Pass", icon: "game-bistro" },
+  { slug: "sketch-relay", label: "Sketch Relay", icon: "game-sketch" },
+  { slug: "chroma-flip", label: "Chroma Flip", icon: "game-chroma" },
+  { slug: "gilded-deeds", label: "Gilded Deeds", icon: "game-deeds" },
+  { slug: "grand-promenade", label: "Grand Promenade", icon: "game-promenade" },
   { slug: "lantern-watch", label: "Lantern Watch", icon: "game-lantern" },
+  { slug: "dawnspire", label: "Dawnspire", icon: "game-dawnspire" },
+  { slug: "harborreach", label: "Harborreach", icon: "game-harbor" },
+  { slug: "sunstone-guild", label: "Sunstone Guild", icon: "game-sunstone" },
+  { slug: "velvet-masque", label: "Velvet Masque", icon: "game-masque" },
+  { slug: "hearthvale", label: "Hearthvale", icon: "game-hearthvale" },
+  { slug: "treasure-trails", label: "Treasure Trails", icon: "game-trails" },
 ];
 
 function normalizeSlug(slug?: string): SupportedGameSlug {
+  if (slug === "skillet-rush") return "skillet-rush";
+  if (slug === "bistro-pass") return "bistro-pass";
+  if (slug === "sketch-relay") return "sketch-relay";
+  if (slug === "chroma-flip") return "chroma-flip";
+  if (slug === "gilded-deeds") return "gilded-deeds";
+  if (slug === "grand-promenade") return "grand-promenade";
   if (slug === "hearthvale") return "hearthvale";
   if (slug === "velvet-masque") return "velvet-masque";
   if (slug === "sunstone-guild") return "sunstone-guild";
@@ -143,102 +156,36 @@ export function CashierTutorialModal({
   const guidedMeta = GUIDED_TUTORIAL_META[selectedSlug];
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-espresso/50 p-3 backdrop-blur-sm sm:p-4 short:p-2">
-      <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy short:max-h-[95dvh] short:rounded-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-oat-200 px-5 py-3.5 sm:px-6 short:px-4 short:py-2">
-          <div className="min-w-0">
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sage-700 short:hidden">
-              <GameIcon name="cafe-cup" className="h-4 w-4" />
-              Sage&apos;s Interactive Rulebook &amp; Walkthrough
-            </div>
-            <h2 className="mt-0.5 flex items-center gap-2 font-display text-xl font-bold text-espresso short:mt-0 short:text-base">
-              <GameIcon name={curriculum.icon} className="h-6 w-6 short:h-5 short:w-5" />
-              <span className="truncate">{tutorial.title}</span>
-            </h2>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            {onStartGuidedTutorial ? (
-              <button
-                type="button"
-                onClick={() => onStartGuidedTutorial(selectedSlug)}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#232D47] px-3.5 py-2 text-xs font-extrabold text-[#FDE68A] shadow-sm transition hover:brightness-110 short:px-2.5 short:py-1 short:text-[11px]"
-              >
-                <GraduationCap className="h-4 w-4 shrink-0" />
-                Play Guided Tutorial (vs Bots)
-              </button>
-            ) : (
-              <Link
-                href={`/cafe?tutorial=${selectedSlug}`}
-                onClick={onClose}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#232D47] px-3.5 py-2 text-xs font-extrabold text-[#FDE68A] shadow-sm transition hover:brightness-110 short:px-2.5 short:py-1 short:text-[11px]"
-              >
-                <GraduationCap className="h-4 w-4 shrink-0" />
-                Play Guided Tutorial (vs Bots)
-              </Link>
-            )}
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close rulebook"
-              className="shrink-0 rounded-xl p-1.5 text-espresso-muted transition hover:bg-oat-200 hover:text-espresso short:p-1"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
+    <Dialog label="Game rulebook" onClose={onClose}>
+      <div className="rulebook flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy short:max-h-[95dvh] short:rounded-2xl">
+        <div className="rulebook-header">
+          <GameIcon name={curriculum.icon} className="h-7 w-7 shrink-0" />
+          <select aria-label="Choose a game" value={selectedSlug}
+            onChange={event => setSelectedSlug(normalizeSlug(event.target.value))}>
+            {AVAILABLE_RULEBOOKS.map(book => (
+              <option key={book.slug} value={book.slug}>{book.label}</option>
+            ))}
+          </select>
+          <button type="button" onClick={onClose} aria-label="Close rulebook" className="ml-auto">
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
-        {/* Game Switcher + Section Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-oat-200 bg-oat-100/75 px-5 py-2.5 text-xs font-bold sm:px-6 short:gap-1.5 short:px-4 short:py-1.5">
-          <div className="flex flex-wrap gap-1 rounded-xl bg-oat-200/75 p-0.5">
-            {AVAILABLE_RULEBOOKS.map((book) => (
-              <button
-                key={book.slug}
-                type="button"
-                onClick={() => setSelectedSlug(book.slug)}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 transition ${
-                  selectedSlug === book.slug
-                    ? "bg-espresso text-oat-50 shadow-sm"
-                    : "text-espresso-soft hover:text-espresso"
-                }`}
-              >
-                <GameIcon name={book.icon} className="h-4 w-4" />
-                {book.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap gap-1">
+        <div className="rulebook-nav">
+          <div className="flex gap-1">
             {(
               [
-                ["tour", "Quick Tour", Compass],
-                ["rules", "How to Play", BookOpen],
-                ["clips", `Short Clips (${curriculum.shortClips.length})`, Film],
-                [
-                  "cards",
-                  selectedSlug === "hearthvale"
-                    ? "Tiles & Scoring"
-                    : selectedSlug === "velvet-masque"
-                      ? "8-Mask Roster"
-                      : selectedSlug === "sunstone-guild"
-                        ? "Gems & Relics"
-                        : selectedSlug === "harborreach"
-                          ? "Island & Scrolls"
-                          : selectedSlug === "dawnspire"
-                            ? "7 Card Paths"
-                            : selectedSlug === "lantern-watch"
-                              ? "Roles & Beacons"
-                              : "Cards & Tools",
-                  Layers,
-                ],
+                ["tour", "Tour", Compass],
+                ["rules", "Rules", BookOpen],
+                ["clips", "Clips", Film],
+                ["cards", "Guide", Layers],
                 ["faq", "FAQ", HelpCircle],
               ] as const
             ).map(([id, label, Icon]) => (
               <button
                 key={id}
                 type="button"
+                aria-pressed={tab === id}
                 onClick={() => setTab(id)}
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 transition ${
                   tab === id
@@ -253,13 +200,13 @@ export function CashierTutorialModal({
         </div>
 
         {/* Scrollable Content Body */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+        <div key={selectedSlug + tab} className="rulebook-content min-h-0 flex-1 overflow-y-auto p-3.5 sm:p-6">
           {/* Playable Guided Bot Practice Banner */}
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#232D47]/20 bg-gradient-to-r from-[#232D47] via-[#2D3A59] to-[#232D47] px-4 py-3 text-oat-50 shadow-sm">
+          <div className="practice-banner mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#232D47]/20 bg-gradient-to-r from-[#232D47] via-[#2D3A59] to-[#232D47] px-4 py-3 text-oat-50 shadow-sm">
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-[#FDE68A]">
+              <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#FDE68A]">
                 <GraduationCap className="h-3.5 w-3.5" />
-                Learn by Playing · {guidedMeta.botSummary}
+                {guidedMeta.botSummary}
               </div>
               <p className="mt-0.5 text-xs font-semibold text-oat-100">
                 {guidedMeta.quickPitch}
@@ -271,7 +218,7 @@ export function CashierTutorialModal({
                 onClick={() => onStartGuidedTutorial(selectedSlug)}
                 className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#F2B749] px-4 py-2 text-xs font-black text-espresso shadow-sm transition hover:brightness-105"
               >
-                <GraduationCap className="h-4 w-4" /> Start Practice Match →
+                <GraduationCap className="h-4 w-4" /> Practice with bots
               </button>
             ) : (
               <Link
@@ -279,7 +226,7 @@ export function CashierTutorialModal({
                 onClick={onClose}
                 className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#F2B749] px-4 py-2 text-xs font-black text-espresso shadow-sm transition hover:brightness-105"
               >
-                <GraduationCap className="h-4 w-4" /> Start Practice Match →
+                <GraduationCap className="h-4 w-4" /> Practice with bots
               </Link>
             )}
           </div>
@@ -554,14 +501,14 @@ export function CashierTutorialModal({
 
         {/* Optional Wardrobe Action Footer (when opened from the Game Wardrobe!) */}
         {(onBackToWardrobe || onCarryGame) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-oat-200 bg-oat-100/90 px-5 py-3 sm:px-6">
+          <div className="rulebook-footer flex items-center justify-between gap-2 border-t border-oat-200 bg-oat-100/90 p-2 sm:px-6">
             {onBackToWardrobe ? (
               <button
                 type="button"
                 onClick={onBackToWardrobe}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-oat-300 bg-oat-50 px-3.5 py-2 text-xs font-bold text-espresso transition hover:bg-white"
               >
-                <ArrowLeft className="h-3.5 w-3.5" /> Back to Wardrobe
+                <ArrowLeft className="h-3.5 w-3.5" /> Wardrobe
               </button>
             ) : (
               <div />
@@ -582,13 +529,13 @@ export function CashierTutorialModal({
               >
                 <PackageCheck className="h-4 w-4" />
                 {isCarryingThis
-                  ? `Put ${tutorial.title} Back`
-                  : `Carry ${tutorial.title} Box to Table`}
+                  ? "Return box"
+                  : "Carry to table"}
               </button>
             )}
           </div>
         )}
       </div>
-    </div>
+    </Dialog>
   );
 }

@@ -9,7 +9,7 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/cafe",
     display: "standalone",
     background_color: "#FAF4EA",
-    theme_color: "#5A9367",
+    theme_color: "#215440",
     orientation: "any",
     icons: [
       {

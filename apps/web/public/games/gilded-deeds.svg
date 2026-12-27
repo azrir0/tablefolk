@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6B3410"/>
+      <stop offset="52%" stop-color="#B86B22"/>
+      <stop offset="100%" stop-color="#F2C864"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#FFF7D6" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#FFF7D6" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="600" height="400" fill="url(#bg)"/>
+  <rect width="600" height="400" fill="url(#glow)"/>
+  <!-- Fanned Deed & Action Cards -->
+  <g transform="translate(132 100) rotate(-18 65 95)">
+    <rect width="130" height="190" rx="16" fill="#FFF9EC" stroke="#3B2B26" stroke-width="4.5"/>
+    <rect x="14" y="14" width="102" height="36" rx="8" fill="#2D6CDF"/>
+    <circle cx="65" cy="112" r="30" fill="#E0F2FE" stroke="#2D6CDF" stroke-width="4"/>
+    <text x="65" y="122" text-anchor="middle" font-family="Georgia, serif" font-size="26" font-weight="700" fill="#1D4ED8">$5M</text>
+  </g>
+  <g transform="translate(338 96) rotate(18 65 95)">
+    <rect width="130" height="190" rx="16" fill="#FFF9EC" stroke="#3B2B26" stroke-width="4.5"/>
+    <rect x="14" y="14" width="102" height="36" rx="8" fill="#D9483B"/>
+    <path d="M65 78L94 94V120C94 140 80 154 65 162C50 154 36 140 36 120V94L65 78Z" fill="#D9483B" stroke="#3B2B26" stroke-width="3.5"/>
+    <path d="M51 108L79 136M79 108L51 136" stroke="#FFF8EC" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  <!-- Center Gilded Property Set Card -->
+  <g transform="translate(226 68)">
+    <rect width="148" height="218" rx="18" fill="#FFFDF6" stroke="#3B2B26" stroke-width="5"/>
+    <rect x="14" y="14" width="120" height="44" rx="9" fill="#28965A" stroke="#3B2B26" stroke-width="2.5"/>
+    <circle cx="114" cy="36" r="14" fill="#FDE047" stroke="#3B2B26" stroke-width="2"/>
+    <text x="114" y="41" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="900" fill="#3B2B26">3</text>
+    <rect x="20" y="76" width="108" height="18" rx="5" fill="#E8DFCE"/>
+    <rect x="20" y="106" width="108" height="18" rx="5" fill="#E8DFCE"/>
+    <rect x="20" y="136" width="108" height="18" rx="5" fill="#D5EDD9"/>
+    <rect x="20" y="168" width="108" height="32" rx="9" fill="#F4C145" stroke="#3B2B26" stroke-width="2.5"/>
+    <text x="74" y="189" text-anchor="middle" font-family="system-ui, sans-serif" font-size="15" font-weight="900" fill="#3B2B26">FULL SET</text>
+  </g>
+</svg>

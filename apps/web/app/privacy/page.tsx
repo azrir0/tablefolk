@@ -1,3 +1,4 @@
+import { SiteHeader, SiteFooter } from "@/components/SiteHeader";
 import React from "react";
 import Link from "next/link";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
@@ -8,23 +9,24 @@ export const metadata = {
 
 export default function PrivacyPage() {
   return (
-    <div className="min-h-screen bg-oat-100 px-6 py-10">
-      <div className="mx-auto max-w-2xl space-y-6 rounded-3xl border-2 border-oat-300 bg-oat-50 p-7 shadow-cozy">
+    <div className="site">
+      <SiteHeader page="privacy" />
+      <main className="mx-auto max-w-2xl space-y-7 px-5 py-8 sm:py-12">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-espresso-soft hover:text-espresso"
+          className="inline-flex items-center gap-1.5 min-h-11 text-sm font-bold text-espresso-soft hover:text-espresso"
         >
           <ArrowLeft className="h-4 w-4" /> Back to TableFolk
         </Link>
 
         <div className="flex items-center gap-2.5">
-          <ShieldCheck className="h-7 w-7 text-sage-700" />
+          <ShieldCheck className="h-7 w-7 shrink-0 text-sage-700" />
           <h1 className="font-display text-3xl font-bold text-espresso">
             Privacy &amp; Café Guidelines
           </h1>
         </div>
 
-        <section className="space-y-2 text-sm leading-relaxed text-espresso-soft">
+        <section className="space-y-2 text-base leading-relaxed text-espresso-soft">
           <h2 className="font-display text-lg font-bold text-espresso">
             1. What Data TableFolk Stores (Beta)
           </h2>
@@ -35,7 +37,7 @@ export default function PrivacyPage() {
           </p>
         </section>
 
-        <section className="space-y-2 text-sm leading-relaxed text-espresso-soft">
+        <section className="space-y-2 text-base leading-relaxed text-espresso-soft">
           <h2 className="font-display text-lg font-bold text-espresso">
             2. Community Conduct &amp; Moderation
           </h2>
@@ -46,7 +48,7 @@ export default function PrivacyPage() {
           </p>
         </section>
 
-        <section className="space-y-2 text-sm leading-relaxed text-espresso-soft">
+        <section className="space-y-2 text-base leading-relaxed text-espresso-soft">
           <h2 className="font-display text-lg font-bold text-espresso">
             3. Fair Play
           </h2>
@@ -56,7 +58,8 @@ export default function PrivacyPage() {
             shared with other players.
           </p>
         </section>
-      </div>
+      </main>
+      <SiteFooter />
     </div>
   );
 }

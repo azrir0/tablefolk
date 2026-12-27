@@ -1,5 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import "./site.css";
+import "./interface.css";
+import "./matches.css";
+import "./voice.css";
 
 export const metadata: Metadata = {
   title: "TableFolk — Virtual Board Game Café",
@@ -16,9 +20,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
-  themeColor: "#FAF4EA",
+  interactiveWidget: "resizes-content",
+  themeColor: "#fff9ee",
 };
 
 export default function RootLayout({
@@ -37,7 +40,7 @@ export default function RootLayout({
         />
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap"
         />
       </head>
       <body className="min-h-screen bg-oat-100 text-espresso antialiased selection:bg-sage-300/40">

@@ -80,6 +80,17 @@ export const TableStartGamePayloadSchema = z.object({
   targetVP: z.union([z.literal(8), z.literal(10)]).default(10),
   wonderSide: z.enum(["sunlit", "starlit"]).default("sunlit"),
   watchMode: z.enum(["classic", "oracle"]).default("oracle"),
+  promenadeMode: z.enum(["quick", "classic"]).default("quick"),
+  setsToWin: z.union([z.literal(2), z.literal(3)]).default(3),
+  chromaMode: z.enum(["quick", "classic150"]).default("quick"),
+  chromaStacking: z.boolean().default(true),
+  chromaSevenZero: z.boolean().default(false),
+  sketchMode: z
+    .enum(["telephone", "knockoff", "sandwich", "complement", "animation"])
+    .default("telephone"),
+  bistroMode: z.enum(["cozy", "chaos"]).default("cozy"),
+  skilletMode: z.enum(["coop", "versus"]).default("coop"),
+  skilletShiftSeconds: z.union([z.literal(120), z.literal(180)]).default(180),
 });
 
 export const TableSpectatePayloadSchema = z.object({
@@ -95,6 +106,12 @@ export const CafeStartTutorialPayloadSchema = z.object({
     "harborreach",
     "dawnspire",
     "lantern-watch",
+    "grand-promenade",
+    "gilded-deeds",
+    "chroma-flip",
+    "sketch-relay",
+    "bistro-pass",
+    "skillet-rush",
   ]),
 });
 

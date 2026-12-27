@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E5245"/>
+      <stop offset="55%" stop-color="#2E7560"/>
+      <stop offset="100%" stop-color="#C99B49"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="78%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#FFF2B8" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#FFF2B8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="600" height="400" fill="url(#bg)"/>
+  <rect width="600" height="400" fill="url(#sun)"/>
+  <!-- Sunlit Boulevard Loop -->
+  <rect x="64" y="54" width="472" height="292" rx="34" fill="#FBF4E4" fill-opacity="0.14" stroke="#F8E2A6" stroke-width="5"/>
+  <rect x="116" y="102" width="368" height="196" rx="22" fill="#1C463B" fill-opacity="0.48" stroke="#F5CA63" stroke-width="2.5" stroke-dasharray="10 8"/>
+  <!-- District Deed Tiles along top & bottom -->
+  <rect x="148" y="64" width="64" height="30" rx="6" fill="#E05A4E" stroke="#3B2B26" stroke-width="2.5"/>
+  <rect x="224" y="64" width="64" height="30" rx="6" fill="#F4C145" stroke="#3B2B26" stroke-width="2.5"/>
+  <rect x="300" y="64" width="64" height="30" rx="6" fill="#529B76" stroke="#3B2B26" stroke-width="2.5"/>
+  <rect x="376" y="64" width="64" height="30" rx="6" fill="#3A7CC4" stroke="#3B2B26" stroke-width="2.5"/>
+  <!-- Center Grand Hotel Illustration -->
+  <g transform="translate(215 112)">
+    <rect x="12" y="52" width="146" height="112" rx="14" fill="#FFF7E6" stroke="#3B2B26" stroke-width="4.5"/>
+    <path d="M2 58L85 6L168 58Z" fill="#D94E43" stroke="#3B2B26" stroke-width="4.5" stroke-linejoin="round"/>
+    <rect x="44" y="28" width="82" height="14" rx="7" fill="#F5CA63" stroke="#3B2B26" stroke-width="2.5"/>
+    <rect x="32" y="76" width="24" height="26" rx="4" fill="#F5CA63" stroke="#3B2B26" stroke-width="2.5"/>
+    <rect x="73" y="76" width="24" height="26" rx="4" fill="#F5CA63" stroke="#3B2B26" stroke-width="2.5"/>
+    <rect x="114" y="76" width="24" height="26" rx="4" fill="#F5CA63" stroke="#3B2B26" stroke-width="2.5"/>
+    <path d="M68 164V126C68 117 75.5 110 85 110C94.5 110 102 117 102 126V164Z" fill="#6F452E" stroke="#3B2B26" stroke-width="3.5"/>
+  </g>
+  <!-- Dice & Coin accents -->
+  <g transform="translate(110 238) rotate(-14)">
+    <rect width="58" height="58" rx="13" fill="#FFFDF7" stroke="#3B2B26" stroke-width="4"/>
+    <circle cx="17" cy="17" r="5" fill="#3B2B26"/>
+    <circle cx="41" cy="17" r="5" fill="#3B2B26"/>
+    <circle cx="29" cy="29" r="5" fill="#D94E43"/>
+    <circle cx="17" cy="41" r="5" fill="#3B2B26"/>
+    <circle cx="41" cy="41" r="5" fill="#3B2B26"/>
+  </g>
+  <g transform="translate(454 246)">
+    <circle cx="28" cy="28" r="30" fill="#F4C145" stroke="#3B2B26" stroke-width="4"/>
+    <circle cx="28" cy="28" r="21" fill="#FDE68A" stroke="#B45309" stroke-width="2"/>
+    <text x="28" y="36" text-anchor="middle" font-family="Georgia, serif" font-size="28" font-weight="700" fill="#7C4A03">$</text>
+  </g>
+</svg>

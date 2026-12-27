@@ -1,0 +1,358 @@
+/* Keyboard, touch and reduced-motion behavior across the café and game tables. */
+:where(button, a, input, select, textarea, summary):focus-visible {
+  outline: 3px solid #266cbb;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px #fff;
+}
+:where(button, input, select, textarea, summary) { min-width: 0; }
+:where(button, a, summary) { touch-action: manipulation; }
+button:disabled { cursor: not-allowed; }
+@media (pointer: coarse) {
+  body :is(input, textarea, select) { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Native dialogs live in the top layer, above the game canvas and coaches. */
+html:has(.tf-dialog[open]) { overflow: hidden; }
+.tf-dialog {
+  --gutter: clamp(8px, 2.5vmin, 24px);
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: var(--gutter);
+  margin: 0;
+  background: transparent;
+  color: #3b2b26;
+  overscroll-behavior: contain;
+}
+.tf-dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; }
+.tf-dialog::backdrop { background: #261b15a6; backdrop-filter: blur(5px); }
+.tf-dialog > div {
+  max-height: min(94dvh, 100dvh - 2 * var(--gutter));
+  border: 1px solid #f6eddd;
+  box-shadow: 0 16px 60px #1d100c47;
+}
+.tf-dialog > div:not(.flex) { overflow-y: auto; }
+.tf-dialog > .flex > :first-child:not(.rulebook-header) { padding: 12px 18px; gap: 12px; }
+.tf-dialog > .welcome-help > :first-child { padding: 0; }
+.tf-dialog button[aria-label^="Close"] {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 40px;
+  flex-shrink: 0;
+  color: #5b4737;
+  background: #f4ecde;
+  border-radius: 50%;
+}
+.tf-dialog button[aria-label^="Close"]:hover { background: #e7dcc9; }
+.tf-dialog :is(input, textarea, select) { min-width: 0; }
+.tf-dialog :where(input, select) { min-height: 42px; }
+.tf-dialog :where(button:not(:disabled), a):active { filter: brightness(.94); }
+.tf-dialog form button, .wardrobe .grid button, .avatar-editor > div:last-child button { min-height: 40px; }
+.wardrobe .game-cover { aspect-ratio: 3; }
+.editor-preview {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  align-self: start;
+  display: grid;
+  place-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 18px;
+  background: #e7efdf;
+}
+.editor-avatar { display: grid; place-items: center; }
+.editor-avatar svg { max-width: 100%; }
+.editor-preview button { min-height: 40px; background: #fffaf0; }
+.editor-options button { min-height: 36px; min-width: 36px; }
+.editor-options button[title] { height: 34px; width: 34px; min-height: 34px; min-width: 34px; }
+.editor-options button[aria-pressed="true"][title] { box-shadow: 0 0 0 2px #fdfbf7, 0 0 0 4px #215440; }
+.editor-options .flex { gap: 9px; }
+.rulebook-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px 8px;
+}
+.rulebook-header select {
+  background: transparent;
+  font: 700 22px var(--font-fredoka);
+  cursor: pointer;
+  padding-right: 8px;
+}
+.rulebook-nav { padding: 5px 16px 12px; border-bottom: 1px solid #e5dbcc; }
+.rulebook-nav button { flex: 1; justify-content: center; min-height: 40px; font-size: 14px; }
+.rulebook-nav button[aria-pressed="false"] { background: #f4ecde; }
+.rulebook-content { overscroll-behavior: contain; }
+.rulebook-content > .practice-banner :is(a,button), .rulebook-footer button { min-height: 40px; }
+.rulebook-content :where(p,li).text-xs { font-size: 14px; }
+@media (max-width: 767px) {
+  .editor-preview { grid-template-columns: 80px 1fr; grid-template-rows: auto auto; gap: 6px 12px; padding: 9px; }
+  .editor-avatar { grid-row: span 2; }
+  .editor-avatar svg { width: 80px; height: 80px; }
+  .editor-preview button { width: 100%; justify-content: center; }
+  .editor-options .grid { display: flex; flex-wrap: wrap; }
+  .avatar-editor > div:last-child { padding: 10px 16px; }
+  .rulebook-header { padding: 9px 13px 6px; }
+  .rulebook-header select { font-size: 18px; }
+  .rulebook-nav { padding: 4px 10px 9px; }
+  .rulebook-nav button { font-size: 13px; padding-inline: 4px; }
+  .rulebook-nav svg { display: none; }
+  .rulebook-footer button { padding-inline: 8px; }
+  .practice-banner { flex-direction: column; align-items: stretch; }
+  .practice-banner :is(a,button) { justify-content: center; }
+}
+@media (max-height: 540px) {
+  .tf-dialog > div { border-radius: 16px; max-height: calc(100dvh - 16px); }
+  .tf-dialog > .flex > :first-child:not(.rulebook-header),
+  .rulebook-header, .rulebook-nav, .rulebook-footer, .avatar-editor > div:last-child { padding: 4px 12px; }
+  .rulebook-nav button { min-height: 34px; }
+  .editor-preview { position: static; }
+  .rulebook-content { padding: 12px; }
+}
+
+/* Café HUD. Only the controls capture pointers, so the floor stays walkable. */
+.cafe-toolbar {
+  position: fixed;
+  inset: 14px 14px auto;
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cafe-toolbar > div { display: flex; align-items: center; gap: 8px; }
+.cafe-location { min-width: 0; }
+.cafe-toolbar button, .cafe-actions button {
+  pointer-events: auto;
+  min-height: 44px;
+  border-radius: 15px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.cafe-location button:first-child { padding: 6px 14px; }
+.cafe-location button:not(:first-child), .cafe-shortcuts, .cafe-toolbar button svg { flex-shrink: 0; }
+.cafe-shortcuts {
+  padding: 4px;
+  background: #fffaf1fa;
+  border: 1px solid #dac5ac;
+  border-radius: 19px;
+  box-shadow: 0 3px 14px #42282024;
+}
+.cafe-shortcuts button {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 10px;
+  border-radius: 12px;
+}
+.cafe-shortcuts button:last-child { width: 44px; background: #e5eedf; color: #215440; }
+.cafe-shortcuts button:hover { background: #efdfc7; }
+.cafe-toolbar svg.lucide, .cafe-actions svg.lucide, .menu-grid svg { height: 18px; width: 18px; }
+.cafe-menu { width: min(420px, 100%); padding: 16px; background: #fffbf4; border-radius: 24px; }
+.tf-dialog > .cafe-menu > div:first-child, .tf-dialog > .cafe-panel > :first-child { padding: 0; }
+.menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.menu-grid button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 6px;
+  background: #f4ebdd;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.menu-grid button[aria-pressed=true] { background: #e0efdf; color: #215440; }
+.menu-grid button:hover { filter: brightness(.94); }
+.cafe-panel { overflow-wrap: anywhere; }
+.social-chat { max-height: calc(100dvh - 144px); overflow-wrap: anywhere; }
+.social-chat button { min-height: 34px; font-size: 12px; }
+.social-chat button[aria-label] { min-width: 36px; }
+.social-chat form button:disabled { background: #718779; }
+.cafe-actions > div:last-child > button[aria-expanded=true] { background: #e2efdf; }
+.table-drawer { overscroll-behavior: contain; }
+.table-drawer button { min-height: 36px; }
+@media (max-width: 920px) {
+  .cafe-toolbar { inset: 9px 9px auto; gap: 6px; }
+  .cafe-toolbar > div { gap: 6px; }
+  .cafe-shortcuts { padding: 3px; gap: 0; }
+  .cafe-shortcuts button { padding: 0 5px; }
+  .cafe-shortcuts .wide-shortcut, .cafe-location .watch-live { display: none; }
+  .cafe-location button:first-child { padding-inline: 10px; gap: 5px; }
+  .cafe-actions > div:first-child { display: none; }
+  .nearby-action { bottom: 72px; right: 12px; left: auto; padding: 8px 12px; transform: none; max-width: calc(100vw - 130px); }
+}
+@media (max-width: 600px) {
+  .cafe-shortcuts button span { display: none; }
+  .cafe-shortcuts button { width: 44px; }
+  .cafe-panel { padding: 16px; }
+  .cafe-panel button { min-height: 38px; }
+  .cafe-toolbar .invite-friends { padding: 6px 10px; }
+  .table-drawer { padding: 12px; }
+  .cafe-actions > div:last-child > button { padding-inline: 12px; }
+}
+@media (max-width: 425px) {
+  .invite-friends span { display: none; }
+  .cafe-toolbar .invite-friends { width: 44px; justify-content: center; }
+}
+@media (max-height: 540px) {
+  .cafe-toolbar { inset: 5px 9px auto; }
+  .cafe-toolbar button, .cafe-actions button { min-height: 36px; }
+  .cafe-toolbar .cafe-location button:first-child { padding-block: 2px; }
+  .nearby-action { left: 50%; right: auto; bottom: 9px; transform: translateX(-50%); }
+  .social-chat { max-height: calc(100dvh - 105px); bottom: 50px; }
+  .cafe-actions > div:first-child { display: none; }
+  .table-drawer { max-height: calc(100dvh - 104px); margin-bottom: 44px; }
+}
+
+/* Shared match controls keep the colors and play areas of the individual games. */
+.match-toolbar button {
+  justify-content: center;
+  min-height: 33px;
+  min-width: 33px;
+}
+.match-toolbar button svg.lucide { margin-inline: auto; }
+.match-turn > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.match-turn > span:last-child { flex-shrink: 0; }
+.match-toolbar[data-tour="hr-header"] > div:first-child > div:last-child { flex-wrap: wrap; }
+.coach-compact { display: none; }
+.tutorial-coach { max-height: calc(100dvh - 75px); overflow-y: auto; overscroll-behavior: contain; }
+.tutorial-coach button { min-height: 29px; min-width: 29px; }
+.spotlight-card > div:last-child button { min-height: 36px; }
+.spotlight-card > div:first-child button { height: 20px; background-clip: content-box; padding-block: 6px; }
+@media (max-width: 767px), (max-height: 540px) {
+  .coach-compact {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    padding: 3px 8px;
+    color: #fff9ed;
+    background: #232d47;
+    font-size: 13px;
+    font-weight: 700;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .coach-compact button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 36px; min-height: 34px; }
+  .coach-compact button:first-child { color: #fde68a; margin-right: auto; }
+  .tutorial-coach { border-radius: 16px; }
+  .tutorial-coach[data-expanded="false"] :is(.coach-tools,.coach-steps,.coach-tip,.coach-body > div) { display: none; }
+  .tutorial-coach[data-expanded="true"] .coach-tools > div:last-child button:is([title^="Move Coach"],[title^="Minimize"]) { display: none; }
+  .coach-body p { font-size: 13px; line-height: 1.45; margin: 0; }
+  .tutorial-coach[data-expanded="true"] .coach-body p { margin-top: 6px; }
+  .coach-body .coach-tip { display: flex; }
+  .match-toolbar { gap: 5px; padding: 6px 8px; }
+  .match-toolbar button { min-width: 36px; min-height: 36px; padding-inline: 7px; }
+  .match-toolbar button svg.lucide { height: 16px; width: 16px; }
+  .council-tools { flex-wrap: wrap; max-width: 100%; gap: 4px; }
+  .match-toolbar .council-tools button { padding-inline: 5px; min-width: 31px; }
+  .match-toolbar .council-tools button:first-child { max-width: 108px; white-space: normal; }
+  .match-toolbar[data-tour="tt-header"] > div,
+  .match-toolbar[data-tour="vm-header"] > div,
+  .match-toolbar[data-tour="hv-header"] > div { flex-wrap: wrap; }
+  .match-toolbar:has([data-tour$="-tools"]) > div > div:first-child { min-width: min(150px,100%); }
+  .match-toolbar [data-tour$="-tools"] { margin-left: auto; }
+  .match-toolbar [data-tour$="-tools"] button { padding-inline: 5px; }
+  .gem-button { padding-inline: 0; }
+  .gem-button > div:first-child { max-width: 100%; }
+  .gem-button > span:nth-child(2) { font-size: 9px; }
+}
+@media (max-width: 370px) {
+  [data-tour="sg-bank"] .grid-cols-6 { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .gem-button { flex-direction: row; gap: 4px; }
+  .gem-button > div:first-child { width: 26px; height: 26px; }
+  .match-toolbar .council-tools button { min-width: 28px; padding-inline: 3px; }
+}
+@media (max-height: 540px) {
+  .match-toolbar { flex-wrap: wrap; padding: 4px 8px; }
+  .match-toolbar button { min-width: 30px; min-height: 30px; padding-inline: 5px; }
+  .match-toolbar button > span.hidden { display: none; }
+  .match-toolbar .match-turn { max-width: min(34vw, 260px); }
+  .coach-compact button { min-height: 28px; }
+  .coach-body p { font-size: 12px; }
+}
+
+/* Private room recovery, table settings and instructional media. */
+.connection-error {
+  position: fixed;
+  top: 85px;
+  left: 50%;
+  width: min(360px, 95vw);
+  transform: translateX(-50%);
+  padding: 15px;
+  background: #fffaf1;
+  border: 1px solid #c77759;
+  border-radius: 18px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 5px 24px #412b1840;
+  z-index: 30;
+}
+.connection-error button { padding: 10px 14px; border-radius: 12px; margin: 12px 4px 0; background: #e5efdf; color: #215440; }
+.table-setup { padding: 6px; margin: 6px -6px -6px; }
+.table-game { display: flex; align-items: center; gap: 12px; }
+.table-game .game-cover { width: 78px; height: 59px; border-radius: 12px; }
+.table-game select {
+  width: 100%;
+  height: 40px;
+  padding: 0 8px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+  font: 700 17px var(--font-fredoka);
+  color: #215440;
+  background: #e4eee2;
+}
+.table-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.table-actions button { flex: 1; justify-content: center; padding-inline: 5px; }
+.table-actions button:first-child { flex: 1 0 100%; }
+.table-drawer [aria-label="Time per turn"] { min-height: 36px; }
+.clip-layout { grid-template-columns: minmax(0,1fr); }
+.clip-layout > div { min-width: 0; }
+.clip-stage { min-width: 0; overflow: hidden; }
+.clip-layout button { min-height: 34px; }
+@media (min-width: 768px) {
+  .clip-layout { grid-template-columns: repeat(12,minmax(0,1fr)); }
+}
+@media (max-width: 380px) {
+  .clip-stage > :first-child { zoom: .82; }
+  .room-fields { flex-wrap: wrap; }
+  .room-fields > * { width: 100%; }
+  .room-fields button { justify-content: center; }
+  .cafe-location button:first-child svg { display: none; }
+  .table-game .game-cover { width: 50px; height: 50px; }
+  .table-drawer > div:first-child { gap: 4px; }
+  .table-drawer > div:first-child button { padding-inline: 7px; }
+}
+@media (max-height: 540px) {
+  .table-setup { margin-top: 0; }
+  .table-game .game-cover { width: 60px; height: 46px; }
+  .table-game select { width: 49%; margin: 0; }
+  .table-game p { display: inline; margin-left: 10px; }
+}
+/* Keep the table name and actions reachable while the seats and settings scroll. */
+@media (min-height: 420px), (min-height: 320px) and (min-width: 520px) {
+  .table-drawer { display: flex; flex-direction: column; }
+  .table-drawer > :not(.table-setup) { flex-shrink: 0; }
+  .table-setup { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+}
+@media (max-height: 540px) and (min-width: 520px) {
+  .table-actions { margin-top: 7px; }
+  .table-actions button:first-child { flex: 2.3; }
+}

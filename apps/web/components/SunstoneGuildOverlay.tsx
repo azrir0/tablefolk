@@ -1,5 +1,11 @@
 "use client";
 
+import { VoiceChatDock } from "./VoiceChatDock";
+
+import { Dialog } from "./Dialog";
+
+import { MatchResults, LeaveMatchButton, ConnectionLost } from "./MatchPanels";
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Client as ColyseusClient, type Room } from "colyseus.js";
 import {
@@ -84,6 +90,8 @@ export function SunstoneGuildOverlay({
   onExitGame,
   onOpenTutorial,
 }: SunstoneGuildOverlayProps) {
+  const [disconnected, setDisconnected] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [publicState, setPublicState] = useState<SunstonePublicState | null>(null);
   const [privateState, setPrivateState] = useState<SunstonePrivateState | null>(null);
   const [turnEndsAt, setTurnEndsAt] = useState<number>(0);
@@ -128,6 +136,7 @@ export function SunstoneGuildOverlay({
   // Connect to SunstoneGuildRoom via Colyseus
   useEffect(() => {
     let disposed = false;
+    let finished = false;
     let joinedRoom: Room | null = null;
 
     async function connect() {
@@ -158,6 +167,7 @@ export function SunstoneGuildOverlay({
             isSpectator?: boolean;
             events?: SunstoneEvent[];
           }) => {
+            finished = payload.state.phase === "GAME_END";
             setPublicState(payload.state);
             setTurnEndsAt(payload.turnEndsAt || 0);
             if (payload.botControlledUserIds) setBotControlledUserIds(payload.botControlledUserIds);
@@ -172,10 +182,6 @@ export function SunstoneGuildOverlay({
               setIsSpectator(payload.isSpectator);
             }
 
-            // Clear staged UI selections whenever turn or step changes
-            setStagedGems([]);
-            setSelectedCard(null);
-            setDiscardSelection([]);
 
             // Audio & headline cues
             const evs = payload.events ?? [];
@@ -233,6 +239,7 @@ export function SunstoneGuildOverlay({
         room.onLeave(() => {
           if (!disposed) {
             roomRef.current = null;
+            if (!finished) setDisconnected(true);
           }
         });
 
@@ -258,7 +265,7 @@ export function SunstoneGuildOverlay({
         void joinedRoom.leave();
       }
     };
-  }, [gameRoomId, myUserId, onExitGame, flashNotice, flashBanner]);
+  }, [retryCount, gameRoomId, myUserId, onExitGame, flashNotice, flashBanner]);
 
   // First-time automatic Quick Tour launch once state loads (skipped in interactive tutorialMode)
   useEffect(() => {
@@ -307,6 +314,12 @@ export function SunstoneGuildOverlay({
       : 0;
 
   // Gem staging logic: supports up to 3 distinct colors OR 2 of same color (when bank >= 4)
+  useEffect(() => {
+    setStagedGems([]);
+    setSelectedCard(null);
+    setDiscardSelection([]);
+  }, [publicState?.turnNumber, publicState?.step, publicState?.phase]);
+
   const handleStageGem = useCallback(
     (color: BaseGemColor) => {
       if (!publicState || !isMyTurn || step !== "MAIN_ACTION") return;
@@ -333,7 +346,7 @@ export function SunstoneGuildOverlay({
         }
         // Add distinct color up to 3
         if (prev.length >= 3) {
-          return [...prev.slice(1), color];
+          return prev;
         }
         return [...prev, color];
       });
@@ -443,9 +456,19 @@ export function SunstoneGuildOverlay({
   return (
     <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-gradient-to-br from-[#F7EFE1] via-[#F3E7D2] to-[#EADBC2] text-espresso">
       {/* ==================== TOP HEADER BAR ==================== */}
+      {disconnected && (
+        <ConnectionLost
+          retry={() => {
+            setDisconnected(false);
+            setPublicState(null);
+            setRetryCount(count => count + 1);
+          }}
+          leave={() => onExitGame({ finished: false })}
+        />
+      )}
       <header
         data-tour="sg-header"
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-oat-300 bg-oat-50/95 px-3 py-2 shadow-sm backdrop-blur short:px-2.5 short:py-1"
+        className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-oat-300 bg-oat-50/95 px-3 py-2 shadow-sm backdrop-blur short:px-2.5 short:py-1"
       >
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amberwarm-400/60 bg-gradient-to-br from-[#2B5096] to-[#1E3B73] shadow-sm short:h-7 short:w-7">
@@ -476,7 +499,7 @@ export function SunstoneGuildOverlay({
         {/* Center Active Turn Pill + Countdown */}
         {publicState.phase === "IN_PROGRESS" && activePlayer && (
           <div
-            className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-extrabold shadow-sm short:px-2.5 short:py-0.5 short:text-[11px] ${
+            className={`match-turn flex min-w-0 max-w-full items-center gap-2 rounded-full border px-3 py-1 text-xs font-extrabold shadow-sm short:px-2.5 short:py-0.5 short:text-[11px] ${
               isMyTurn
                 ? "border-emerald-500 bg-emerald-100 text-emerald-900"
                 : "border-oat-300 bg-white text-espresso"
@@ -492,7 +515,7 @@ export function SunstoneGuildOverlay({
                   ? `Return ${excessToDiscard} Excess Gem${excessToDiscard === 1 ? "" : "s"}!`
                   : step === "CLAIM_PATRON"
                     ? "Choose Your Guild Patron!"
-                    : "Your Turn — Draft, Reserve, or Craft"
+                    : "Take gems, reserve or craft"
                 : `${activePlayer.displayName}'s Turn`}
             </span>
             <span
@@ -514,6 +537,7 @@ export function SunstoneGuildOverlay({
           )}
           <button
             type="button"
+            aria-label="Quick tour"
             onClick={() => setShowQuickTour(true)}
             className="inline-flex items-center gap-1 rounded-xl border border-sage-300 bg-sage-100 px-2.5 py-1.5 text-[11px] font-bold text-sage-700 transition hover:bg-sage-200 short:px-2 short:py-1"
             title="Interactive 6-Step Tour"
@@ -523,6 +547,7 @@ export function SunstoneGuildOverlay({
           </button>
           <button
             type="button"
+            aria-label="Rules"
             onClick={onOpenTutorial}
             className="inline-flex items-center gap-1 rounded-xl border border-oat-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-espresso transition hover:bg-oat-100 short:px-2 short:py-1"
             title="Rules & Reference"
@@ -532,6 +557,7 @@ export function SunstoneGuildOverlay({
           </button>
           <button
             type="button"
+            aria-label={muted ? "Unmute sound" : "Mute sound"}
             onClick={toggleMute}
             className="rounded-xl border border-oat-300 bg-white p-1.5 text-espresso transition hover:bg-oat-100 short:p-1"
             title={muted ? "Unmute Audio" : "Mute Audio"}
@@ -540,6 +566,7 @@ export function SunstoneGuildOverlay({
           </button>
           <button
             type="button"
+            aria-label="Table chat"
             onClick={() => {
               setShowChat((v) => !v);
               setUnreadChat(0);
@@ -554,15 +581,18 @@ export function SunstoneGuildOverlay({
               </span>
             )}
           </button>
-          <button
+          <VoiceChatDock />
+          <LeaveMatchButton
             type="button"
-            onClick={handleLeave}
+            active={!isSpectator && publicState.phase !== "GAME_END"}
+            practice={tutorialMode}
+            onLeave={handleLeave}
             className="inline-flex items-center gap-1 rounded-xl border border-terracotta-500/35 bg-terracotta-100 px-2.5 py-1.5 text-[11px] font-bold text-terracotta-700 transition hover:bg-terracotta-500 hover:text-white short:px-2 short:py-1"
             title="Return to Café"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Café</span>
-          </button>
+          </LeaveMatchButton>
         </div>
       </header>
 
@@ -692,7 +722,7 @@ export function SunstoneGuildOverlay({
 
             {/* Selected Card Action Bar (Zero-scroll inline Craft / Reserve dock!) */}
             {selectedCard && (
-              <div className="mt-1 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-espresso/25 bg-white px-3 py-2 shadow-md short:rounded-xl short:px-2 short:py-1.5">
+              <div className="relic-actions mt-1 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-espresso/25 bg-white px-3 py-2 shadow-md short:rounded-xl short:px-2 short:py-1.5">
                 <div className="flex min-w-0 items-center gap-2">
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-oat-300 bg-oat-100">
                     <GameIcon
@@ -701,8 +731,8 @@ export function SunstoneGuildOverlay({
                     />
                   </div>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-espresso">
-                      <span className="truncate">{selectedCard.card.name}</span>
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-espresso">
+                      <span>{selectedCard.card.name}</span>
                       {selectedCard.card.prestige > 0 && (
                         <span className="rounded-full bg-amberwarm-100 px-1.5 py-0.5 text-[10px] font-black text-amberwarm-600">
                           +{selectedCard.card.prestige}★
@@ -725,7 +755,7 @@ export function SunstoneGuildOverlay({
                         : selectedPayment?.canAfford
                           ? selectedPayment.goldUsed > 0
                             ? `Ready to Craft (uses ${selectedPayment.goldUsed} ★ Sunstone Gold)`
-                            : "Ready to Craft with your gems & engine!"
+                            : "Your gems and discounts cover the cost."
                           : `Need ${selectedPayment?.missingCount ?? 1} more gem${(selectedPayment?.missingCount ?? 1) === 1 ? "" : "s"} to craft`}
                     </div>
                   </div>
@@ -770,6 +800,7 @@ export function SunstoneGuildOverlay({
                   )}
                   <button
                     type="button"
+                    aria-label="Clear relic selection"
                     onClick={() => setSelectedCard(null)}
                     className="rounded-xl bg-oat-200 p-1.5 text-espresso hover:bg-oat-300"
                   >
@@ -799,7 +830,7 @@ export function SunstoneGuildOverlay({
                       count={count}
                       selectedCount={selCount}
                       highlightDouble={canDouble}
-                      disabled={!isMyTurn || step !== "MAIN_ACTION" || count <= 0}
+                      disabled={!isMyTurn || step !== "MAIN_ACTION" || count <= 0 || (stagedGems.length === 3 && !selCount)}
                       onClick={isBase ? () => handleStageGem(color) : undefined}
                     />
                   );
@@ -810,6 +841,7 @@ export function SunstoneGuildOverlay({
               <div className="flex shrink-0 items-center gap-1.5">
                 {stagedGems.length > 0 ? (
                   <>
+                    <span className="gem-choice" role="status">{stagedGems.map(gem => GEM_META[gem].label).join(" + ")}</span>
                     <div className="flex flex-col items-end">
                       <button
                         type="button"
@@ -836,8 +868,8 @@ export function SunstoneGuildOverlay({
                     </button>
                   </>
                 ) : (
-                  <div className="hidden max-w-[148px] text-[10px] font-semibold leading-snug text-espresso-soft xl:block">
-                    Tap <strong>3 different</strong> gems, or tap <strong>1 stack twice</strong> (4+ left) to take 2.
+                  <div className="bank-hint">
+                    Take up to 3 colors or tap twice for a pair from a stack of 4+.
                   </div>
                 )}
               </div>
@@ -1097,7 +1129,7 @@ export function SunstoneGuildOverlay({
 
       {/* ==================== EXCESS GEM DISCARD MODAL (> 10 GEMS) ==================== */}
       {isMyTurn && step === "DISCARD_GEMS" && me && excessToDiscard > 0 && (
-        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-espresso/50 p-4 backdrop-blur-sm">
+        <Dialog className="choice-dialog" label="Return gems" onClose={() => setDiscardSelection([])}>
           <div className="w-full max-w-md rounded-3xl border-2 border-amberwarm-400 bg-oat-50 p-5 shadow-cozy">
             <h3 className="font-display text-lg font-extrabold text-espresso">
               Gem Pouch Full ({myTokenCount}/{MAX_HAND_TOKENS})
@@ -1152,7 +1184,7 @@ export function SunstoneGuildOverlay({
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* ==================== SLIDE-OUT CHAT & QUICK LINES ==================== */}
@@ -1162,7 +1194,7 @@ export function SunstoneGuildOverlay({
             <span className="font-display text-xs font-extrabold text-espresso">
               Guild Table Chat
             </span>
-            <button
+            <button aria-label="Close chat"
               type="button"
               onClick={() => setShowChat(false)}
               className="rounded-lg p-1 text-espresso-soft hover:bg-oat-100"
@@ -1204,6 +1236,7 @@ export function SunstoneGuildOverlay({
             className="flex items-center gap-1.5 border-t border-oat-200 bg-white p-2"
           >
             <input
+              aria-label="Chat message"
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
@@ -1211,7 +1244,7 @@ export function SunstoneGuildOverlay({
               className="min-w-0 flex-1 rounded-xl border border-oat-300 bg-oat-50 px-2.5 py-1.5 text-xs font-medium text-espresso outline-none focus:border-sage-500"
             />
             <button
-              type="submit"
+              type="submit" aria-label="Send chat message"
               className="rounded-xl bg-sage-500 p-2 text-white hover:bg-sage-700"
             >
               <Send className="h-3.5 w-3.5" />
@@ -1222,71 +1255,21 @@ export function SunstoneGuildOverlay({
 
       {/* ==================== VICTORY CELEBRATION OVERLAY ==================== */}
       {publicState.phase === "GAME_END" && publicState.results && (
-        <div className="fixed inset-0 z-[58] flex items-center justify-center bg-espresso/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border-2 border-amberwarm-400 bg-gradient-to-b from-oat-50 to-amberwarm-100/40 p-6 text-center shadow-cozy">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-amberwarm-400 bg-amberwarm-100 shadow">
-              <Crown className="h-8 w-8 text-amberwarm-600" />
-            </div>
-            <h3 className="mt-3 font-display text-2xl font-black text-espresso">
-              Guild Crown Awarded!
-            </h3>
-            <p className="mt-1 text-sm font-bold text-espresso-soft">
-              {publicState.results.headline}
-            </p>
-
-            <div className="mt-4 space-y-2 text-left">
-              {publicState.results.players.map((p, idx) => (
-                <div
-                  key={p.userId}
-                  className={`flex items-center justify-between rounded-2xl border-2 px-3.5 py-2.5 ${
-                    p.isWinner
-                      ? "border-amberwarm-400 bg-amberwarm-100/90 shadow-sm"
-                      : "border-oat-200 bg-white/90"
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center gap-1.5 text-sm font-extrabold text-espresso">
-                      <span>#{idx + 1}</span>
-                      <span>{p.displayName}</span>
-                      {p.isWinner && <Crown className="h-4 w-4 text-amberwarm-600" />}
-                    </div>
-                    {p.roleLabel && (
-                      <div className="text-[11px] font-semibold text-espresso-muted">
-                        {p.roleLabel}
-                      </div>
-                    )}
-                  </div>
-                  <span className="rounded-full bg-white px-3 py-1 font-display text-base font-black text-amberwarm-600 shadow-sm">
-                    {p.score}★
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-5 flex items-center justify-center gap-2.5">
-              {!isSpectator && (
-                <button
-                  type="button"
-                  onClick={() => roomRef.current?.send("game.playAgain")}
-                  disabled={rematchVotes.includes(myUserId)}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-sage-500 px-4 py-2.5 font-display text-sm font-extrabold text-white shadow-sm transition hover:bg-sage-700 disabled:opacity-60"
-                >
-                  <RefreshCw className="h-4 w-4" />
-                  {rematchVotes.includes(myUserId)
-                    ? `Waiting (${rematchVotes.length}/${connectedHumanCount})`
-                    : "Play Again"}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleLeave}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl border-2 border-oat-300 bg-white px-4 py-2.5 font-display text-sm font-extrabold text-espresso transition hover:bg-oat-100"
-              >
-                <LogOut className="h-4 w-4" /> Back to Café
-              </button>
-            </div>
-          </div>
-        </div>
+        <MatchResults
+          slug="sunstone-guild"
+          title="Guild crown awarded"
+          summary={publicState.results.headline}
+          rows={publicState.results.players.map(p => ({
+            id: p.userId, name: p.displayName, winner: p.isWinner,
+            detail: p.roleLabel, score: `${p.score} ★`,
+          }))}
+          myUserId={myUserId}
+          isSpectator={isSpectator}
+          votes={rematchVotes}
+          needed={connectedHumanCount}
+          onRematch={() => roomRef.current?.send("game.playAgain")}
+          onExit={() => onExitGame({ finished: true })}
+        />
       )}
 
       {/* ==================== 6-STEP LIVE SPOTLIGHT QUICK TOUR ==================== */}

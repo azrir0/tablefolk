@@ -15,7 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { SyncedTableSnapshot } from "@tablefolk/cafe-engine";
-import { GameIcon } from "./GameIcons";
+import { games, GameCover } from "./GameShelf";
 
 interface TableLobbyDrawerProps {
   table: SyncedTableSnapshot;
@@ -36,6 +36,15 @@ interface TableLobbyDrawerProps {
     targetVP: 8 | 10;
     wonderSide: "sunlit" | "starlit";
     watchMode: "classic" | "oracle";
+    promenadeMode: "quick" | "classic";
+    setsToWin: 2 | 3;
+    chromaMode: "quick" | "classic150";
+    chromaStacking: boolean;
+    chromaSevenZero: boolean;
+    sketchMode: "telephone" | "knockoff" | "sandwich" | "complement" | "animation";
+    bistroMode: "cozy" | "chaos";
+    skilletMode: "coop" | "versus";
+    skilletShiftSeconds: 120 | 180;
   }) => void;
   onResumeGame?: (gameRoomId: string) => void;
   onShareInvite?: () => void;
@@ -67,6 +76,17 @@ export function TableLobbyDrawer({
   const [targetVP, setTargetVP] = useState<8 | 10>(10);
   const [wonderSide, setWonderSide] = useState<"sunlit" | "starlit">("sunlit");
   const [watchMode, setWatchMode] = useState<"classic" | "oracle">("oracle");
+  const [promenadeMode, setPromenadeMode] = useState<"quick" | "classic">("quick");
+  const [setsToWin, setSetsToWin] = useState<2 | 3>(3);
+  const [chromaMode, setChromaMode] = useState<"quick" | "classic150">("quick");
+  const [chromaStacking, setChromaStacking] = useState(true);
+  const [chromaSevenZero, setChromaSevenZero] = useState(false);
+  const [sketchMode, setSketchMode] = useState<
+    "telephone" | "knockoff" | "sandwich" | "complement" | "animation"
+  >("telephone");
+  const [bistroMode, setBistroMode] = useState<"cozy" | "chaos">("cozy");
+  const [skilletMode, setSkilletMode] = useState<"coop" | "versus">("coop");
+  const [skilletShiftSeconds, setSkilletShiftSeconds] = useState<120 | 180>(120);
   const [turnSeconds, setTurnSeconds] = useState<30 | 45 | 60 | 90>(45);
   const [mysteryRoles, setMysteryRoles] = useState(false);
 
@@ -76,65 +96,32 @@ export function TableLobbyDrawer({
   const botCount = occupied.filter((s) => s.isBot).length;
   const humanCount = occupied.filter((s) => !s.isBot).length;
 
-  const isLanternWatch = table.selectedGameSlug === "lantern-watch";
-  const isDawnspire = !isLanternWatch && table.selectedGameSlug === "dawnspire";
-  const isHarborreach =
-    !isLanternWatch && !isDawnspire && table.selectedGameSlug === "harborreach";
-  const isSunstoneGuild =
-    !isLanternWatch &&
-    !isDawnspire &&
-    !isHarborreach &&
-    table.selectedGameSlug === "sunstone-guild";
-  const isHearthvale =
-    !isLanternWatch &&
-    !isDawnspire &&
-    !isHarborreach &&
-    !isSunstoneGuild &&
-    (table.selectedGameSlug === "hearthvale" || table.capacity < 3);
-  const isVelvetMasque =
-    !isLanternWatch &&
-    !isDawnspire &&
-    !isHarborreach &&
-    !isSunstoneGuild &&
-    !isHearthvale &&
-    table.selectedGameSlug === "velvet-masque";
-  const gameTitle = isLanternWatch
-    ? "Lantern Watch"
-    : isDawnspire
-      ? "Dawnspire"
-      : isHarborreach
-        ? "Harborreach"
-        : isSunstoneGuild
-          ? "Sunstone Guild"
-          : isHearthvale
-            ? "Hearthvale"
-            : isVelvetMasque
-              ? "Velvet Masque"
-              : "Treasure Trails";
-  const minPlayers = isLanternWatch
-    ? 4
-    : isHearthvale || isSunstoneGuild || isHarborreach || isDawnspire
-      ? 2
-      : 3;
-  const maxPlayers = Math.min(
-    table.capacity,
-    isSunstoneGuild || isHarborreach
-      ? 4
-      : isHearthvale
-        ? 5
-        : isDawnspire
-          ? 7
-          : 8
-  );
+  const choices = games.filter(game => game.min <= table.capacity);
+  const selected = choices.find(game => game.slug === table.selectedGameSlug)
+    ?? games.find(game => game.slug === (table.capacity < 3 ? "hearthvale" : "treasure-trails"))!;
+  const { title: gameTitle, min: minPlayers, slug } = selected;
+  const maxPlayers = Math.min(table.capacity, selected.max);
+  const isGrandPromenade = slug === "grand-promenade";
+  const isGildedDeeds = slug === "gilded-deeds";
+  const isChromaFlip = slug === "chroma-flip";
+  const isSketchRelay = slug === "sketch-relay";
+  const isBistroPass = slug === "bistro-pass";
+  const isSkilletRush = slug === "skillet-rush";
+  const isLanternWatch = slug === "lantern-watch";
+  const isDawnspire = slug === "dawnspire";
+  const isHarborreach = slug === "harborreach";
+  const isSunstoneGuild = slug === "sunstone-guild";
+  const isHearthvale = slug === "hearthvale";
+  const isVelvetMasque = slug === "velvet-masque";
+  const isTreasureTrails = slug === "treasure-trails";
   const hasEnoughPlayers = occupied.length >= minPlayers && occupied.length <= maxPlayers;
   const tooManyPlayers = occupied.length > maxPlayers;
   const nonHostUnreadyCount =
     occupied.filter((s) => !s.isBot && !s.isReady).length - (isHost ? 1 : 0);
 
   return (
-    <div className="pointer-events-auto max-h-[calc(100dvh-6rem)] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-oat-300 bg-oat-50/95 p-4 shadow-cozy backdrop-blur short:max-h-full short:max-w-lg short:rounded-2xl short:p-2.5">
-      {/* Row 1: Table Identity & Quick Actions (Clean Single-Line Utility Bar) */}
-      <div className="flex items-center justify-between gap-2">
+    <div className="table-drawer pointer-events-auto max-h-[calc(100dvh-10rem)] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-oat-300 bg-oat-50/95 p-4 shadow-cozy backdrop-blur short:max-h-full short:max-w-lg short:rounded-2xl short:p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate rounded-full bg-sage-100 px-2.5 py-0.5 text-[11px] font-bold leading-tight text-sage-700">
             {table.name}
@@ -164,125 +151,447 @@ export function TableLobbyDrawer({
         </div>
       </div>
 
-      {/* Row 2: Hero Game Title + Crisp Single-Line Player/Genre Pill */}
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 short:mt-1.5">
-        <h3 className="flex items-center gap-2 font-display text-lg font-bold leading-tight text-espresso short:text-base">
-          <span
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border shadow-sm short:h-6 short:w-6 ${
-              isLanternWatch
-                ? "border-[#2D3A59]/60 bg-[#2D3A59]/15"
-                : isDawnspire
-                  ? "border-[#8B3A62]/60 bg-[#8B3A62]/15"
-                  : isHarborreach
-                    ? "border-[#1E7D74]/60 bg-[#1E7D74]/15"
-                    : isSunstoneGuild
-                      ? "border-amberwarm-400/70 bg-[#2B5096]/15"
-                      : isHearthvale
-                        ? "border-amberwarm-400/60 bg-amberwarm-100"
-                        : isVelvetMasque
-                          ? "border-terracotta-500/40 bg-terracotta-100"
-                          : "border-sage-300 bg-sage-100"
-            }`}
-          >
-            <GameIcon
-              name={
-                isLanternWatch
-                  ? "game-lantern"
-                  : isDawnspire
-                    ? "game-dawnspire"
-                    : isHarborreach
-                      ? "game-harbor"
-                      : isSunstoneGuild
-                        ? "game-sunstone"
-                        : isHearthvale
-                          ? "game-hearthvale"
-                          : isVelvetMasque
-                            ? "game-masque"
-                            : "game-trails"
-              }
-              className="h-4 w-4"
-            />
-          </span>
-          <span className="whitespace-nowrap">{gameTitle}</span>
-        </h3>
+      <div className="table-setup">
+        <div className="table-game">
+          <GameCover slug={slug} />
+          <div className="min-w-0 flex-1">
+            {isHost && onSelectGame && !isInProgress ? (
+              <select aria-label="Choose table game" value={slug} onChange={e => onSelectGame(e.target.value)}>
+                {choices.map(game => <option key={game.slug} value={game.slug}>{game.title}</option>)}
+              </select>
+            ) : <h3 className="text-lg font-bold">{gameTitle}</h3>}
+            <p className="text-xs font-bold text-espresso-soft">{minPlayers}–{maxPlayers} players · {selected.genre}</p>
+          </div>
+        </div>
 
-        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-oat-300/80 bg-oat-100 px-2.5 py-1 text-[11px] font-bold leading-none text-espresso-soft">
-          <span>
-            {isLanternWatch
-              ? "4–8p"
-              : isDawnspire
-                ? "2–7p"
-                : isHarborreach || isSunstoneGuild
-                  ? "2–4p"
-                  : isHearthvale
-                    ? "2–5p"
-                    : "3–8p"}
-          </span>
-          <span className="text-oat-300" aria-hidden="true">
-            ·
-          </span>
-          <span>
-            {isLanternWatch
-              ? "Social Deduction"
-              : isDawnspire
-                ? "Card Drafting"
-                : isHarborreach
-                  ? "Island Strategy"
-                  : isSunstoneGuild
-                    ? "Gem Engine"
-                    : isHearthvale
-                      ? "Tile Strategy"
-                      : isVelvetMasque
-                        ? "Bluff & Memory"
-                        : "Hidden Role"}
-          </span>
-        </span>
-      </div>
+        {/* Seat Pills */}
+        <div className="mt-3 flex flex-wrap gap-1.5 short:mt-1.5 short:gap-1">
+          {table.seats.map((s) => {
+            const isSeatHost =
+              s.status !== "AVAILABLE" &&
+              !s.isBot &&
+              Boolean(table.hostUserId) &&
+              s.occupantUserId === table.hostUserId;
 
-      {/* Seat Pills */}
-      <div className="mt-3 flex flex-wrap gap-1.5 short:mt-1.5 short:gap-1">
-        {table.seats.map((s) => {
-          const isSeatHost =
-            s.status !== "AVAILABLE" &&
-            !s.isBot &&
-            Boolean(table.hostUserId) &&
-            s.occupantUserId === table.hostUserId;
-
-          return (
-            <div
-              key={s.seatIndex}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold short:px-2 short:py-0.5 short:text-[11px] ${
-                s.status === "AVAILABLE"
-                  ? "border-dashed border-oat-300 text-espresso-muted"
-                  : s.isBot
-                    ? "border-amberwarm-400/50 bg-amberwarm-100 text-espresso"
-                    : isSeatHost
-                      ? "border-amberwarm-400 bg-amberwarm-100/90 text-espresso shadow-sm"
-                      : "border-sage-300 bg-sage-100 text-espresso"
-              }`}
-            >
-              {s.status === "AVAILABLE" ? (
-                <span>Chair {s.seatIndex + 1} (Open)</span>
-              ) : (
-                <>
-                  {s.isBot && <Bot className="h-3.5 w-3.5 text-amberwarm-600" />}
-                  {isSeatHost && <Crown className="h-3.5 w-3.5 text-amberwarm-600" />}
-                  <span>
-                    {s.occupantName}
-                    {isSeatHost && (
-                      <span className="ml-1 text-[10px] font-extrabold text-amberwarm-600">
-                        (Host)
-                      </span>
+            return (
+              <div
+                key={s.seatIndex}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold short:px-2 short:py-0.5 short:text-[11px] ${
+                  s.status === "AVAILABLE"
+                    ? "border-dashed border-oat-300 text-espresso-muted"
+                    : s.isBot
+                      ? "border-amberwarm-400/50 bg-amberwarm-100 text-espresso"
+                      : isSeatHost
+                        ? "border-amberwarm-400 bg-amberwarm-100/90 text-espresso shadow-sm"
+                        : "border-sage-300 bg-sage-100 text-espresso"
+                }`}
+              >
+                {s.status === "AVAILABLE" ? (
+                  <span>Chair {s.seatIndex + 1} (Open)</span>
+                ) : (
+                  <>
+                    {s.isBot && <Bot className="h-3.5 w-3.5 text-amberwarm-600" />}
+                    {isSeatHost && <Crown className="h-3.5 w-3.5 text-amberwarm-600" />}
+                    <span className="max-w-40 truncate">
+                      {s.occupantName}
+                      {isSeatHost && (
+                        <span className="ml-1 text-[10px] font-extrabold text-amberwarm-600">
+                          (Host)
+                        </span>
+                      )}
+                    </span>
+                    {s.isReady && !isSeatHost && (
+                      <Check className="h-3.5 w-3.5 text-sage-700" />
                     )}
-                  </span>
-                  {s.isReady && !isSeatHost && (
-                    <Check className="h-3.5 w-3.5 text-sage-700" />
-                  )}
-                </>
-              )}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Host Match Settings & Practice Bot Controls */}
+        {!isInProgress && isHost && (
+          <div className="mt-3 space-y-2.5 rounded-2xl bg-oat-100 p-3 short:mt-1.5 short:space-y-1.5 short:p-2">
+            <div className="flex items-center justify-between text-xs font-bold text-espresso">
+              <span className="inline-flex items-center gap-1 text-amberwarm-600">
+                <Crown className="h-3.5 w-3.5" /> Host settings
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onAddBot}
+                  disabled={occupied.length >= maxPlayers}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-espresso shadow-sm hover:bg-sage-100 disabled:opacity-40 short:py-0.5"
+                >
+                  <Plus className="h-3 w-3" /> Add bot
+                </button>
+                {botCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onRemoveBot}
+                    className="rounded-lg bg-white p-1 text-terracotta-700 shadow-sm hover:bg-terracotta-100"
+                    title="Remove Bot"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
-          );
-        })}
+
+            {/* Game-Specific Settings */}
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+              {isSkilletRush ? (
+                <>
+                  <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                    {(
+                      [
+                        ["coop", "Co-op Kitchen"],
+                        ["versus", "Mirrored Versus"],
+                      ] as const
+                    ).map(([m, label]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setSkilletMode(m)}
+                        className={`rounded-md px-2.5 py-1 ${
+                          skilletMode === m
+                            ? "bg-[#D94826] text-white"
+                            : "text-espresso-soft"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                    {(
+                      [
+                        [120, "Quick 2:00"],
+                        [180, "Std 3:00"],
+                      ] as const
+                    ).map(([sec, label]) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setSkilletShiftSeconds(sec)}
+                        className={`rounded-md px-2.5 py-1 ${
+                          skilletShiftSeconds === sec
+                            ? "bg-amberwarm-600 text-white"
+                            : "text-espresso-soft"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : isBistroPass ? (
+                <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                  {(
+                    [
+                      ["cozy", "Cozy (Compass On)"],
+                      ["chaos", "Chaos Rush"],
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setBistroMode(m)}
+                      className={`rounded-md px-2.5 py-1 ${
+                        bistroMode === m
+                          ? "bg-[#C85A32] text-white"
+                          : "text-espresso-soft"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : isSketchRelay ? (
+                <div className="flex flex-wrap rounded-lg bg-white p-0.5 shadow-sm">
+                  {(
+                    [
+                      ["telephone", "Telephone"],
+                      ["knockoff", "Knock-Off"],
+                      ["sandwich", "Sandwich"],
+                      ["complement", "Doodle"],
+                      ["animation", "Flipbook"],
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setSketchMode(m)}
+                      className={`rounded-md px-2 py-1 ${
+                        sketchMode === m
+                          ? "bg-[#6E46A8] text-white"
+                          : "text-espresso-soft"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : isChromaFlip ? (
+                <>
+                  <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                    {(
+                      [
+                        ["quick", "Quick Rd"],
+                        ["classic150", "150 Pt"],
+                      ] as const
+                    ).map(([m, label]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setChromaMode(m)}
+                        className={`rounded-md px-2.5 py-1 ${
+                          chromaMode === m
+                            ? "bg-[#C93B3B] text-white"
+                            : "text-espresso-soft"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white px-2 py-1 shadow-sm">
+                    <input
+                      type="checkbox"
+                      checked={chromaStacking}
+                      onChange={(e) => setChromaStacking(e.target.checked)}
+                    />
+                    Stack +12
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white px-2 py-1 shadow-sm">
+                    <input
+                      type="checkbox"
+                      checked={chromaSevenZero}
+                      onChange={(e) => setChromaSevenZero(e.target.checked)}
+                    />
+                    7-0 Chaos
+                  </label>
+                </>
+              ) : isGildedDeeds ? (
+                <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                  {(
+                    [
+                      [2, "Quick (2 Sets)"],
+                      [3, "Classic (3 Sets)"],
+                    ] as const
+                  ).map(([goal, label]) => (
+                    <button
+                      key={goal}
+                      type="button"
+                      onClick={() => setSetsToWin(goal)}
+                      className={`rounded-md px-2.5 py-1 ${
+                        setsToWin === goal
+                          ? "bg-[#A85D1F] text-white"
+                          : "text-espresso-soft"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : isGrandPromenade ? (
+                <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                  {(
+                    [
+                      ["quick", "Quick ($2.5k)"],
+                      ["classic", "Classic ($4k)"],
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setPromenadeMode(m)}
+                      className={`rounded-md px-2.5 py-1 ${
+                        promenadeMode === m
+                          ? "bg-[#2B6E5B] text-white"
+                          : "text-espresso-soft"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : isLanternWatch ? (
+                <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                  {(
+                    [
+                      ["oracle", "Oracle & Shade"],
+                      ["classic", "Classic Watch"],
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setWatchMode(m)}
+                      className={`rounded-md px-2.5 py-1 ${
+                        watchMode === m
+                          ? "bg-[#2D3A59] text-[#FDE68A]"
+                          : "text-espresso-soft"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : isDawnspire ? (
+                <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                  {(
+                    [
+                      ["sunlit", "☀ Sunlit"],
+                      ["starlit", "✦ Starlit"],
+                    ] as const
+                  ).map(([side, label]) => (
+                    <button
+                      key={side}
+                      type="button"
+                      onClick={() => setWonderSide(side)}
+                      className={`rounded-md px-2.5 py-1 ${
+                        wonderSide === side ? "bg-[#8B3A62] text-white" : "text-espresso-soft"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : isHarborreach ? (
+                <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                  {(
+                    [
+                      [8, "Quick (8★)"],
+                      [10, "Classic (10★)"],
+                    ] as const
+                  ).map(([goal, label]) => (
+                    <button
+                      key={goal}
+                      type="button"
+                      onClick={() => setTargetVP(goal)}
+                      className={`rounded-md px-2.5 py-1 ${
+                        targetVP === goal ? "bg-[#1E7D74] text-white" : "text-espresso-soft"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : isSunstoneGuild ? (
+                <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                  {(
+                    [
+                      [12, "Quick (12★)"],
+                      [15, "Classic (15★)"],
+                    ] as const
+                  ).map(([goal, label]) => (
+                    <button
+                      key={goal}
+                      type="button"
+                      onClick={() => setTargetPrestige(goal)}
+                      className={`rounded-md px-2.5 py-1 ${
+                        targetPrestige === goal
+                          ? "bg-[#2B5096] text-white"
+                          : "text-espresso-soft"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : isHearthvale ? (
+                <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                  {(
+                    [
+                      [36, "Cozy (36 tiles)"],
+                      [54, "Grand (54 tiles)"],
+                    ] as const
+                  ).map(([sz, label]) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setDeckSize(sz)}
+                      className={`rounded-md px-2.5 py-1 ${
+                        deckSize === sz
+                          ? "bg-amberwarm-600 text-white"
+                          : "text-espresso-soft"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : isVelvetMasque ? (
+                <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                  {(
+                    [
+                      [10, "Blitz (10g)"],
+                      [13, "Classic (13g)"],
+                    ] as const
+                  ).map(([goal, label]) => (
+                    <button
+                      key={goal}
+                      type="button"
+                      onClick={() => setTargetCoins(goal)}
+                      className={`rounded-md px-2.5 py-1 ${
+                        targetCoins === goal
+                          ? "bg-terracotta-500 text-white"
+                          : "text-espresso-soft"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                  {([1, 3] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setRounds(r)}
+                      className={`rounded-md px-2.5 py-1 ${
+                        rounds === r ? "bg-sage-500 text-white" : "text-espresso-soft"
+                      }`}
+                    >
+                      {r === 1 ? "Quick (1 Rd)" : "Full (3 Rds)"}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {!isSkilletRush && !isBistroPass && !isSketchRelay && (
+                <select
+                  aria-label="Time per turn"
+                  value={turnSeconds}
+                  onChange={(e) =>
+                    setTurnSeconds(Number(e.target.value) as 30 | 45 | 60 | 90)
+                  }
+                  className="rounded-lg bg-white px-2 py-1 text-espresso shadow-sm outline-none"
+                >
+                  <option value={30}>30s / turn</option>
+                  <option value={45}>45s / turn</option>
+                  <option value={60}>60s / turn</option>
+                  <option value={90}>90s / turn</option>
+                </select>
+              )}
+
+              {isTreasureTrails &&
+                occupied.length >= 5 && (
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white px-2 py-1 shadow-sm">
+                    <input
+                      type="checkbox"
+                      checked={mysteryRoles}
+                      onChange={(e) => setMysteryRoles(e.target.checked)}
+                    />
+                    Mystery Roles
+                  </label>
+                )}
+            </div>
+          </div>
+        )}
       </div>
 
       {isInProgress ? (
@@ -304,366 +613,7 @@ export function TableLobbyDrawer({
         </div>
       ) : (
         <>
-          {/* Host Match Settings & Practice Bot Controls */}
-          {isHost && (
-            <div className="mt-3 space-y-2.5 rounded-2xl bg-oat-100 p-3 short:mt-1.5 short:space-y-1.5 short:p-2">
-              <div className="flex items-center justify-between text-xs font-bold text-espresso">
-                <span className="inline-flex items-center gap-1 text-amberwarm-600">
-                  <Crown className="h-3.5 w-3.5" /> Table Host Controls
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={onAddBot}
-                    disabled={occupied.length >= maxPlayers}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-espresso shadow-sm hover:bg-sage-100 disabled:opacity-40 short:py-0.5"
-                  >
-                    <Plus className="h-3 w-3" /> Add Practice Bot
-                  </button>
-                  {botCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={onRemoveBot}
-                      className="rounded-lg bg-white p-1 text-terracotta-700 shadow-sm hover:bg-terracotta-100"
-                      title="Remove Bot"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Game Switcher (2-seat tables: 4 head-to-head games; 4+ seats: all 7!) */}
-              {onSelectGame &&
-                (table.capacity >= 3 ? (
-                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-white p-1 text-[10px] font-bold shadow-sm sm:grid-cols-4 sm:text-[10.5px] short:grid-cols-4 short:p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => onSelectGame("treasure-trails")}
-                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 transition short:py-1 ${
-                        !isHearthvale &&
-                        !isVelvetMasque &&
-                        !isSunstoneGuild &&
-                        !isHarborreach &&
-                        !isDawnspire &&
-                        !isLanternWatch
-                          ? "bg-sage-500 text-white shadow-sm"
-                          : "text-espresso-soft hover:bg-oat-100"
-                      }`}
-                    >
-                      <GameIcon name="game-trails" className="h-3.5 w-3.5 shrink-0" /> Trails
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectGame("hearthvale")}
-                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 transition short:py-1 ${
-                        isHearthvale
-                          ? "bg-amberwarm-600 text-white shadow-sm"
-                          : "text-espresso-soft hover:bg-oat-100"
-                      }`}
-                    >
-                      <GameIcon name="game-hearthvale" className="h-3.5 w-3.5 shrink-0" /> Hearthvale
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectGame("velvet-masque")}
-                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 transition short:py-1 ${
-                        isVelvetMasque
-                          ? "bg-terracotta-500 text-white shadow-sm"
-                          : "text-espresso-soft hover:bg-oat-100"
-                      }`}
-                    >
-                      <GameIcon name="game-masque" className="h-3.5 w-3.5 shrink-0" /> Masque
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectGame("sunstone-guild")}
-                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 transition short:py-1 ${
-                        isSunstoneGuild
-                          ? "bg-[#2B5096] text-white shadow-sm"
-                          : "text-espresso-soft hover:bg-oat-100"
-                      }`}
-                    >
-                      <GameIcon name="game-sunstone" className="h-3.5 w-3.5 shrink-0" /> Sunstone
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectGame("harborreach")}
-                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 transition short:py-1 ${
-                        isHarborreach
-                          ? "bg-[#1E7D74] text-white shadow-sm"
-                          : "text-espresso-soft hover:bg-oat-100"
-                      }`}
-                    >
-                      <GameIcon name="game-harbor" className="h-3.5 w-3.5 shrink-0" /> Harbor
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectGame("dawnspire")}
-                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 transition short:py-1 ${
-                        isDawnspire
-                          ? "bg-[#8B3A62] text-white shadow-sm"
-                          : "text-espresso-soft hover:bg-oat-100"
-                      }`}
-                    >
-                      <GameIcon name="game-dawnspire" className="h-3.5 w-3.5 shrink-0" /> Dawnspire
-                    </button>
-                    {table.capacity >= 4 && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectGame("lantern-watch")}
-                        className={`col-span-3 inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 transition sm:col-span-2 short:col-span-2 short:py-1 ${
-                          isLanternWatch
-                            ? "bg-[#2D3A59] text-[#FDE68A] shadow-sm"
-                            : "text-espresso-soft hover:bg-oat-100"
-                        }`}
-                      >
-                        <GameIcon name="game-lantern" className="h-3.5 w-3.5 shrink-0" /> Lantern Watch
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-white p-1 text-[10.5px] font-bold shadow-sm short:p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => onSelectGame("hearthvale")}
-                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 transition short:py-1 ${
-                        isHearthvale
-                          ? "bg-amberwarm-600 text-white shadow-sm"
-                          : "text-espresso-soft hover:bg-oat-100"
-                      }`}
-                    >
-                      <GameIcon name="game-hearthvale" className="h-3.5 w-3.5 shrink-0" /> Hearthvale
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectGame("sunstone-guild")}
-                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 transition short:py-1 ${
-                        isSunstoneGuild
-                          ? "bg-[#2B5096] text-white shadow-sm"
-                          : "text-espresso-soft hover:bg-oat-100"
-                      }`}
-                    >
-                      <GameIcon name="game-sunstone" className="h-3.5 w-3.5 shrink-0" /> Sunstone
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectGame("harborreach")}
-                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 transition short:py-1 ${
-                        isHarborreach
-                          ? "bg-[#1E7D74] text-white shadow-sm"
-                          : "text-espresso-soft hover:bg-oat-100"
-                      }`}
-                    >
-                      <GameIcon name="game-harbor" className="h-3.5 w-3.5 shrink-0" /> Harborreach
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectGame("dawnspire")}
-                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 transition short:py-1 ${
-                        isDawnspire
-                          ? "bg-[#8B3A62] text-white shadow-sm"
-                          : "text-espresso-soft hover:bg-oat-100"
-                      }`}
-                    >
-                      <GameIcon name="game-dawnspire" className="h-3.5 w-3.5 shrink-0" /> Dawnspire
-                    </button>
-                  </div>
-                ))}
-
-              {table.capacity < 3 && (
-                <div className="flex items-center gap-2 rounded-lg bg-amberwarm-100/80 px-2.5 py-1.5 text-[11px] font-semibold text-espresso-soft">
-                  <GameIcon name="window-nook" className="h-4 w-4 shrink-0" />
-                  <span>
-                    Cozy 2-Seat Nook — great for head-to-head <strong>Hearthvale</strong>,{" "}
-                    <strong>Sunstone</strong>, <strong>Harborreach</strong>, or{" "}
-                    <strong>Dawnspire</strong>!
-                  </span>
-                </div>
-              )}
-
-              {/* Game-Specific Settings */}
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                {isLanternWatch ? (
-                  <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
-                    {(
-                      [
-                        ["oracle", "Oracle & Shade"],
-                        ["classic", "Classic Watch"],
-                      ] as const
-                    ).map(([m, label]) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setWatchMode(m)}
-                        className={`rounded-md px-2.5 py-1 ${
-                          watchMode === m
-                            ? "bg-[#2D3A59] text-[#FDE68A]"
-                            : "text-espresso-soft"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                ) : isDawnspire ? (
-                  <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
-                    {(
-                      [
-                        ["sunlit", "☀ Sunlit"],
-                        ["starlit", "✦ Starlit"],
-                      ] as const
-                    ).map(([side, label]) => (
-                      <button
-                        key={side}
-                        type="button"
-                        onClick={() => setWonderSide(side)}
-                        className={`rounded-md px-2.5 py-1 ${
-                          wonderSide === side ? "bg-[#8B3A62] text-white" : "text-espresso-soft"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                ) : isHarborreach ? (
-                  <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
-                    {(
-                      [
-                        [8, "Quick (8★)"],
-                        [10, "Classic (10★)"],
-                      ] as const
-                    ).map(([goal, label]) => (
-                      <button
-                        key={goal}
-                        type="button"
-                        onClick={() => setTargetVP(goal)}
-                        className={`rounded-md px-2.5 py-1 ${
-                          targetVP === goal ? "bg-[#1E7D74] text-white" : "text-espresso-soft"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                ) : isSunstoneGuild ? (
-                  <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
-                    {(
-                      [
-                        [12, "Quick (12★)"],
-                        [15, "Classic (15★)"],
-                      ] as const
-                    ).map(([goal, label]) => (
-                      <button
-                        key={goal}
-                        type="button"
-                        onClick={() => setTargetPrestige(goal)}
-                        className={`rounded-md px-2.5 py-1 ${
-                          targetPrestige === goal
-                            ? "bg-[#2B5096] text-white"
-                            : "text-espresso-soft"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                ) : isHearthvale ? (
-                  <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
-                    {(
-                      [
-                        [36, "Cozy (36 tiles)"],
-                        [54, "Grand (54 tiles)"],
-                      ] as const
-                    ).map(([sz, label]) => (
-                      <button
-                        key={sz}
-                        type="button"
-                        onClick={() => setDeckSize(sz)}
-                        className={`rounded-md px-2.5 py-1 ${
-                          deckSize === sz
-                            ? "bg-amberwarm-600 text-white"
-                            : "text-espresso-soft"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                ) : isVelvetMasque ? (
-                  <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
-                    {(
-                      [
-                        [10, "Blitz (10g)"],
-                        [13, "Classic (13g)"],
-                      ] as const
-                    ).map(([goal, label]) => (
-                      <button
-                        key={goal}
-                        type="button"
-                        onClick={() => setTargetCoins(goal)}
-                        className={`rounded-md px-2.5 py-1 ${
-                          targetCoins === goal
-                            ? "bg-terracotta-500 text-white"
-                            : "text-espresso-soft"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
-                    {([1, 3] as const).map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setRounds(r)}
-                        className={`rounded-md px-2.5 py-1 ${
-                          rounds === r ? "bg-sage-500 text-white" : "text-espresso-soft"
-                        }`}
-                      >
-                        {r === 1 ? "Quick (1 Rd)" : "Full (3 Rds)"}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <select
-                  value={turnSeconds}
-                  onChange={(e) =>
-                    setTurnSeconds(Number(e.target.value) as 30 | 45 | 60 | 90)
-                  }
-                  className="rounded-lg bg-white px-2 py-1 text-espresso shadow-sm outline-none"
-                >
-                  <option value={30}>30s / turn</option>
-                  <option value={45}>45s / turn</option>
-                  <option value={60}>60s / turn</option>
-                  <option value={90}>90s / turn</option>
-                </select>
-
-                {!isHearthvale &&
-                  !isVelvetMasque &&
-                  !isSunstoneGuild &&
-                  !isHarborreach &&
-                  !isDawnspire &&
-                  !isLanternWatch &&
-                  occupied.length >= 5 && (
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white px-2 py-1 shadow-sm">
-                      <input
-                        type="checkbox"
-                        checked={mysteryRoles}
-                        onChange={(e) => setMysteryRoles(e.target.checked)}
-                      />
-                      Mystery Roles
-                    </label>
-                  )}
-              </div>
-            </div>
-          )}
-
-          {/* Action Row */}
-          <div className="mt-3 flex items-center gap-2 short:mt-2">
+          <div className="table-actions">
             {isHost ? (
               <button
                 type="button"
@@ -679,22 +629,43 @@ export function TableLobbyDrawer({
                     targetVP,
                     wonderSide,
                     watchMode,
+                    promenadeMode,
+                    setsToWin,
+                    chromaMode,
+                    chromaStacking,
+                    chromaSevenZero,
+                    sketchMode,
+                    bistroMode,
+                    skilletMode,
+                    skilletShiftSeconds,
                   })
                 }
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-2.5 font-display text-sm font-bold text-white shadow-sm transition disabled:bg-oat-300 disabled:text-espresso-muted short:py-1.5 short:text-xs ${
-                  isLanternWatch
-                    ? "bg-[#2D3A59] text-[#FDE68A] hover:brightness-110"
-                    : isDawnspire
-                      ? "bg-[#8B3A62] hover:brightness-110"
-                      : isHarborreach
-                        ? "bg-[#1E7D74] hover:brightness-110"
-                        : isSunstoneGuild
-                          ? "bg-[#2B5096] hover:brightness-110"
-                          : isHearthvale
-                            ? "bg-amberwarm-600 hover:brightness-95"
-                            : isVelvetMasque
-                              ? "bg-terracotta-500 hover:bg-terracotta-700"
-                              : "bg-sage-500 hover:bg-sage-700"
+                  isSkilletRush
+                    ? "bg-[#D94826] hover:brightness-110"
+                    : isBistroPass
+                    ? "bg-[#C85A32] hover:brightness-110"
+                    : isSketchRelay
+                      ? "bg-[#6E46A8] hover:brightness-110"
+                      : isChromaFlip
+                        ? "bg-[#C93B3B] hover:brightness-110"
+                        : isGildedDeeds
+                          ? "bg-[#A85D1F] hover:brightness-110"
+                          : isGrandPromenade
+                            ? "bg-[#2B6E5B] hover:brightness-110"
+                            : isLanternWatch
+                              ? "bg-[#2D3A59] text-[#FDE68A] hover:brightness-110"
+                              : isDawnspire
+                                ? "bg-[#8B3A62] hover:brightness-110"
+                                : isHarborreach
+                                  ? "bg-[#1E7D74] hover:brightness-110"
+                                  : isSunstoneGuild
+                                    ? "bg-[#2B5096] hover:brightness-110"
+                                    : isHearthvale
+                                      ? "bg-amberwarm-600 hover:brightness-95"
+                                      : isVelvetMasque
+                                        ? "bg-terracotta-500 hover:bg-terracotta-700"
+                                        : "bg-sage-500 hover:bg-sage-700"
                 }`}
               >
                 <Play className="h-4 w-4" />
@@ -717,7 +688,7 @@ export function TableLobbyDrawer({
                 }`}
               >
                 <Check className="h-4 w-4" />
-                {myReady ? "Ready! (Click to Unready)" : "I'm Ready!"}
+                {myReady ? "Ready · Undo" : "I'm Ready!"}
               </button>
             )}
             {onStartGuidedTutorial && (

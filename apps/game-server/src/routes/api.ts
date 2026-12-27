@@ -415,6 +415,43 @@ export function createApiRouter(): Router {
     res.json({ roomId, accessCode: code });
   });
 
+  // --- Built-In Table & Café Voice Chat ICE/STUN (+ Optional TURN) Config ---
+
+  router.get("/voice/ice-servers", (_req, res) => {
+    const iceServers: Array<{
+      urls: string | string[];
+      username?: string;
+      credential?: string;
+    }> = [
+      {
+        urls: [
+          "stun:stun.l.google.com:19302",
+          "stun:stun1.l.google.com:19302",
+          "stun:stun.cloudflare.com:3478",
+        ],
+      },
+    ];
+
+    const turnUrlRaw = process.env.TURN_URL?.trim();
+    let hasTurn = false;
+    if (turnUrlRaw) {
+      const urls = turnUrlRaw
+        .split(",")
+        .map((u) => u.trim())
+        .filter(Boolean);
+      if (urls.length > 0) {
+        iceServers.push({
+          urls,
+          ...(process.env.TURN_USERNAME ? { username: process.env.TURN_USERNAME } : {}),
+          ...(process.env.TURN_CREDENTIAL ? { credential: process.env.TURN_CREDENTIAL } : {}),
+        });
+        hasTurn = true;
+      }
+    }
+
+    res.json({ iceServers, hasTurn });
+  });
+
   // --- Social Moderation (MOD-01) ---
 
   router.post("/reports", async (req, res) => {

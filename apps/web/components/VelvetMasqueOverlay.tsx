@@ -1,5 +1,9 @@
 "use client";
 
+import { VoiceChatDock } from "./VoiceChatDock";
+
+import { MatchResults, LeaveMatchButton } from "./MatchPanels";
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Client as ColyseusClient, type Room } from "colyseus.js";
 import {
@@ -230,6 +234,7 @@ function MasqueChatPanel({
         className="flex shrink-0 gap-1.5 border-t border-oat-200 p-2.5"
       >
         <input
+          aria-label="Chat message"
           value={chatInput}
           onChange={(e) => onChatInputChange(e.target.value)}
           placeholder="Say something suspicious..."
@@ -237,7 +242,7 @@ function MasqueChatPanel({
           className="flex-1 rounded-xl border border-oat-300 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-sage-500"
         />
         <button
-          type="submit"
+          type="submit" aria-label="Send chat message"
           className="rounded-xl bg-sage-500 p-2 text-white hover:bg-sage-700"
         >
           <Send className="h-3.5 w-3.5" />
@@ -275,6 +280,7 @@ export function VelvetMasqueOverlay({
   const [markerDrawMode, setMarkerDrawMode] = useState<BoardMarkerMode>("fade");
 
   // Local turn interaction mode (for Turn 3+ CHOOSE_ACTION & Jester 2-slot pick)
+  const [announcement, setAnnouncement] = useState<MasqueId | null>(null);
   const [actionMode, setActionMode] = useState<"announce" | "swap">("announce");
   const [jesterFirstSlot, setJesterFirstSlot] = useState<MasqueSlotRef | null>(null);
 
@@ -857,7 +863,12 @@ export function VelvetMasqueOverlay({
     if (isOpeningSwapOnly) setActionMode("swap");
   }, [isOpeningSwapOnly]);
 
+  useEffect(() => {
+    setAnnouncement(null);
+  }, [actionMode, pub?.step, pub?.turnNumber]);
+
   function sendAction(action: VelvetMasqueAction) {
+    setAnnouncement(null);
     roomRef.current?.send("game.action", action);
   }
 
@@ -1008,7 +1019,7 @@ export function VelvetMasqueOverlay({
       {/* Compact Theatrical Header */}
       <header
         data-tour="vm-header"
-        className="shrink-0 border-b border-oat-300/20 bg-oat-50 px-2.5 py-1.5 shadow-sm sm:px-4 sm:py-2.5 short:px-2.5 short:py-1"
+        className="match-toolbar shrink-0 border-b border-oat-300/20 bg-oat-50 px-2.5 py-1.5 shadow-sm sm:px-4 sm:py-2.5 short:px-2.5 short:py-1"
       >
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 short:gap-1.5">
@@ -1058,6 +1069,8 @@ export function VelvetMasqueOverlay({
             {!isSpectator && pub.phase === "IN_PROGRESS" && (
               <button
                 type="button"
+                aria-pressed={markerMode}
+                aria-label="Mark board"
                 onClick={() => setMarkerMode((v) => !v)}
                 title="Draw or tap-ping on the table using your personal color!"
                 className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1 text-[10px] font-extrabold shadow-sm transition sm:px-2.5 sm:py-1.5 sm:text-xs short:px-2 short:py-1 short:text-[11px] ${
@@ -1113,16 +1126,18 @@ export function VelvetMasqueOverlay({
               <span className="hidden sm:inline">Rules</span>
             </button>
 
-            <button
+            <VoiceChatDock />
+            <LeaveMatchButton
               type="button"
-              onClick={() => onExitGame({ finished: pub.phase === "COMPLETED" })}
-              aria-label="Back to Café"
+              active={!isSpectator && pub.phase !== "COMPLETED"}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: pub.phase === "COMPLETED" })}
               className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-oat-200 p-1.5 text-xs font-bold text-espresso hover:bg-terracotta-100 hover:text-terracotta-700 sm:px-3 sm:py-1.5 short:px-2 short:py-1 short:text-[11px]"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline short:hidden">Back to Café</span>
               <span className="hidden short:inline">Café</span>
-            </button>
+            </LeaveMatchButton>
           </div>
         </div>
       </header>
@@ -1191,7 +1206,7 @@ export function VelvetMasqueOverlay({
             )}
 
             {/* Private Swap Confirmation Note (Only swapper sees this!) */}
-            {privateSwapNote && (
+            {privateSwapNote && pub.phase !== "COMPLETED" && (
               <div className="pointer-events-none absolute right-3 top-11 z-30 rounded-xl border border-amberwarm-400 bg-espresso/95 px-3 py-1.5 text-[11px] font-extrabold text-amberwarm-400 shadow-xl">
                 {privateSwapNote}
               </div>
@@ -1538,6 +1553,15 @@ export function VelvetMasqueOverlay({
                 return (
                   <div
                     key={p.userId}
+                    role={targetable ? "button" : undefined}
+                    tabIndex={targetable ? 0 : undefined}
+                    aria-pressed={targetable ? isJesterPicked : undefined}
+                    onKeyDown={event => {
+                      if (targetable && (event.key === "Enter" || event.key === " ")) {
+                        event.preventDefault();
+                        handleSlotTap(slot);
+                      }
+                    }}
                     onClick={() => {
                       if (targetable) handleSlotTap(slot);
                     }}
@@ -1656,33 +1680,6 @@ export function VelvetMasqueOverlay({
               })}
             </div>
 
-            {/* Match-End Non-Blocking Final Reveal Banner (before Victory Modal / during Inspect!) */}
-            {pub.phase === "COMPLETED" &&
-              (endModalStage === "revealing" || endModalStage === "inspecting") && (
-                <div className="sticky bottom-0 z-40 mx-auto mt-2 flex w-full max-w-xl flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-amberwarm-400 bg-espresso/95 px-4 py-2.5 text-oat-50 shadow-2xl backdrop-blur">
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <GameIcon name="game-masque" className="h-7 w-7 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="font-display text-xs font-bold text-amberwarm-400 sm:text-sm">
-                        All Masks Revealed!
-                      </div>
-                      <div className="truncate text-[11px] font-semibold text-oat-200">
-                        {pub.endReason}
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={openEndModalNow}
-                    className="shrink-0 rounded-xl bg-amberwarm-400 px-3 py-1.5 font-display text-xs font-extrabold text-espresso hover:bg-amberwarm-600 hover:text-white"
-                  >
-                    {endModalStage === "revealing" && endRevealSec > 0
-                      ? `Final Standings (${endRevealSec}s) →`
-                      : "Final Standings →"}
-                  </button>
-                </div>
-              )}
-
             {/* Shared Live Single-Color Board Marker Overlay */}
             <BoardMarkerLayer
               minX={0}
@@ -1768,7 +1765,18 @@ export function VelvetMasqueOverlay({
         data-tour="vm-dock"
         className="shrink-0 border-t border-oat-300/30 bg-oat-50 px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 sm:py-2.5 short:flex short:w-[244px] short:flex-col short:overflow-y-auto short:border-l short:border-t-0 short:px-2 short:pb-2 short:pt-1.5"
       >
-        {isSpectator ? (
+        {endModalStage === "inspecting" || endModalStage === "revealing" ? (
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 short:flex-col short:items-stretch">
+            <div className="min-w-0 flex-1 text-xs font-semibold text-espresso-soft">
+              <strong className="block text-espresso">All masks revealed</strong>
+              {pub.endReason}
+            </div>
+            <button type="button" onClick={openEndModalNow}
+              className="rounded-xl bg-[#85334a] px-3 py-2 text-xs font-bold text-white">
+              Final standings{endModalStage === "revealing" && endRevealSec > 0 ? ` (${endRevealSec}s)` : ""}
+            </button>
+          </div>
+        ) : isSpectator ? (
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs font-bold short:flex-col short:items-stretch">
             <div className="flex items-center gap-2 text-espresso short:flex-col short:items-start short:gap-1">
               <span className="inline-flex items-center gap-1 rounded-full bg-espresso px-2.5 py-1 text-[10px] font-extrabold text-amberwarm-400">
@@ -1828,26 +1836,28 @@ export function VelvetMasqueOverlay({
                     {!isOpeningSwapOnly && (
                       <button
                         type="button"
-                        onClick={() => setActionMode("announce")}
+                        aria-pressed={actionMode === "announce"}
+                      onClick={() => setActionMode("announce")}
                         className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition short:px-2 short:py-1 short:text-[11px] ${
                           actionMode === "announce"
                             ? "bg-espresso text-amberwarm-400 shadow-sm"
                             : "bg-oat-200 text-espresso hover:bg-oat-300"
                         }`}
                       >
-                        <Sparkles className="h-3.5 w-3.5" /> Announce a Mask
+                        <Sparkles className="h-3.5 w-3.5" /> Announce
                       </button>
                     )}
                     <button
                       type="button"
-                      onClick={() => setActionMode("swap")}
+                      aria-pressed={actionMode === "swap"}
+                    onClick={() => setActionMode("swap")}
                       className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition short:px-2 short:py-1 short:text-[11px] ${
                         isOpeningSwapOnly || actionMode === "swap"
                           ? "bg-amberwarm-400 text-espresso shadow-sm"
                           : "bg-oat-200 text-espresso hover:bg-oat-300"
                       }`}
                     >
-                      <Shuffle className="h-3.5 w-3.5" /> Swap / Fake-Swap
+                      <Shuffle className="h-3.5 w-3.5" /> Swap or fake
                     </button>
                     {!isOpeningSwapOnly && (
                       <button
@@ -1855,7 +1865,7 @@ export function VelvetMasqueOverlay({
                         onClick={() => sendAction({ type: "PEEK_SELF" })}
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sage-500 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-sage-700 short:px-2 short:py-1 short:text-[11px]"
                       >
-                        <Eye className="h-3.5 w-3.5" /> Peek My Mask
+                        <Eye className="h-3.5 w-3.5" /> Peek
                       </button>
                     )}
                   </div>
@@ -1864,13 +1874,22 @@ export function VelvetMasqueOverlay({
                       ? `Opening Shuffle (${pub.turnNumber}/${OPENING_SWAP_ONLY_TURNS}): Tap any highlighted seat or Stage mask!`
                       : actionMode === "swap"
                         ? "Tap any glowing green rival or Stage mask to take Under the Cloak!"
-                        : "Pick ANY Mask below to announce (bluff or truth — no peeking first!):"}
+                        : "Choose a mask to review its power before making a claim."}
                   </div>
                 </div>
 
                 {/* Announce Mask Picker Bar (Compact 2-Col Grid in Mobile Landscape!) */}
                 {!isOpeningSwapOnly && actionMode === "announce" && (
-                  <div className="flex gap-1.5 overflow-x-auto pb-0.5 short:grid short:grid-cols-2 short:gap-1 short:overflow-x-visible">
+                  <>
+                  {announcement && (
+                    <div className="mask-preview">
+                      <p>{MASQUE_DEFINITIONS[announcement].fullPower}</p>
+                      <button type="button" onClick={() => sendAction({ type: "ANNOUNCE_MASK", maskId: announcement })}>
+                        Claim {MASQUE_DEFINITIONS[announcement].name}
+                      </button>
+                    </div>
+                  )}
+                  <div className="mask-options flex gap-1.5 overflow-x-auto pb-0.5 short:grid short:grid-cols-2 short:gap-1 short:overflow-x-visible">
                     {pub.roster.map((mId) => {
                       const def = MASQUE_DEFINITIONS[mId];
                       return (
@@ -1878,7 +1897,8 @@ export function VelvetMasqueOverlay({
                           key={mId}
                           type="button"
                           title={def.fullPower}
-                          onClick={() => sendAction({ type: "ANNOUNCE_MASK", maskId: mId })}
+                          aria-pressed={announcement === mId}
+                          onClick={() => setAnnouncement(old => old === mId ? null : mId)}
                           className="flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-oat-300 bg-white px-2.5 py-1.5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-amberwarm-400 hover:bg-amberwarm-100/50 active:scale-95 short:w-full short:gap-1 short:px-1.5 short:py-1"
                         >
                           <GameIcon name={masqueToIconName(mId)} className="h-6 w-6 shrink-0 short:h-5 short:w-5" />
@@ -1894,6 +1914,7 @@ export function VelvetMasqueOverlay({
                       );
                     })}
                   </div>
+                  </>
                 )}
               </>
             ) : (
@@ -1904,7 +1925,7 @@ export function VelvetMasqueOverlay({
                     : pub.step === "CURTAIN_CALL"
                       ? "Study every face-up Mask before the velvet curtain closes!"
                       : pub.step === "CHALLENGE_WINDOW"
-                        ? "Simultaneous Challenge Window open — decide on the table!"
+                        ? "Choose whether to challenge the claim."
                         : pub.step === "RESOLVE_SWAP"
                           ? "Two masks are hidden under the Velvet Cloak..."
                           : `Waiting for ${nameOf(pub.activePlayerId)}...`}
@@ -1928,7 +1949,7 @@ export function VelvetMasqueOverlay({
               <span className="font-display text-sm font-bold text-espresso">
                 Gala Chronicle &amp; Bluff Chat
               </span>
-              <button
+              <button aria-label="Close chat"
                 type="button"
                 onClick={() => setMobileChatOpen(false)}
                 className="rounded-xl bg-oat-200 p-1.5 text-espresso hover:bg-oat-300"
@@ -1990,131 +2011,27 @@ export function VelvetMasqueOverlay({
 
       {/* GALA VICTORY MODAL (Opens AFTER the 3.5s full-table Mask Reveal!) */}
       {pub.phase === "COMPLETED" && endModalStage === "modal" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-espresso/65 p-4 backdrop-blur-sm short:p-2">
-          <div className="relative max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-3xl border-2 border-amberwarm-400 bg-oat-50 p-5 text-center shadow-cozy sm:p-6 short:max-h-[94dvh] short:rounded-2xl short:p-3.5">
-            <button
-              type="button"
-              onClick={() => setEndModalStage("inspecting")}
-              className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-xl bg-oat-200 px-2.5 py-1 text-[11px] font-bold text-espresso transition hover:bg-oat-300 short:right-3 short:top-3"
-            >
-              <Eye className="h-3.5 w-3.5" /> View Table
-            </button>
-
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amberwarm-100 shadow-inner short:h-11 short:w-11">
-              <GameIcon name="game-masque" className="h-11 w-11 short:h-8 short:w-8" />
-            </div>
-            <h2 className="mt-3 font-display text-2xl font-bold text-espresso sm:text-3xl short:mt-1.5 short:text-xl">
-              Gala Complete!
-            </h2>
-            <p className="mt-1 text-xs font-semibold text-espresso-soft sm:text-sm">
-              {pub.endReason}
-            </p>
-
-            <div className="mt-4 space-y-2 text-left">
-              {[...pub.players]
-                .sort((a, b) => b.coins - a.coins || a.finesPaid - b.finesPaid)
-                .map((p) => {
-                  const isWinner = pub.winnerIds.includes(p.userId);
-                  const pColor = getPlayerColorMeta(p.color ?? p.seatIndex);
-                  const maskDef = p.revealedMask
-                    ? MASQUE_DEFINITIONS[p.revealedMask]
-                    : null;
-                  return (
-                    <div
-                      key={p.userId}
-                      className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-xs font-bold sm:text-sm ${
-                        isWinner
-                          ? "border-2 border-amberwarm-400 bg-amberwarm-100/80"
-                          : "bg-oat-100"
-                      }`}
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span
-                          className="h-3 w-3 shrink-0 rounded-full border border-white shadow-sm"
-                          style={{ backgroundColor: pColor.hex }}
-                        />
-                        <span className="truncate">{p.displayName}</span>
-                        {maskDef && p.revealedMask && (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-espresso shadow-sm">
-                            <GameIcon
-                              name={masqueToIconName(p.revealedMask)}
-                              className="h-3.5 w-3.5"
-                            />
-                            {maskDef.name}
-                          </span>
-                        )}
-                        {isWinner && (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amberwarm-400 px-2 py-0.5 text-[10px] font-black text-espresso">
-                            <Crown className="h-3 w-3" /> Crown
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        {p.bluffsWon > 0 && (
-                          <span className="hidden text-[10px] text-sage-700 sm:inline">
-                            {p.bluffsWon} bluff{p.bluffsWon === 1 ? "" : "s"}
-                          </span>
-                        )}
-                        <span className="inline-flex items-center gap-0.5 rounded-lg bg-white px-2.5 py-0.5 text-xs font-black text-amberwarm-600 shadow-sm">
-                          <GameIcon name="coin-gold" className="h-3.5 w-3.5" />
-                          {p.coins}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-
-            <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-              {isSpectator ? (
-                <>
-                  <span className="inline-flex w-full items-center justify-center gap-1.5 text-center text-xs font-bold text-espresso-soft">
-                    <Eye className="h-3.5 w-3.5 text-sage-700" />
-                    You&apos;re spectating — waiting to see if the guests go for an Encore...
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onExitGame({ finished: true })}
-                    className="inline-flex items-center gap-2 rounded-2xl border border-oat-300 bg-oat-200 px-5 py-3 font-display text-sm font-bold text-espresso shadow-sm hover:bg-oat-300"
-                  >
-                    <Flame className="h-4 w-4" /> Back to Café
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={rematchVotes.includes(myUserId)}
-                    onClick={() => roomRef.current?.send("game.playAgain")}
-                    className={`inline-flex items-center gap-2 rounded-2xl px-5 py-3 font-display text-sm font-bold shadow-sm transition ${
-                      rematchVotes.includes(myUserId)
-                        ? "bg-amberwarm-400 text-espresso"
-                        : "bg-sage-500 text-white hover:bg-sage-700"
-                    }`}
-                  >
-                    <RefreshCw
-                      className={`h-4 w-4 ${
-                        rematchVotes.includes(myUserId) ? "animate-spin" : ""
-                      }`}
-                    />
-                    {rematchVotes.includes(myUserId)
-                      ? `Waiting for Encore (${rematchVotes.length}/${Math.max(1, connectedHumanCount)})`
-                      : rematchVotes.length > 0
-                        ? `Play Again! (${rematchVotes.length}/${Math.max(1, connectedHumanCount)})`
-                        : "Play Again!"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onExitGame({ finished: true })}
-                    className="inline-flex items-center gap-2 rounded-2xl border border-oat-300 bg-oat-200 px-5 py-3 font-display text-sm font-bold text-espresso shadow-sm hover:bg-oat-300"
-                  >
-                    <Flame className="h-4 w-4" /> Back to Table
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
+        <MatchResults
+          slug="velvet-masque"
+          title="Gala complete"
+          summary={pub.endReason}
+          inspectLabel="View table"
+          onInspect={() => setEndModalStage("inspecting")}
+          rows={[...pub.players]
+            .sort((a, b) => b.coins - a.coins || a.finesPaid - b.finesPaid)
+            .map(p => ({
+              id: p.userId, name: p.displayName, winner: pub.winnerIds.includes(p.userId),
+              score: `${p.coins} gold`,
+              detail: [p.revealedMask && MASQUE_DEFINITIONS[p.revealedMask].name,
+                `${p.bluffsWon} bluff${p.bluffsWon === 1 ? "" : "s"} won`, `${p.finesPaid} fines`].filter(Boolean).join(" · "),
+            }))}
+          myUserId={myUserId}
+          isSpectator={isSpectator}
+          votes={rematchVotes}
+          needed={connectedHumanCount}
+          onRematch={() => roomRef.current?.send("game.playAgain")}
+          onExit={() => onExitGame({ finished: true })}
+        />
       )}
 
       {/* Interactive 6-Step Live Spotlight Quick Tour */}

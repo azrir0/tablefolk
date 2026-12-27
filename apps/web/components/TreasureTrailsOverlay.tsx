@@ -1,5 +1,9 @@
 "use client";
 
+import { VoiceChatDock } from "./VoiceChatDock";
+
+import { MatchResults, LeaveMatchButton } from "./MatchPanels";
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Client as ColyseusClient, type Room } from "colyseus.js";
 import {
@@ -290,6 +294,7 @@ function GameChatAndLogPanel({
         className="flex gap-1.5 border-t border-oat-200 p-2"
       >
         <input
+          aria-label="Chat message"
           type="text"
           value={chatInput}
           onChange={(e) => onChatInputChange(e.target.value)}
@@ -298,7 +303,7 @@ function GameChatAndLogPanel({
           className="flex-1 rounded-xl border border-oat-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-sage-500"
         />
         <button
-          type="submit"
+          type="submit" aria-label="Send chat message"
           className="rounded-xl bg-sage-500 p-2 text-white hover:bg-sage-700"
         >
           <Send className="h-3.5 w-3.5" />
@@ -431,6 +436,7 @@ export function TreasureTrailsOverlay({
   const introTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
 
   // Card selection & action state
+  const [discardId, setDiscardId] = useState<string | null>(null);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [rotation, setRotation] = useState<0 | 180>(0);
   const [fieldPatchMode, setFieldPatchMode] = useState(false);
@@ -1382,6 +1388,7 @@ export function TreasureTrailsOverlay({
   }, [pub, isMyTurn, selectedCard, rotation, myBrokenGears.length, fieldPatchMode]);
 
   function sendAction(action: TreasureTrailsAction) {
+    setDiscardId(null);
     roomRef.current?.send("game.action", action);
     setSelectedCardId(null);
     setFieldPatchMode(false);
@@ -1442,6 +1449,8 @@ export function TreasureTrailsOverlay({
       });
       return;
     }
+    setRotation(0);
+    setDiscardId(null);
     setSelectedCardId((prev) => (prev === card.id ? null : card.id));
   }
 
@@ -1454,6 +1463,13 @@ export function TreasureTrailsOverlay({
     ? pub?.config.turnSeconds ?? 45
     : Math.max(0, Math.ceil((turnEndsAt - nowMs) / 1000));
 
+  useEffect(() => {
+    if (!isMyTurn) setDiscardId(null);
+  }, [isMyTurn]);
+
+  const canFlipToFit = selectedCard?.kind === "PATH" && pub && isMyTurn &&
+    !myBrokenGears.length && !validPlacementKeys.size &&
+    getValidPlacementsForCard(pub.board, selectedCard, rotation === 180 ? 0 : 180).length > 0;
   const statusHintText = isIntroBlocking
     ? "Get ready for the expedition!"
     : isRoundEnded
@@ -1467,11 +1483,13 @@ export function TreasureTrailsOverlay({
         : !selectedCard
           ? myBrokenGears.length > 0
             ? "Tool broken! Play a Fix card, Quick Fix (2 cards), or Discard."
-            : "Tap a card below to play or discard."
+            : "Choose a card to see where you can play it."
           : selectedCard.kind === "PATH"
             ? myBrokenGears.length > 0
               ? "Fix your broken tool before placing paths."
-              : "Tap any glowing green cell on the map!"
+              : validPlacementKeys.size ? "Choose a highlighted space to place the path."
+                : canFlipToFit ? "Flip this card to reveal a valid space."
+                : "No space fits this card. Choose another card or discard."
             : selectedCard.kind === "HAZARD"
               ? `Tap an intact ${GEAR_META[selectedCard.gear].label} slot above to break it!`
               : selectedCard.kind === "REPAIR"
@@ -1524,7 +1542,7 @@ export function TreasureTrailsOverlay({
       {/* Compact Responsive Header (Single/Tight Row on Mobile, Rich on Desktop) */}
       <header
         data-tour="tt-header"
-        className="shrink-0 border-b border-oat-300/20 bg-oat-50 px-2.5 py-1.5 shadow-sm sm:px-4 sm:py-2.5 short:px-2.5 short:py-1"
+        className="match-toolbar shrink-0 border-b border-oat-300/20 bg-oat-50 px-2.5 py-1.5 shadow-sm sm:px-4 sm:py-2.5 short:px-2.5 short:py-1"
       >
         <div className="flex items-center justify-between gap-1.5">
           {/* Left: Title (Desktop) + Turn Status + Deck */}
@@ -1584,6 +1602,8 @@ export function TreasureTrailsOverlay({
             {!isSpectator && pub.phase === "IN_PROGRESS" && (
               <button
                 type="button"
+                aria-pressed={markerMode}
+                aria-label="Mark board"
                 onClick={() => setMarkerMode((v) => !v)}
                 title="Draw or tap-ping on the board so everyone can see!"
                 className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1 text-[10px] font-extrabold shadow-sm transition sm:px-2.5 sm:py-1.5 sm:text-xs short:px-2 short:py-1 short:text-[11px] ${
@@ -1604,6 +1624,8 @@ export function TreasureTrailsOverlay({
             {priv && (
               <button
                 type="button"
+                aria-pressed={roleVisible}
+                aria-label={roleVisible ? "Hide role" : "Reveal role"}
                 onClick={() => setRoleVisible((v) => !v)}
                 className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1 text-[10px] font-extrabold shadow-sm transition sm:px-3 sm:py-1.5 sm:text-xs short:px-2 short:py-1 short:text-[11px] ${
                   !roleVisible
@@ -1668,16 +1690,18 @@ export function TreasureTrailsOverlay({
               <span className="hidden sm:inline">Rules</span>
             </button>
 
-            <button
+            <VoiceChatDock />
+            <LeaveMatchButton
               type="button"
-              onClick={() => onExitGame({ finished: pub.phase === "COMPLETED" })}
-              aria-label="Back to Café"
+              active={!isSpectator && pub.phase !== "COMPLETED"}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: pub.phase === "COMPLETED" })}
               className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-oat-200 p-1.5 text-xs font-bold text-espresso hover:bg-terracotta-100 hover:text-terracotta-700 sm:px-3 sm:py-1.5 short:px-2 short:py-1 short:text-[11px]"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline short:hidden">Back to Café</span>
               <span className="hidden short:inline">Café</span>
-            </button>
+            </LeaveMatchButton>
           </div>
         </div>
       </header>
@@ -1802,6 +1826,7 @@ export function TreasureTrailsOverlay({
             {/* Mobile & Landscape Zoom / Fit-All Toggle Pill */}
             <button
               type="button"
+              aria-pressed={boardZoomed}
               onClick={() => setBoardZoomed((z) => !z)}
               className="absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-espresso/85 px-2.5 py-1 text-[10px] font-bold text-oat-50 shadow-md backdrop-blur hover:bg-espresso sm:hidden short:right-1.5 short:top-1.5 short:inline-flex"
             >
@@ -1914,24 +1939,12 @@ export function TreasureTrailsOverlay({
               </div>
             )}
 
-            {/* Scrollable Board Canvas (NEVER clips left/top edges!) */}
-            <div
-              className={`flex-1 overflow-auto p-1.5 sm:p-3 short:p-1 ${
-                boardZoomed
-                  ? "block"
-                  : "flex items-center justify-center"
-              }`}
-            >
+            <div className="tile-viewport">
               <div
-                className={`relative grid gap-1 sm:gap-1.5 short:gap-0.5 ${
-                  boardZoomed
-                    ? "w-max"
-                    : "w-full max-w-[720px] short:max-w-[calc((100dvh-94px)*1.34)]"
-                }`}
+                className="tile-map"
                 style={{
-                  gridTemplateColumns: boardZoomed
-                    ? `repeat(${BOARD_COLS}, 60px)`
-                    : `repeat(${BOARD_COLS}, minmax(0, 1fr))`,
+                  width: boardZoomed ? "min(960px, max(680px, 130cqw))" : "min(100%, 720px, calc((100cqh - 10px) * 1.35))",
+                  gridTemplateColumns: `repeat(${BOARD_COLS}, minmax(0, 1fr))`,
                 }}
               >
                 {Array.from({ length: BOARD_ROWS }).map((_, y) =>
@@ -1978,6 +1991,7 @@ export function TreasureTrailsOverlay({
                           else cellRefs.current.delete(key);
                         }}
                         type="button"
+                        aria-label={`${canPlaceHere ? "Place path" : canScoutHere ? "Scout vault" : canClearHere ? "Remove path" : cell?.kind.toLowerCase() ?? "Empty"} at column ${x + 1}, row ${y + 1}`}
                         onClick={() => handleCellClick(x, y)}
                         disabled={!interactive}
                         style={
@@ -2026,7 +2040,7 @@ export function TreasureTrailsOverlay({
                             />
                             {isTrueRelicEnd && (
                               <span
-                                className={`pointer-events-none absolute -top-1.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-1.5 py-[1px] text-[7px] font-black uppercase leading-tight shadow-md sm:text-[8px] ${
+                                className={`pointer-events-none absolute -top-1.5 right-0 z-30 whitespace-nowrap rounded-full px-1.5 py-[1px] text-[7px] font-black uppercase leading-tight shadow-md sm:text-[8px] ${
                                   endTrailHighlight?.reachedTreasure
                                     ? "bg-amberwarm-400 text-espresso"
                                     : "bg-terracotta-500 text-white"
@@ -2177,14 +2191,17 @@ export function TreasureTrailsOverlay({
             <div className="text-[11px] font-bold text-espresso-soft sm:text-xs short:text-[10px] short:leading-tight">
               {markerMode
                 ? "Marker Mode ON — drag to draw or tap to ping! Tap Done when finished."
-                : statusHintText}
+                : discardId && selectedCard?.id === discardId && isMyTurn
+                  ? `Discard ${selectedCard.label} and end your turn? Tap the card to cancel.`
+                  : statusHintText}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 short:gap-1">
               {selectedCard?.kind === "PATH" && !fieldPatchMode && (
                 <button
                   type="button"
-                  onClick={() => setRotation((r) => (r === 0 ? 180 : 0))}
+                  aria-pressed={rotation === 180}
+                  onClick={() => { setDiscardId(null); setRotation((r) => (r === 0 ? 180 : 0)); }}
                   className="inline-flex items-center gap-1 rounded-xl bg-amberwarm-400 px-3 py-1.5 text-[11px] font-bold text-espresso shadow-sm hover:bg-amberwarm-600 hover:text-white sm:text-xs short:px-2 short:py-1 short:text-[10px]"
                 >
                   <RotateCw className="h-3.5 w-3.5 short:h-3 short:w-3" /> Flip 180°
@@ -2195,11 +2212,13 @@ export function TreasureTrailsOverlay({
                 <button
                   type="button"
                   onClick={() =>
-                    sendAction({ type: "DISCARD", cardId: selectedCard.id })
+                    discardId === selectedCard.id
+                      ? sendAction({ type: "DISCARD", cardId: selectedCard.id })
+                      : setDiscardId(selectedCard.id)
                   }
                   className="inline-flex items-center gap-1 rounded-xl bg-oat-200 px-3 py-1.5 text-[11px] font-bold text-espresso hover:bg-terracotta-100 hover:text-terracotta-700 sm:text-xs short:px-2 short:py-1 short:text-[10px]"
                 >
-                  <Trash2 className="h-3.5 w-3.5 short:h-3 short:w-3" /> Discard
+                  <Trash2 className="h-3.5 w-3.5 short:h-3 short:w-3" /> {discardId === selectedCard.id ? "Confirm discard" : "Discard"}
                 </button>
               )}
 
@@ -2208,6 +2227,7 @@ export function TreasureTrailsOverlay({
                   <button
                     type="button"
                     onClick={() => {
+                      setDiscardId(null);
                       setFieldPatchMode((v) => !v);
                       setPatchCardIds([]);
                       setSelectedCardId(null);
@@ -2281,7 +2301,8 @@ export function TreasureTrailsOverlay({
                   key={card.id}
                   type="button"
                   onClick={() => handleCardSelect(card)}
-                  title={card.label}
+                  aria-pressed={isSelected}
+                    title={card.label}
                   className={`relative flex h-[92px] w-[68px] shrink-0 flex-col items-center justify-between rounded-xl border-2 p-1 text-center transition sm:h-[116px] sm:w-[86px] sm:rounded-2xl sm:p-1.5 short:h-[86px] short:w-full short:rounded-xl short:p-1 ${
                     isSelected
                       ? "-translate-y-2 border-sage-500 bg-sage-100 shadow-lg short:translate-y-0 short:ring-2 short:ring-sage-500/40"
@@ -2360,7 +2381,7 @@ export function TreasureTrailsOverlay({
                 <MessageCircle className="h-4 w-4 text-sage-700" />
                 Table Talk &amp; Expedition Log
               </span>
-              <button
+              <button aria-label="Close chat"
                 type="button"
                 onClick={() => setMobileChatOpen(false)}
                 className="rounded-xl bg-oat-200 p-1.5 text-espresso"
@@ -2631,144 +2652,31 @@ export function TreasureTrailsOverlay({
       {isRoundEnded &&
         roundResultStage === "modal" &&
         pub.lastRoundSummary && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-espresso/65 p-4 backdrop-blur-sm short:p-2">
-            <div className="relative max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-3xl border-2 border-amberwarm-400 bg-oat-50 p-5 text-center shadow-cozy sm:p-6 short:max-h-[94dvh] short:rounded-2xl short:p-3.5">
-              <button
-                type="button"
-                onClick={() => setRoundResultStage("inspecting")}
-                className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-xl bg-oat-200 px-2.5 py-1 text-[11px] font-bold text-espresso transition hover:bg-oat-300 short:right-3 short:top-3"
-              >
-                <Eye className="h-3.5 w-3.5" /> View Board
-              </button>
-
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amberwarm-100 shadow-inner short:h-11 short:w-11">
-                <GameIcon
-                  name={
-                    pub.lastRoundSummary.winningTeam === "TRAILBLAZER"
-                      ? "vault-treasure"
-                      : "role-impostor"
-                  }
-                  className="h-11 w-11 short:h-8 short:w-8"
-                />
-              </div>
-              <h2 className="mt-3 font-display text-2xl font-bold text-espresso sm:text-3xl short:mt-1.5 short:text-xl">
-                {pub.lastRoundSummary.winningTeam === "TRAILBLAZER"
-                  ? "Explorers Win!"
-                  : "Impostors Win!"}
-              </h2>
-              <p className="mt-1 text-xs font-semibold text-espresso-soft sm:text-sm">
-                {pub.lastRoundSummary.reason}
-              </p>
-
-              <div className="mt-4 space-y-2 text-left">
-                {pub.players.map((p) => {
-                  const role = pub.lastRoundSummary!.revealedRoles[p.userId];
-                  const earned = pub.lastRoundSummary!.starsAwarded[p.userId] ?? 0;
-                  const pColor = getPlayerColorMeta(p.color ?? p.seatIndex);
-                  return (
-                    <div
-                      key={p.userId}
-                      className="flex items-center justify-between rounded-2xl bg-oat-100 px-3.5 py-2 text-xs font-bold sm:px-4 sm:py-2.5 sm:text-sm"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="h-2.5 w-2.5 shrink-0 rounded-full border border-white shadow-sm"
-                          style={{ backgroundColor: pColor.hex }}
-                        />
-                        <span>{p.displayName}</span>
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] ${
-                            role === "TRICKSTER"
-                              ? "bg-terracotta-100 text-terracotta-700"
-                              : "bg-sage-100 text-sage-700"
-                          }`}
-                        >
-                          <GameIcon
-                            name={role === "TRICKSTER" ? "role-impostor" : "role-explorer"}
-                            className="h-3 w-3"
-                          />
-                          {role === "TRICKSTER" ? "Impostor" : "Explorer"}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {earned > 0 && (
-                          <span className="inline-flex items-center gap-0.5 text-xs text-sage-700">
-                            +{earned}
-                            <GameIcon name="star-gold" className="h-3.5 w-3.5" />
-                          </span>
-                        )}
-                        <span className="inline-flex items-center gap-0.5 rounded-lg bg-amberwarm-100 px-2 py-0.5 text-xs text-amberwarm-600">
-                          {p.score}
-                          <GameIcon name="star-gold" className="h-3.5 w-3.5" />
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-                {isSpectator ? (
-                  <>
-                    <span className="inline-flex w-full items-center justify-center gap-1.5 text-center text-xs font-bold text-espresso-soft">
-                      <Eye className="h-3.5 w-3.5 text-sage-700" />
-                      You&apos;re spectating —{" "}
-                      {pub.phase === "ROUND_END"
-                        ? "waiting for the players to start the next round..."
-                        : "waiting to see if the players go for a rematch..."}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onExitGame({ finished: pub.phase === "COMPLETED" })}
-                      className="inline-flex items-center gap-2 rounded-2xl border border-oat-300 bg-oat-200 px-5 py-3 font-display text-sm font-bold text-espresso shadow-sm hover:bg-oat-300"
-                    >
-                      <Flame className="h-4 w-4" /> Back to Café
-                    </button>
-                  </>
-                ) : pub.phase === "ROUND_END" ? (
-                  <button
-                    type="button"
-                    onClick={() => sendAction({ type: "ADVANCE_ROUND" })}
-                    className="inline-flex items-center gap-2 rounded-2xl bg-sage-500 px-6 py-3 font-display text-sm font-bold text-white shadow-sm hover:bg-sage-700"
-                  >
-                    <Sparkles className="h-4 w-4" /> Start Round{" "}
-                    {pub.currentRound + 1}
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={rematchVotes.includes(myUserId)}
-                      onClick={() => roomRef.current?.send("game.playAgain")}
-                      className={`inline-flex items-center gap-2 rounded-2xl px-5 py-3 font-display text-sm font-bold shadow-sm transition ${
-                        rematchVotes.includes(myUserId)
-                          ? "bg-amberwarm-400 text-espresso"
-                          : "bg-sage-500 text-white hover:bg-sage-700"
-                      }`}
-                    >
-                      <RefreshCw
-                        className={`h-4 w-4 ${
-                          rematchVotes.includes(myUserId) ? "animate-spin" : ""
-                        }`}
-                      />
-                      {rematchVotes.includes(myUserId)
-                        ? `Waiting for Rematch (${rematchVotes.length}/${Math.max(1, connectedHumanCount)})`
-                        : rematchVotes.length > 0
-                          ? `Play Again! (${rematchVotes.length}/${Math.max(1, connectedHumanCount)})`
-                          : "Play Again!"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onExitGame({ finished: true })}
-                      className="inline-flex items-center gap-2 rounded-2xl border border-oat-300 bg-oat-200 px-5 py-3 font-display text-sm font-bold text-espresso shadow-sm hover:bg-oat-300"
-                    >
-                      <Flame className="h-4 w-4" /> Back to Table
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
+        <MatchResults
+          slug="treasure-trails"
+          title={pub.lastRoundSummary.winningTeam === "TRAILBLAZER" ? "Explorers win!" : "Impostors win!"}
+          summary={pub.lastRoundSummary.reason}
+          onInspect={() => setRoundResultStage("inspecting")}
+          nextRound={pub.phase === "ROUND_END" ? {
+            number: pub.currentRound + 1, start: () => sendAction({ type: "ADVANCE_ROUND" }),
+          } : undefined}
+          rows={[...pub.players].sort((a, b) => b.score - a.score).map(p => {
+            const round = pub.lastRoundSummary!;
+            const role = round.revealedRoles[p.userId];
+            const earned = round.starsAwarded[p.userId] ?? 0;
+            return {
+              id: p.userId, name: p.displayName, winner: role === round.winningTeam,
+              detail: `${role === "TRICKSTER" ? "Impostor" : "Explorer"} · +${earned} this round`,
+              score: `${p.score} ★`,
+            };
+          })}
+          myUserId={myUserId}
+          isSpectator={isSpectator}
+          votes={rematchVotes}
+          needed={connectedHumanCount}
+          onRematch={() => roomRef.current?.send("game.playAgain")}
+          onExit={() => onExitGame({ finished: pub.phase === "COMPLETED" })}
+        />
         )}
 
       {/* Interactive 6-Step Live Spotlight Quick Tour */}

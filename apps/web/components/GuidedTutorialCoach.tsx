@@ -31,6 +31,7 @@ interface TargetBox {
   width: number;
   height: number;
   viewportH: number;
+  viewportW: number;
 }
 
 /**
@@ -48,6 +49,8 @@ export function GuidedTutorialCoach({
   onExitTutorial,
 }: GuidedTutorialCoachProps) {
   const [userDock, setUserDock] = useState<"bottom" | "top" | null>(null);
+  const [toolbarBottom, setToolbarBottom] = useState(56);
+  const [expanded, setExpanded] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [manualStepIdx, setManualStepIdx] = useState<number | null>(null);
   const [targetBox, setTargetBox] = useState<TargetBox | null>(null);
@@ -92,7 +95,16 @@ export function GuidedTutorialCoach({
   // so smart auto-avoidance keeps the newly highlighted target unobstructed
   useEffect(() => {
     setUserDock(null);
+    setExpanded(false);
   }, [activeTargetId]);
+
+  useLayoutEffect(() => {
+    const toolbar = document.querySelector<HTMLElement>(".match-toolbar");
+    if (!toolbar) return;
+    const observer = new ResizeObserver(() => setToolbarBottom(toolbar.getBoundingClientRect().bottom + 6));
+    observer.observe(toolbar);
+    return () => observer.disconnect();
+  }, []);
 
   // Track highlighted target rect without blocking any pointer interactions
   const measure = useCallback(() => {
@@ -117,13 +129,25 @@ export function GuidedTutorialCoach({
     const top = Math.max(2, r.top - pad);
     const right = Math.min(vw - 2, r.right + pad);
     const bottom = Math.min(vh - 2, r.bottom + pad);
+    if (bottom < top || right < left) {
+      setTargetBox(null);
+      return;
+    }
     setTargetBox({
       left,
       top,
       width: Math.max(16, right - left),
       height: Math.max(16, bottom - top),
       viewportH: vh,
+      viewportW: vw,
     });
+  }, [activeTargetId, minimized, model.isComplete]);
+
+  useLayoutEffect(() => {
+    if (!minimized && !model.isComplete) {
+      const target = document.querySelector<HTMLElement>(`[data-tour="${activeTargetId}"]`);
+      target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
   }, [activeTargetId, minimized, model.isComplete]);
 
   useLayoutEffect(() => {
@@ -138,17 +162,12 @@ export function GuidedTutorialCoach({
     };
   }, [measure]);
 
-  // Smart Auto-Avoidance: if the highlighted region sits in the lower strip
-  // (e.g. Sunstone Guild Gem Bank, Dawnspire Hand, Hearthvale Tile Dock) and
-  // leaves clearance up top, automatically dock the Coach at Top!
-  const autoDock: "bottom" | "top" =
-    targetBox &&
-    targetBox.top + targetBox.height >
-      targetBox.viewportH - Math.min(200, targetBox.viewportH * 0.36) &&
-    targetBox.top > Math.min(180, targetBox.viewportH * 0.34)
-      ? "top"
-      : "bottom";
-  const dock = userDock ?? autoDock;
+  // Prefer the side with more room, allowing for the toolbar above the board.
+  const spaceAbove = targetBox ? targetBox.top - toolbarBottom : 0;
+  const spaceBelow = targetBox ? targetBox.viewportH - targetBox.top - targetBox.height : 0;
+  const sideRoom = targetBox ? targetBox.viewportW - targetBox.left - targetBox.width : 0;
+  const useSide = sideRoom > 360 && Math.max(spaceAbove, spaceBelow) < 220;
+  const dock = userDock ?? (spaceAbove > spaceBelow ? "top" : "bottom");
 
   return (
     <div className="pointer-events-none fixed inset-0 z-[55]">
@@ -172,28 +191,38 @@ export function GuidedTutorialCoach({
 
       {/* Floating Collapsible Step-by-Step Coach Bar */}
       <div
-        className={`pointer-events-none fixed inset-x-0 flex justify-center px-2.5 sm:px-4 ${
-          dock === "bottom"
-            ? "bottom-2.5 short:bottom-1.5"
-            : "top-14 short:top-10"
-        }`}
+        className="pointer-events-none fixed inset-x-0 flex justify-center px-2.5 sm:px-4"
+        style={{
+          ...(dock === "top" ? { top: toolbarBottom } : { bottom: 8 }),
+          ...(useSide ? { left: "auto", width: Math.min(sideRoom, 430) } : {}),
+        }}
       >
         {minimized ? (
           <button
             type="button"
             onClick={() => setMinimized(false)}
-            className="pointer-events-auto inline-flex items-center gap-2 rounded-full border-2 border-[#F2B749] bg-[#232D47]/95 px-4 py-2 text-xs font-extrabold text-oat-50 shadow-cozy backdrop-blur transition hover:scale-105"
+            className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full border-2 border-[#F2B749] bg-[#232D47]/95 px-4 py-2 text-xs font-extrabold text-oat-50 shadow-cozy backdrop-blur transition hover:scale-105"
           >
             <GraduationCap className="h-4 w-4 text-[#FDE68A]" />
-            <span>
+            <span className="truncate">
               Coach ({completedCount}/{model.steps.length}): {displayTitle}
             </span>
             <Maximize2 className="h-3.5 w-3.5 text-[#FDE68A]" />
           </button>
         ) : (
-          <div className="pointer-events-auto w-full max-w-2xl overflow-hidden rounded-3xl border-2 border-[#F2B749] bg-oat-50/95 text-espresso shadow-[0_14px_38px_rgba(24,20,18,0.35)] backdrop-blur-md short:max-w-xl short:rounded-2xl">
+          <div data-expanded={expanded} className="tutorial-coach pointer-events-auto w-full max-w-2xl overflow-hidden rounded-3xl border-2 border-[#F2B749] bg-oat-50/95 text-espresso shadow-[0_14px_38px_rgba(24,20,18,0.35)] backdrop-blur-md short:max-w-xl short:rounded-2xl">
+            <div className="coach-compact">
+              <button onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+                <GraduationCap className="h-4 w-4" />
+                Step {activeStepIdx + 1}/{model.steps.length} · {expanded ? "Less" : "Details"}
+              </button>
+              <button aria-label="Move coach" onClick={() => setUserDock(dock === "bottom" ? "top" : "bottom")}>
+                {dock === "bottom" ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+              </button>
+              <button aria-label="Minimize coach" onClick={() => setMinimized(true)}><Minimize2 size={16} /></button>
+            </div>
             {/* Compact Header Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-1.5 bg-[#232D47] px-3 py-1.5 text-oat-50 short:px-2.5 short:py-1">
+            <div className="coach-tools flex flex-wrap items-center justify-between gap-1.5 bg-[#232D47] px-3 py-1.5 text-oat-50 short:px-2.5 short:py-1">
               <div className="flex min-w-0 items-center gap-1.5">
                 <GameIcon
                   name={gameSlugToIconName(model.gameSlug)}
@@ -277,7 +306,7 @@ export function GuidedTutorialCoach({
             </div>
 
             {/* Step-by-Step Progress Strip */}
-            <div className="flex items-center gap-1 overflow-x-auto border-b border-oat-200 bg-oat-100/90 px-3 py-1 short:px-2.5 short:py-0.5">
+            <div className="coach-steps flex items-center gap-1 overflow-x-auto border-b border-oat-200 bg-oat-100/90 px-3 py-1 short:px-2.5 short:py-0.5">
               {model.steps.map((st, idx) => {
                 const isActive = idx === activeStepIdx;
                 return (
@@ -336,7 +365,7 @@ export function GuidedTutorialCoach({
             </div>
 
             {/* Live Coaching Body */}
-            <div className="px-3.5 py-2.5 short:px-2.5 short:py-1.5">
+            <div className="coach-body px-3.5 py-2.5 short:px-2.5 short:py-1.5">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <h3 className="font-display text-sm font-bold leading-snug text-espresso short:text-xs">
                   {displayTitle}
@@ -347,11 +376,11 @@ export function GuidedTutorialCoach({
                 </span>
               </div>
 
-              <p className="mt-1 text-xs font-medium leading-relaxed text-espresso-soft short:text-[11px] short:leading-snug">
+              <p aria-live="polite" className="mt-1 text-xs font-medium leading-relaxed text-espresso-soft short:text-[11px] short:leading-snug">
                 {displayInstruction}
               </p>
 
-              <div className="mt-1.5 flex items-start gap-1.5 rounded-xl bg-amberwarm-100/80 px-2.5 py-1 text-[11px] font-semibold text-espresso short:hidden">
+              <div className="coach-tip mt-1.5 flex items-start gap-1.5 rounded-xl bg-amberwarm-100/80 px-2.5 py-1 text-[11px] font-semibold text-espresso short:hidden">
                 <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amberwarm-600" />
                 <span>{displayTip}</span>
               </div>

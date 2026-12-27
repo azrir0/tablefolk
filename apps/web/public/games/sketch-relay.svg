@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4A2C7A"/>
+      <stop offset="55%" stop-color="#7C4BB8"/>
+      <stop offset="100%" stop-color="#E7936E"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="400" fill="url(#bg)"/>
+  <!-- Spiral Sketchbook Card -->
+  <g transform="translate(115 58)">
+    <rect width="370" height="284" rx="22" fill="#FFFDF6" stroke="#3B2B26" stroke-width="5"/>
+    <!-- Spiral binding rings -->
+    <g fill="#E2D5C0" stroke="#3B2B26" stroke-width="3">
+      <rect x="44" y="-12" width="14" height="32" rx="7"/>
+      <rect x="100" y="-12" width="14" height="32" rx="7"/>
+      <rect x="156" y="-12" width="14" height="32" rx="7"/>
+      <rect x="212" y="-12" width="14" height="32" rx="7"/>
+      <rect x="268" y="-12" width="14" height="32" rx="7"/>
+      <rect x="324" y="-12" width="14" height="32" rx="7"/>
+    </g>
+    <!-- Cute Doodle Cat Drinking Latte -->
+    <circle cx="148" cy="146" r="56" fill="#FDE68A" stroke="#3B2B26" stroke-width="5"/>
+    <polygon points="104,114 96,74 134,94" fill="#FDE68A" stroke="#3B2B26" stroke-width="5" stroke-linejoin="round"/>
+    <polygon points="192,114 200,74 162,94" fill="#FDE68A" stroke="#3B2B26" stroke-width="5" stroke-linejoin="round"/>
+    <circle cx="130" cy="142" r="6" fill="#3B2B26"/>
+    <circle cx="166" cy="142" r="6" fill="#3B2B26"/>
+    <path d="M138 164Q148 174 158 164" fill="none" stroke="#3B2B26" stroke-width="4.5" stroke-linecap="round"/>
+    <!-- Paint Swatch Dots -->
+    <circle cx="272" cy="108" r="18" fill="#E04F45" stroke="#3B2B26" stroke-width="3"/>
+    <circle cx="318" cy="108" r="18" fill="#3B82F6" stroke="#3B2B26" stroke-width="3"/>
+    <circle cx="272" cy="154" r="18" fill="#28965A" stroke="#3B2B26" stroke-width="3"/>
+    <circle cx="318" cy="154" r="18" fill="#F4B93B" stroke="#3B2B26" stroke-width="3"/>
+    <!-- Brush Stroke -->
+    <path d="M74 238C130 212 208 264 294 218" fill="none" stroke="#6E46A8" stroke-width="11" stroke-linecap="round"/>
+  </g>
+  <!-- Pencil Overlay -->
+  <g transform="translate(422 184) rotate(32)">
+    <rect x="0" y="0" width="32" height="128" rx="6" fill="#F4C145" stroke="#3B2B26" stroke-width="4"/>
+    <polygon points="0,128 32,128 16,158" fill="#F7DEC0" stroke="#3B2B26" stroke-width="4" stroke-linejoin="round"/>
+    <polygon points="10,147 22,147 16,158" fill="#3B2B26"/>
+    <rect x="0" y="-14" width="32" height="18" rx="5" fill="#EC7A7A" stroke="#3B2B26" stroke-width="4"/>
+  </g>
+</svg>

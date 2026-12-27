@@ -1,5 +1,11 @@
 "use client";
 
+import { VoiceChatDock } from "./VoiceChatDock";
+
+import { Dialog } from "./Dialog";
+
+import { MatchResults, LeaveMatchButton, ConnectionLost } from "./MatchPanels";
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Client as ColyseusClient, type Room } from "colyseus.js";
 import {
@@ -100,6 +106,8 @@ export function DawnspireOverlay({
   const roomRef = useRef<Room | null>(null);
   const autoTourCheckedRef = useRef(false);
 
+  const [disconnected, setDisconnected] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [publicState, setPublicState] = useState<DawnPublicState | null>(null);
   const [privateState, setPrivateState] = useState<DawnPrivateState | null>(null);
   const [results, setResults] = useState<GameResultSummary | null>(null);
@@ -136,6 +144,7 @@ export function DawnspireOverlay({
   // Connect to DawnspireRoom via Colyseus
   useEffect(() => {
     let disposed = false;
+    let finished = false;
     let joinedRoom: Room | null = null;
     const token = getStoredToken();
     if (!token) {
@@ -165,6 +174,7 @@ export function DawnspireOverlay({
             results: GameResultSummary | null;
             events?: Array<{ type: string; summary: string }>;
           }) => {
+            finished = payload.publicState.phase === "FINISHED";
             setPublicState(payload.publicState);
             setPrivateState(payload.privateState);
             setTurnEndsAt(payload.turnEndsAt);
@@ -220,7 +230,8 @@ export function DawnspireOverlay({
 
         room.onLeave(() => {
           if (!disposed) {
-            onExitGame({ notice: "Returned to Sunlit Oak Café." });
+            roomRef.current = null;
+            if (!finished) setDisconnected(true);
           }
         });
       })
@@ -236,7 +247,7 @@ export function DawnspireOverlay({
       roomRef.current = null;
       if (joinedRoom) void joinedRoom.leave();
     };
-  }, [gameRoomId, myUserId, onExitGame, flashNotice, flashBanner]);
+  }, [retryCount, gameRoomId, myUserId, onExitGame, flashNotice, flashBanner]);
 
   // First-time auto-opening 6-step spotlight tour (skipped in interactive tutorialMode)
   const hasPublicState = Boolean(publicState);
@@ -340,9 +351,19 @@ export function DawnspireOverlay({
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-[#F6EFE2] text-espresso">
       {/* ==================== TOP HUD HEADER ==================== */}
+      {disconnected && (
+        <ConnectionLost
+          retry={() => {
+            setDisconnected(false);
+            setPublicState(null);
+            setRetryCount(count => count + 1);
+          }}
+          leave={() => onExitGame({ finished: false })}
+        />
+      )}
       <header
         data-tour="ds-header"
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-oat-300 bg-oat-50/95 px-3 py-2 shadow-sm short:flex-nowrap short:gap-1.5 short:px-2 short:py-1"
+        className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-oat-300 bg-oat-50/95 px-3 py-2 shadow-sm short:flex-nowrap short:gap-1.5 short:px-2 short:py-1"
       >
         <div className="flex min-w-0 items-center gap-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#8B3A62]/40 bg-[#8B3A62]/15 short:h-7 short:w-7">
@@ -396,7 +417,7 @@ export function DawnspireOverlay({
                   `✓ Locked (${lockedCount}/${publicState.players.length})`
                 ) : (
                   <>
-                    Draft 1 Card<span className="short:hidden"> Simultaneously</span>
+                    Choose a card
                   </>
                 )}
               </span>
@@ -412,7 +433,8 @@ export function DawnspireOverlay({
           {!isSpectator && (
             <button
               type="button"
-              onClick={() => setShowQuickTour(true)}
+              aria-label="Quick tour"
+            onClick={() => setShowQuickTour(true)}
               className="inline-flex items-center gap-1 rounded-xl border border-sage-300 bg-sage-100 px-2.5 py-1.5 text-xs font-extrabold text-sage-700 hover:bg-sage-300/60 short:px-2 short:py-1"
             >
               <Compass className="h-3.5 w-3.5" />
@@ -421,6 +443,7 @@ export function DawnspireOverlay({
           )}
           <button
             type="button"
+            aria-label="Rules"
             onClick={onOpenTutorial}
             className="inline-flex items-center gap-1 rounded-xl border border-oat-300 bg-white px-2.5 py-1.5 text-xs font-bold text-espresso hover:bg-oat-100 short:px-2 short:py-1"
           >
@@ -441,6 +464,7 @@ export function DawnspireOverlay({
           </button>
           <button
             type="button"
+            aria-label="Table chat"
             onClick={() => {
               setShowChat((v) => !v);
               setUnreadChat(0);
@@ -455,14 +479,17 @@ export function DawnspireOverlay({
               </span>
             )}
           </button>
-          <button
+          <VoiceChatDock />
+          <LeaveMatchButton
             type="button"
-            onClick={() => onExitGame({ finished: publicState.phase === "FINISHED" })}
+            active={!isSpectator && publicState.phase !== "FINISHED"}
+            practice={tutorialMode}
+            onLeave={() => onExitGame({ finished: publicState.phase === "FINISHED" })}
             className="inline-flex items-center gap-1 rounded-xl border border-terracotta-500/40 bg-terracotta-100 px-2.5 py-1.5 text-xs font-bold text-terracotta-700 hover:bg-terracotta-500 hover:text-white short:px-2 short:py-1"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Café</span>
-          </button>
+          </LeaveMatchButton>
         </div>
       </header>
 
@@ -486,156 +513,6 @@ export function DawnspireOverlay({
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-2.5 lg:flex-row lg:overflow-hidden lg:p-3 short:flex-row short:gap-2 short:overflow-hidden short:p-1.5">
         {/* LEFT / CENTER: Wonder Board + Built Tableau + Drafting Hand + Action Dock */}
         <div className="flex w-full shrink-0 flex-col gap-2.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto short:min-h-0 short:flex-1 short:gap-1.5 short:overflow-y-auto">
-          {/* 1. YOUR WONDER BOARD & BUILT KINGDOM TABLEAU */}
-          {me && (
-            <section
-              data-tour="ds-wonder"
-              className="rounded-3xl border-2 border-[#8B3A62]/35 bg-gradient-to-br from-[#FFFDF7] via-[#FDF7EA] to-[#F7ECDC] p-3 shadow-cozy short:rounded-2xl short:p-2"
-            >
-              {/* Wonder Header Banner */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border-2 border-white/80 shadow-sm short:h-8 short:w-8"
-                    style={{ backgroundColor: `${me.wonder.accentHex}22` }}
-                  >
-                    <GameIcon name="ds-wonder" className="h-6 w-6 short:h-5 short:w-5" />
-                  </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <h2 className="font-display text-base font-black text-espresso short:text-sm">
-                        {me.wonder.name}
-                      </h2>
-                      <span
-                        className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black"
-                        style={{
-                          backgroundColor: RESOURCE_META[me.wonder.startingResource].softBg,
-                          borderColor: `${RESOURCE_META[me.wonder.startingResource].hex}66`,
-                          color: RESOURCE_META[me.wonder.startingResource].text,
-                        }}
-                      >
-                        <GameIcon
-                          name={dawnResourceToIconName(me.wonder.startingResource)}
-                          className="h-3 w-3"
-                        />
-                        Starts: {RESOURCE_META[me.wonder.startingResource].label}
-                      </span>
-                      {me.freeBuildAvailable && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#8B3A62] px-2 py-0.5 text-[10px] font-black text-white">
-                          <Sparkles className="h-2.5 w-2.5" /> Free Build Ready!
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] font-semibold text-espresso-muted short:hidden">
-                      {me.wonder.subtitle} · {me.builtCards.length} Structures Built
-                    </p>
-                  </div>
-                </div>
-
-                {/* Live KPI Strip: Gold, Shields, Military Tokens, Live VP */}
-                <div className="flex flex-wrap items-center gap-1.5 text-xs font-black">
-                  <span className="inline-flex items-center gap-1 rounded-xl border border-amberwarm-400/70 bg-amberwarm-100 px-2.5 py-1 text-espresso">
-                    <GameIcon name="coin-gold" className="h-4 w-4" />
-                    {me.coins}g
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-xl border border-terracotta-500/40 bg-terracotta-100 px-2.5 py-1 text-terracotta-700">
-                    <Shield className="h-3.5 w-3.5" />
-                    {me.shields}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-100 px-2.5 py-1 text-emerald-800">
-                    <Trophy className="h-3.5 w-3.5" />~{me.liveScoreEstimate.total}★
-                  </span>
-                </div>
-              </div>
-
-              {/* Wonder Stages Progress Row */}
-              <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3 short:mt-1.5 short:gap-1.5">
-                {me.wonder.stages.map((st) => {
-                  const built = st.stageIndex < me.wonderStagesBuilt;
-                  const isNext = st.stageIndex === me.wonderStagesBuilt;
-                  return (
-                    <div
-                      key={st.stageIndex}
-                      className={`rounded-2xl border-2 p-2 transition short:rounded-xl short:p-1.5 ${
-                        built
-                          ? "border-amberwarm-400 bg-amberwarm-100/80 shadow-sm"
-                          : isNext
-                            ? "border-[#8B3A62]/60 bg-white shadow-sm"
-                            : "border-dashed border-oat-300 bg-oat-100/60 opacity-75"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="truncate text-[10.5px] font-black text-espresso">
-                          Stage {st.stageIndex + 1}: {st.name}
-                        </span>
-                        {built ? (
-                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-black text-white">
-                            <Check className="h-2.5 w-2.5 stroke-[3]" /> BUILT
-                          </span>
-                        ) : isNext ? (
-                          <span className="shrink-0 rounded-full bg-[#8B3A62]/15 px-1.5 py-0.5 text-[9px] font-extrabold text-[#8B3A62]">
-                            NEXT
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center justify-between gap-1">
-                        <DawnCostPills cost={st.cost} compact />
-                        <span className="rounded-lg bg-oat-100 px-1.5 py-0.5 text-[10px] font-black text-espresso">
-                          {st.shortEffect}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Built Kingdom Tableau (Color-Coded Pills) */}
-              <div className="mt-2.5 rounded-2xl border border-oat-200 bg-white/80 p-2 short:mt-1.5 short:p-1.5">
-                {groupedMyCards.length === 0 ? (
-                  <div className="text-center text-[11px] font-semibold text-espresso-muted">
-                    Your kingdom tableau is ready — draft Era I structures below to build your
-                    resource engine, monuments, and armies!
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {groupedMyCards.map(({ cat, cards }) => {
-                      const meta = CATEGORY_META[cat];
-                      return (
-                        <div
-                          key={cat}
-                          className="flex flex-wrap items-center gap-1 rounded-xl border px-2 py-1"
-                          style={{
-                            backgroundColor: meta.softBg,
-                            borderColor: `${meta.hex}44`,
-                          }}
-                        >
-                          <span
-                            className="text-[9.5px] font-black uppercase tracking-wider"
-                            style={{ color: meta.text }}
-                          >
-                            {meta.label.split(" ")[0]} ({cards.length}):
-                          </span>
-                          {cards.map((c) => (
-                            <span
-                              key={c.id}
-                              title={`${c.name} — ${c.shortEffect}`}
-                              className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-extrabold text-espresso shadow-sm"
-                            >
-                              {c.name}{" "}
-                              <span style={{ color: meta.text }} className="font-black">
-                                ({c.shortEffect})
-                              </span>
-                            </span>
-                          ))}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </section>
-          )}
-
           {/* 2. YOUR DRAFTING HAND */}
           {!isSpectator && privateState && publicState.phase === "IN_PROGRESS" && (
             <section
@@ -644,18 +521,17 @@ export function DawnspireOverlay({
             >
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 short:mb-1">
                 <span className="text-xs font-extrabold uppercase tracking-wide text-espresso-soft">
-                  Era {ERA_ROMAN[publicState.era]} Hand ({privateState.hand.length} cards) — Tap a
-                  card to choose
+                  Choose a card · {privateState.hand.length} in hand
                 </span>
                 <span className="text-[11px] font-bold text-espresso-muted">
-                  Passing remaining {Math.max(0, privateState.hand.length - 1)} cards{" "}
+                  Pass {Math.max(0, privateState.hand.length - 1)}{" "}
                   <strong className="text-[#8B3A62]">
                     {publicState.passDirection === "left" ? "LEFT ⬅" : "RIGHT ➡"}
                   </strong>
                 </span>
               </div>
 
-              <div className="flex gap-2 overflow-x-auto pb-1.5 pt-1">
+              <div key={handKey} className="draft-cards flex gap-2 overflow-x-auto pb-1.5 pt-1">
                 {privateState.hand.map((ev) => {
                   const isLockedCard = privateState.pendingAction?.cardId === ev.card.id;
                   return (
@@ -672,13 +548,17 @@ export function DawnspireOverlay({
                 })}
               </div>
 
-              {/* 3. SELECTED CARD ACTION DOCK (3 Crisp One-Click Choices!) */}
+              {privateState.pendingAction && (
+                <p className="draft-status" role="status">
+                  Choice saved. You can change it until everyone has chosen.
+                </p>
+              )}
               <div
                 data-tour="ds-actions"
                 className="mt-2.5 rounded-2xl border-2 border-[#8B3A62]/30 bg-white p-2.5 shadow-sm short:mt-1.5 short:p-2"
               >
                 {selectedEval ? (
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="draft-choice">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
@@ -705,7 +585,7 @@ export function DawnspireOverlay({
                         (selectedEval.buildPlan.leftTradeCoins > 0 ||
                           selectedEval.buildPlan.rightTradeCoins > 0) && (
                           <div className="mt-0.5 text-[11px] font-bold text-amberwarm-600">
-                            Auto-Trade:{" "}
+                            Trade{" "}
                             {selectedEval.buildPlan.leftTradeCoins > 0
                               ? `${selectedEval.buildPlan.leftTradeCoins}g → ${leftNeighbor?.displayName ?? "Left"}`
                               : ""}
@@ -812,6 +692,155 @@ export function DawnspireOverlay({
                     Select any card from your hand above to Build, Raise a Wonder Stage, or Sell for
                     Gold!
                   </p>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* YOUR WONDER BOARD & BUILT KINGDOM TABLEAU */}
+          {me && (
+            <section
+              data-tour="ds-wonder"
+              className="rounded-3xl border-2 border-[#8B3A62]/35 bg-gradient-to-br from-[#FFFDF7] via-[#FDF7EA] to-[#F7ECDC] p-3 shadow-cozy short:rounded-2xl short:p-2"
+            >
+              {/* Wonder Header Banner */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border-2 border-white/80 shadow-sm short:h-8 short:w-8"
+                    style={{ backgroundColor: `${me.wonder.accentHex}22` }}
+                  >
+                    <GameIcon name="ds-wonder" className="h-6 w-6 short:h-5 short:w-5" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h2 className="font-display text-base font-black text-espresso short:text-sm">
+                        {me.wonder.name}
+                      </h2>
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black"
+                        style={{
+                          backgroundColor: RESOURCE_META[me.wonder.startingResource].softBg,
+                          borderColor: `${RESOURCE_META[me.wonder.startingResource].hex}66`,
+                          color: RESOURCE_META[me.wonder.startingResource].text,
+                        }}
+                      >
+                        <GameIcon
+                          name={dawnResourceToIconName(me.wonder.startingResource)}
+                          className="h-3 w-3"
+                        />
+                        Starts with {RESOURCE_META[me.wonder.startingResource].label}
+                      </span>
+                      {me.freeBuildAvailable && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#8B3A62] px-2 py-0.5 text-[10px] font-black text-white">
+                          <Sparkles className="h-2.5 w-2.5" /> Free Build Ready!
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] font-semibold text-espresso-muted short:hidden">
+                      {me.wonder.subtitle} · {me.builtCards.length} Structures Built
+                    </p>
+                  </div>
+                </div>
+
+                {/* Live KPI Strip: Gold, Shields, Military Tokens, Live VP */}
+                <div className="flex flex-wrap items-center gap-1.5 text-xs font-black">
+                  <span className="inline-flex items-center gap-1 rounded-xl border border-amberwarm-400/70 bg-amberwarm-100 px-2.5 py-1 text-espresso">
+                    <GameIcon name="coin-gold" className="h-4 w-4" />
+                    {me.coins}g
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-xl border border-terracotta-500/40 bg-terracotta-100 px-2.5 py-1 text-terracotta-700">
+                    <Shield className="h-3.5 w-3.5" />
+                    {me.shields}
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-100 px-2.5 py-1 text-emerald-800">
+                    <Trophy className="h-3.5 w-3.5" />~{me.liveScoreEstimate.total}★
+                  </span>
+                </div>
+              </div>
+
+              {/* Wonder Stages Progress Row */}
+              <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3 short:mt-1.5 short:gap-1.5">
+                {me.wonder.stages.map((st) => {
+                  const built = st.stageIndex < me.wonderStagesBuilt;
+                  const isNext = st.stageIndex === me.wonderStagesBuilt;
+                  return (
+                    <div
+                      key={st.stageIndex}
+                      className={`rounded-2xl border-2 p-2 transition short:rounded-xl short:p-1.5 ${
+                        built
+                          ? "border-amberwarm-400 bg-amberwarm-100/80 shadow-sm"
+                          : isNext
+                            ? "border-[#8B3A62]/60 bg-white shadow-sm"
+                            : "border-dashed border-oat-300 bg-oat-100/60 opacity-75"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate text-[10.5px] font-black text-espresso">
+                          Stage {st.stageIndex + 1}: {st.name}
+                        </span>
+                        {built ? (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-black text-white">
+                            <Check className="h-2.5 w-2.5 stroke-[3]" /> BUILT
+                          </span>
+                        ) : isNext ? (
+                          <span className="shrink-0 rounded-full bg-[#8B3A62]/15 px-1.5 py-0.5 text-[9px] font-extrabold text-[#8B3A62]">
+                            NEXT
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center justify-between gap-1">
+                        <DawnCostPills cost={st.cost} compact />
+                        <span className="rounded-lg bg-oat-100 px-1.5 py-0.5 text-[10px] font-black text-espresso">
+                          {st.shortEffect}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Built Kingdom Tableau (Color-Coded Pills) */}
+              <div className="mt-2.5 rounded-2xl border border-oat-200 bg-white/80 p-2 short:mt-1.5 short:p-1.5">
+                {groupedMyCards.length === 0 ? (
+                  <div className="text-center text-[11px] font-semibold text-espresso-muted">
+                    Your built structures will appear here.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {groupedMyCards.map(({ cat, cards }) => {
+                      const meta = CATEGORY_META[cat];
+                      return (
+                        <div
+                          key={cat}
+                          className="flex flex-wrap items-center gap-1 rounded-xl border px-2 py-1"
+                          style={{
+                            backgroundColor: meta.softBg,
+                            borderColor: `${meta.hex}44`,
+                          }}
+                        >
+                          <span
+                            className="text-[9.5px] font-black uppercase tracking-wider"
+                            style={{ color: meta.text }}
+                          >
+                            {meta.label.split(" ")[0]} ({cards.length}):
+                          </span>
+                          {cards.map((c) => (
+                            <span
+                              key={c.id}
+                              title={`${c.name} — ${c.shortEffect}`}
+                              className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-extrabold text-espresso shadow-sm"
+                            >
+                              {c.name}{" "}
+                              <span style={{ color: meta.text }} className="font-black">
+                                ({c.shortEffect})
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             </section>
@@ -993,7 +1022,7 @@ export function DawnspireOverlay({
 
       {/* ==================== KINGDOM INSPECTOR MODAL ==================== */}
       {inspectedPlayer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-espresso/50 p-4 backdrop-blur-sm">
+        <Dialog className="choice-dialog" label="Realm details" onClose={() => setInspectPlayerId(null)}>
           <div className="flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 p-5 shadow-cozy">
             <div className="flex items-center justify-between gap-2 border-b border-oat-200 pb-3">
               <div>
@@ -1008,6 +1037,7 @@ export function DawnspireOverlay({
               </div>
               <button
                 type="button"
+                aria-label="Close realm details"
                 onClick={() => setInspectPlayerId(null)}
                 className="rounded-xl p-1 text-espresso-muted hover:bg-oat-200"
               >
@@ -1058,7 +1088,7 @@ export function DawnspireOverlay({
               )}
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* ==================== TABLE CHAT DRAWER ==================== */}
@@ -1066,7 +1096,7 @@ export function DawnspireOverlay({
         <div className="fixed bottom-3 right-3 z-50 flex h-72 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy">
           <div className="flex items-center justify-between border-b border-oat-200 px-3.5 py-2">
             <span className="text-xs font-black text-espresso">Dawnspire Table Chat</span>
-            <button
+            <button aria-label="Close chat"
               type="button"
               onClick={() => setShowChat(false)}
               className="rounded-lg p-1 text-espresso-muted hover:bg-oat-200"
@@ -1109,6 +1139,7 @@ export function DawnspireOverlay({
             className="flex gap-1.5 border-t border-oat-200 p-2"
           >
             <input
+              aria-label="Chat message"
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
@@ -1117,7 +1148,7 @@ export function DawnspireOverlay({
               className="flex-1 rounded-xl border border-oat-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-[#8B3A62]"
             />
             <button
-              type="submit"
+              type="submit" aria-label="Send chat message"
               className="rounded-xl bg-[#8B3A62] p-2 text-white hover:brightness-110"
             >
               <Send className="h-3.5 w-3.5" />
@@ -1128,98 +1159,30 @@ export function DawnspireOverlay({
 
       {/* ==================== FINAL 7-CATEGORY SCOREBOARD MODAL ==================== */}
       {publicState.phase === "FINISHED" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-espresso/60 p-3 backdrop-blur-sm">
-          <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border-2 border-amberwarm-400 bg-oat-50 p-5 shadow-cozy">
-            <div className="text-center">
-              <Crown className="mx-auto h-10 w-10 text-amberwarm-600" />
-              <h2 className="mt-1 font-display text-2xl font-black text-espresso">
-                {results?.headline ?? "Dawnspire Complete!"}
-              </h2>
-              <p className="text-xs font-bold text-espresso-muted">
-                Final 7-Category Civilization Scoreboard (Tiebreaker: Most Gold)
-              </p>
-            </div>
-
-            <div className="mt-4 flex-1 overflow-x-auto overflow-y-auto rounded-2xl border border-oat-300 bg-white">
-              <table className="w-full min-w-[520px] text-left text-xs">
-                <thead className="bg-oat-100 text-[10.5px] font-black uppercase text-espresso-soft">
-                  <tr>
-                    <th className="px-3 py-2">Realm</th>
-                    <th className="px-2 py-2 text-center text-[#C7463E]">⚔ Mil</th>
-                    <th className="px-2 py-2 text-center text-[#B45309]">🪙 Gold</th>
-                    <th className="px-2 py-2 text-center text-[#8B3A62]">🏛 Wnd</th>
-                    <th className="px-2 py-2 text-center text-[#2D6BB0]">Blue</th>
-                    <th className="px-2 py-2 text-center text-[#D49523]">Yel</th>
-                    <th className="px-2 py-2 text-center text-[#7E3F8F]">Gld</th>
-                    <th className="px-2 py-2 text-center text-[#2E8A57]">Sci</th>
-                    <th className="px-3 py-2 text-right text-espresso">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-oat-200 font-bold">
-                  {[...publicState.players]
-                    .sort(
-                      (a, b) =>
-                        (b.finalScore?.total ?? 0) - (a.finalScore?.total ?? 0) ||
-                        b.coins - a.coins
-                    )
-                    .map((p) => {
-                      const s = p.finalScore ?? p.liveScoreEstimate;
-                      const isWinner = publicState.winnerIds.includes(p.userId);
-                      return (
-                        <tr
-                          key={p.userId}
-                          className={isWinner ? "bg-amberwarm-100/75" : undefined}
-                        >
-                          <td className="px-3 py-2.5">
-                            <div className="flex items-center gap-1.5 font-extrabold text-espresso">
-                              {isWinner && <Crown className="h-3.5 w-3.5 text-amberwarm-600" />}
-                              <span>{p.displayName}</span>
-                            </div>
-                            <div className="text-[10px] font-semibold text-espresso-muted">
-                              {p.wonder.name} · {p.coins}g
-                            </div>
-                          </td>
-                          <td className="px-2 py-2 text-center">{s.military}</td>
-                          <td className="px-2 py-2 text-center">{s.treasury}</td>
-                          <td className="px-2 py-2 text-center">{s.wonder}</td>
-                          <td className="px-2 py-2 text-center">{s.civic}</td>
-                          <td className="px-2 py-2 text-center">{s.commerce}</td>
-                          <td className="px-2 py-2 text-center">{s.guild}</td>
-                          <td className="px-2 py-2 text-center">{s.science}</td>
-                          <td className="px-3 py-2 text-right font-display text-base font-black text-espresso">
-                            {s.total}★
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-              {!isSpectator && (
-                <button
-                  type="button"
-                  onClick={() => roomRef.current?.send("game.rematch")}
-                  disabled={rematchStatus.votes.includes(myUserId)}
-                  className="inline-flex items-center gap-1.5 rounded-2xl bg-[#8B3A62] px-5 py-2.5 font-display text-sm font-black text-white shadow-sm transition hover:brightness-110 disabled:opacity-60"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  {rematchStatus.votes.includes(myUserId)
-                    ? `Voted Rematch (${rematchStatus.votes.length}/${rematchStatus.needed})`
-                    : "Play Again"}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onExitGame({ finished: true })}
-                className="rounded-2xl border-2 border-oat-300 bg-white px-5 py-2.5 font-display text-sm font-bold text-espresso hover:bg-oat-100"
-              >
-                Return to Café
-              </button>
-            </div>
-          </div>
-        </div>
+        <MatchResults
+          slug="dawnspire"
+          title={results?.headline ?? "Dawnspire complete"}
+          summary="Gold breaks a tie. Expand a realm to see its seven scoring categories."
+          rows={[...publicState.players]
+            .sort((a, b) => (b.finalScore?.total ?? 0) - (a.finalScore?.total ?? 0) || b.coins - a.coins)
+            .map(p => {
+              const s = p.finalScore ?? p.liveScoreEstimate;
+              return {
+                id: p.userId, name: p.displayName, winner: publicState.winnerIds.includes(p.userId),
+                score: `${s.total} ★`, detail: `${p.wonder.name} · ${p.coins} gold`,
+                breakdown: {
+                  Military: s.military, Treasury: s.treasury, Wonder: s.wonder, Civic: s.civic,
+                  Commerce: s.commerce, Guild: s.guild, Science: s.science,
+                },
+              };
+            })}
+          myUserId={myUserId}
+          isSpectator={isSpectator}
+          votes={rematchStatus.votes}
+          needed={rematchStatus.needed}
+          onRematch={() => roomRef.current?.send("game.rematch")}
+          onExit={() => onExitGame({ finished: true })}
+        />
       )}
 
       {/* ==================== 6-STEP SPOTLIGHT QUICK TOUR ==================== */}

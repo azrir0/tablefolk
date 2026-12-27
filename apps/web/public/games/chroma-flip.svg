@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#251A2B"/>
+      <stop offset="50%" stop-color="#3E243D"/>
+      <stop offset="100%" stop-color="#1E3548"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="400" fill="url(#bg)"/>
+  <!-- Glowing Direction Ring -->
+  <ellipse cx="300" cy="200" rx="228" ry="142" fill="none" stroke="#FDE68A" stroke-opacity="0.32" stroke-width="10" stroke-dasharray="28 18"/>
+  <!-- 4 Vibrant Colorblind-Safe Cards -->
+  <g transform="translate(88 108) rotate(-20 55 82)">
+    <rect width="110" height="164" rx="16" fill="#E04F45" stroke="#FFF9EE" stroke-width="5"/>
+    <ellipse cx="55" cy="82" rx="34" ry="52" fill="#FFF9EE" fill-opacity="0.22" transform="rotate(20 55 82)"/>
+    <polygon points="55,52 79,82 55,112 31,82" fill="#FFF9EE"/>
+  </g>
+  <g transform="translate(182 88) rotate(-7 55 82)">
+    <rect width="110" height="164" rx="16" fill="#3B82F6" stroke="#FFF9EE" stroke-width="5"/>
+    <circle cx="55" cy="82" r="26" fill="#FFF9EE"/>
+  </g>
+  <g transform="translate(304 88) rotate(8 55 82)">
+    <rect width="110" height="164" rx="16" fill="#28965A" stroke="#FFF9EE" stroke-width="5"/>
+    <polygon points="55,52 83,106 27,106" fill="#FFF9EE"/>
+  </g>
+  <g transform="translate(398 112) rotate(22 55 82)">
+    <rect width="110" height="164" rx="16" fill="#F4B93B" stroke="#FFF9EE" stroke-width="5"/>
+    <polygon points="55,50 63,72 86,74 68,89 74,112 55,98 36,112 42,89 24,74 47,72" fill="#FFF9EE"/>
+  </g>
+  <!-- Center Wild +4 Badge -->
+  <g transform="translate(240 132)">
+    <rect width="120" height="172" rx="18" fill="#1F1724" stroke="#FFFDF6" stroke-width="6"/>
+    <circle cx="44" cy="66" r="20" fill="#E04F45"/>
+    <circle cx="76" cy="66" r="20" fill="#3B82F6"/>
+    <circle cx="44" cy="98" r="20" fill="#28965A"/>
+    <circle cx="76" cy="98" r="20" fill="#F4B93B"/>
+    <circle cx="60" cy="82" r="16" fill="#FFFDF6" stroke="#1F1724" stroke-width="3"/>
+    <text x="60" y="148" text-anchor="middle" font-family="system-ui, sans-serif" font-size="24" font-weight="900" fill="#FDE68A">+4</text>
+  </g>
+</svg>

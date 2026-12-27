@@ -13,6 +13,12 @@ export type GameIconName =
   | "game-harbor"
   | "game-dawnspire"
   | "game-lantern"
+  | "game-promenade"
+  | "game-deeds"
+  | "game-chroma"
+  | "game-sketch"
+  | "game-bistro"
+  | "game-skillet"
   // Treasure Trails Tools (1-to-1 shared between player gear slots & Break/Fix cards)
   | "tool-lantern"
   | "tool-compass"
@@ -85,6 +91,36 @@ export type GameIconName =
   | "lw-mole"
   | "lw-spyglass"
   | "lw-commander"
+  // Grand Promenade (Boulevard Board Game)
+  | "gp-hotel"
+  | "gp-auction"
+  | "gp-tram"
+  | "gp-gazette"
+  // Gilded Deeds (Fast Set-Collecting Card Game)
+  | "gd-dealbreaker"
+  | "gd-nodeal"
+  | "gd-bank"
+  | "gd-wild"
+  // Chroma Flip (Color & Action Card Party)
+  | "cf-stack"
+  | "cf-wild"
+  | "cf-reverse"
+  | "cf-megaphone"
+  // Sketch Relay (Drawing & Telephone Studio)
+  | "sr-brush"
+  | "sr-bucket"
+  | "sr-flipbook"
+  | "sr-album"
+  // Bistro Pass (Co-op Circular Kitchen)
+  | "bp-dish"
+  | "bp-pass"
+  | "bp-prep"
+  | "bp-heart"
+  // Skillet Rush (Procedural Co-op & Mirrored Versus Kitchen)
+  | "srush-skillet"
+  | "srush-plate"
+  | "srush-fire"
+  | "srush-dash"
   // Universal Tabletop Tokens & Café UI
   | "coin-gold"
   | "star-gold"
@@ -155,6 +191,12 @@ export function gameSlugToIconName(slug: string): GameIconName {
   if (slug === "harborreach") return "game-harbor";
   if (slug === "dawnspire") return "game-dawnspire";
   if (slug === "lantern-watch") return "game-lantern";
+  if (slug === "grand-promenade") return "game-promenade";
+  if (slug === "gilded-deeds") return "game-deeds";
+  if (slug === "chroma-flip") return "game-chroma";
+  if (slug === "sketch-relay") return "game-sketch";
+  if (slug === "bistro-pass") return "game-bistro";
+  if (slug === "skillet-rush") return "game-skillet";
   return "game-trails";
 }
 
@@ -1180,6 +1222,308 @@ export function renderIconArt(name: GameIconName): React.ReactNode {
         </g>
       );
 
+    /* ===================== GRAND PROMENADE (BOULEVARD TYCOON) ===================== */
+    case "game-promenade":
+      return (
+        <g>
+          <rect x="3" y="3" width="26" height="26" rx="7" fill="#2B6E5B" stroke={INK} strokeWidth="2" />
+          <rect x="6.5" y="13" width="19" height="12.5" rx="1.8" fill="#FFF4D8" stroke={INK} strokeWidth="1.6" />
+          <path d="M5.5 13.5L16 6.5L26.5 13.5H5.5Z" fill="#D9594C" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <rect x="9.5" y="16" width="3.5" height="4" rx="0.8" fill="#F4C145" stroke={INK} strokeWidth="1.1" />
+          <rect x="19" y="16" width="3.5" height="4" rx="0.8" fill="#F4C145" stroke={INK} strokeWidth="1.1" />
+          <path d="M14 25.5V19.5C14 18.4 14.9 17.5 16 17.5C17.1 17.5 18 18.4 18 19.5V25.5Z" fill="#7A4E33" stroke={INK} strokeWidth="1.2" />
+        </g>
+      );
+
+    case "gp-hotel":
+      return (
+        <g>
+          <rect x="6" y="8" width="20" height="19" rx="2.5" fill="#D9483B" stroke={INK} strokeWidth="1.9" />
+          <path d="M9.5 8V5.5H22.5V8" fill="#F4C145" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <rect x="9" y="11.5" width="3.5" height="3.5" rx="0.7" fill="#FFF8E1" />
+          <rect x="14.25" y="11.5" width="3.5" height="3.5" rx="0.7" fill="#FFF8E1" />
+          <rect x="19.5" y="11.5" width="3.5" height="3.5" rx="0.7" fill="#FFF8E1" />
+          <rect x="9" y="17" width="3.5" height="3.5" rx="0.7" fill="#FFF8E1" />
+          <rect x="19.5" y="17" width="3.5" height="3.5" rx="0.7" fill="#FFF8E1" />
+          <rect x="14" y="19" width="4" height="8" rx="1" fill="#F4C145" stroke={INK} strokeWidth="1.3" />
+        </g>
+      );
+
+    case "gp-auction":
+      return (
+        <g>
+          <circle cx="16" cy="16" r="12.5" fill="#FEF3C7" stroke={INK} strokeWidth="1.9" />
+          <path d="M10.5 12L17 5.5L22.5 11L16 17.5Z" fill="#B86B35" stroke={INK} strokeWidth="1.7" strokeLinejoin="round" />
+          <path d="M14.5 16L8 22.5" stroke="#7A4E33" strokeWidth="3.2" strokeLinecap="round" />
+          <rect x="14" y="21.5" width="11" height="3.2" rx="1.4" fill="#2B6E5B" stroke={INK} strokeWidth="1.5" />
+        </g>
+      );
+
+    case "gp-tram":
+      return (
+        <g>
+          <rect x="7" y="7" width="18" height="16" rx="4" fill="#3A7CC4" stroke={INK} strokeWidth="1.9" />
+          <rect x="10" y="10.5" width="12" height="6" rx="1.5" fill="#E0F2FE" stroke={INK} strokeWidth="1.3" />
+          <circle cx="11" cy="19.8" r="1.4" fill="#FDE047" />
+          <circle cx="21" cy="19.8" r="1.4" fill="#FDE047" />
+          <path d="M11 23L9 27M21 23L23 27M13 4.5H19M16 4.5V7" stroke={INK} strokeWidth="1.8" strokeLinecap="round" />
+        </g>
+      );
+
+    case "gp-gazette":
+      return (
+        <g>
+          <rect x="5.5" y="6" width="21" height="20" rx="3" fill="#FFF8EC" stroke={INK} strokeWidth="1.9" />
+          <rect x="8.5" y="9" width="15" height="3.5" rx="1" fill="#2B6E5B" />
+          <rect x="8.5" y="15" width="6.5" height="7.5" rx="1" fill="#F4C145" stroke={INK} strokeWidth="1.1" />
+          <path d="M17.5 16H23M17.5 19H23M17.5 22H21.5" stroke="#7A4E33" strokeWidth="1.6" strokeLinecap="round" />
+        </g>
+      );
+
+    /* ===================== GILDED DEEDS (FAST CARD DUEL) ===================== */
+    case "game-deeds":
+      return (
+        <g>
+          <rect x="3" y="3" width="26" height="26" rx="7" fill="#A85D1F" stroke={INK} strokeWidth="2" />
+          <rect x="7" y="9" width="12" height="15.5" rx="2.2" fill="#FFF8EC" stroke={INK} strokeWidth="1.5" transform="rotate(-8 13 17)" />
+          <rect x="13" y="7.5" width="12.5" height="16.5" rx="2.2" fill="#FFFBF2" stroke={INK} strokeWidth="1.6" />
+          <rect x="14.6" y="9.2" width="9.3" height="4" rx="1" fill="#28965A" />
+          <path d="M19.2 15.5V21M17 17.5H21.5" stroke="#B45309" strokeWidth="1.8" strokeLinecap="round" />
+        </g>
+      );
+
+    case "gd-dealbreaker":
+      return (
+        <g>
+          <circle cx="16" cy="16" r="12.5" fill="#7C2D12" stroke={INK} strokeWidth="1.9" />
+          <path d="M17.5 5.5L9.5 17H15.5L14.5 26.5L22.5 15H16.5L17.5 5.5Z" fill="#FDE047" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+        </g>
+      );
+
+    case "gd-nodeal":
+      return (
+        <g>
+          <path d="M16 4.5L25.5 8.5V15.5C25.5 21.2 21.3 25.4 16 27.5C10.7 25.4 6.5 21.2 6.5 15.5V8.5L16 4.5Z" fill="#D9483B" stroke={INK} strokeWidth="1.9" strokeLinejoin="round" />
+          <path d="M11.5 11.5L20.5 20.5M20.5 11.5L11.5 20.5" stroke="#FFF8EC" strokeWidth="2.8" strokeLinecap="round" />
+        </g>
+      );
+
+    case "gd-bank":
+      return (
+        <g>
+          <rect x="4.5" y="9" width="23" height="14" rx="3" fill="#4E9A6F" stroke={INK} strokeWidth="1.9" />
+          <rect x="7.5" y="11.8" width="17" height="8.4" rx="1.6" fill="#A7E3BF" stroke="#225D3B" strokeWidth="1.1" />
+          <circle cx="16" cy="16" r="3.4" fill="#F4C145" stroke={INK} strokeWidth="1.3" />
+        </g>
+      );
+
+    case "gd-wild":
+      return (
+        <g>
+          <rect x="6.5" y="4.5" width="19" height="23" rx="3.2" fill="#FFF8EC" stroke={INK} strokeWidth="1.9" />
+          <path d="M8.5 7.5H23.5V12.5H8.5Z" fill="#D9483B" />
+          <path d="M8.5 12.5H23.5V17.5H8.5Z" fill="#F4C145" />
+          <path d="M8.5 17.5H23.5V22.5H8.5Z" fill="#28965A" />
+          <path d="M8.5 22.5H23.5V25H8.5Z" fill="#3A7CC4" />
+          <circle cx="16" cy="16" r="3.2" fill="#FFFDF5" stroke={INK} strokeWidth="1.4" />
+        </g>
+      );
+
+    /* ===================== CHROMA FLIP (COLOR & ACTION PARTY) ===================== */
+    case "game-chroma":
+      return (
+        <g>
+          <rect x="3" y="3" width="26" height="26" rx="7" fill="#2A1F2D" stroke={INK} strokeWidth="2" />
+          <path d="M16 6A10 10 0 0 1 26 16H16Z" fill="#E04F45" />
+          <path d="M26 16A10 10 0 0 1 16 26V16Z" fill="#3B82F6" />
+          <path d="M16 26A10 10 0 0 1 6 16H16Z" fill="#28965A" />
+          <path d="M6 16A10 10 0 0 1 16 6V16Z" fill="#F4B93B" />
+          <circle cx="16" cy="16" r="10" stroke={INK} strokeWidth="1.8" />
+          <circle cx="16" cy="16" r="4.2" fill="#FFF8EC" stroke={INK} strokeWidth="1.6" />
+        </g>
+      );
+
+    case "cf-stack":
+      return (
+        <g>
+          <rect x="5" y="9" width="13" height="17" rx="2.5" fill="#E04F45" stroke={INK} strokeWidth="1.7" />
+          <rect x="13" y="5.5" width="14" height="18.5" rx="2.5" fill="#F4B93B" stroke={INK} strokeWidth="1.8" />
+          <path d="M20 11.5V18.5M16.5 15H23.5" stroke={INK} strokeWidth="2.4" strokeLinecap="round" />
+        </g>
+      );
+
+    case "cf-wild":
+      return (
+        <g>
+          <rect x="6" y="4.5" width="20" height="23" rx="3.5" fill="#261D29" stroke={INK} strokeWidth="1.9" />
+          <circle cx="13" cy="12.5" r="3.4" fill="#E04F45" />
+          <circle cx="19" cy="12.5" r="3.4" fill="#3B82F6" />
+          <circle cx="13" cy="19.5" r="3.4" fill="#28965A" />
+          <circle cx="19" cy="19.5" r="3.4" fill="#F4B93B" />
+          <circle cx="16" cy="16" r="2.2" fill="#FFFDF6" stroke={INK} strokeWidth="1.2" />
+        </g>
+      );
+
+    case "cf-reverse":
+      return (
+        <g>
+          <circle cx="16" cy="16" r="12.5" fill="#28965A" stroke={INK} strokeWidth="1.9" />
+          <path d="M10.5 13C12 9.8 16.5 8.8 20 11.2L22 9.2V14.5H16.8L18.4 12.8C16 11.4 13.2 12 12.2 14.2" fill="#FFF8EC" />
+          <path d="M21.5 19C20 22.2 15.5 23.2 12 20.8L10 22.8V17.5H15.2L13.6 19.2C16 20.6 18.8 20 19.8 17.8" fill="#FFF8EC" />
+        </g>
+      );
+
+    case "cf-megaphone":
+      return (
+        <g>
+          <circle cx="16" cy="16" r="12.5" fill="#FEF3C7" stroke={INK} strokeWidth="1.9" />
+          <path d="M8 14.5H12.5L21 9.5V22.5L12.5 17.5H8V14.5Z" fill="#E04F45" stroke={INK} strokeWidth="1.7" strokeLinejoin="round" />
+          <path d="M11 17.5L12.5 23" stroke={INK} strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M23.5 13L25.5 12M24 16H26.5M23.5 19L25.5 20" stroke="#D97706" strokeWidth="1.8" strokeLinecap="round" />
+        </g>
+      );
+
+    /* ===================== SKETCH RELAY (DRAWING STUDIO) ===================== */
+    case "game-sketch":
+      return (
+        <g>
+          <rect x="3" y="3" width="26" height="26" rx="7" fill="#6E46A8" stroke={INK} strokeWidth="2" />
+          <rect x="7" y="7.5" width="18" height="17" rx="2.5" fill="#FFF9EE" stroke={INK} strokeWidth="1.6" />
+          <path d="M10 19.5C12 14 15.5 19.5 18 14.5C19.5 11.8 21.5 13 22 15" stroke="#E04F45" strokeWidth="2" strokeLinecap="round" />
+          <path d="M18.5 9.5L24.5 15.5L21.5 18.5L15.5 12.5Z" fill="#F4C145" stroke={INK} strokeWidth="1.4" strokeLinejoin="round" />
+        </g>
+      );
+
+    case "sr-brush":
+      return (
+        <g>
+          <path d="M7.5 24.5C9.5 20.5 12.5 18 15.5 18C15.5 21 13 24 7.5 24.5Z" fill="#6E46A8" stroke={INK} strokeWidth="1.7" strokeLinejoin="round" />
+          <path d="M14.5 17.5L23.5 7.5L26 10L17 20Z" fill="#F4C145" stroke={INK} strokeWidth="1.7" strokeLinejoin="round" />
+        </g>
+      );
+
+    case "sr-bucket":
+      return (
+        <g>
+          <path d="M9 14L16 7L23 14L16 21Z" fill="#3B82F6" stroke={INK} strokeWidth="1.9" strokeLinejoin="round" />
+          <path d="M23 16.5C23 16.5 26 20 26 22.2C26 23.8 24.7 25 23 25C21.3 25 20 23.8 20 22.2C20 20 23 16.5 23 16.5Z" fill="#F4B93B" stroke={INK} strokeWidth="1.5" />
+          <path d="M12.5 10.5L16 14" stroke="#E0F2FE" strokeWidth="1.8" strokeLinecap="round" />
+        </g>
+      );
+
+    case "sr-flipbook":
+      return (
+        <g>
+          <rect x="5" y="9" width="16" height="17" rx="2.5" fill="#DDD6FE" stroke={INK} strokeWidth="1.7" />
+          <rect x="8.5" y="7" width="16" height="17" rx="2.5" fill="#EDE9FE" stroke={INK} strokeWidth="1.7" />
+          <rect x="12" y="5" width="15" height="17" rx="2.5" fill="#FFFDF6" stroke={INK} strokeWidth="1.8" />
+          <polygon points="17.5,10 23.5,13.5 17.5,17" fill="#6E46A8" />
+        </g>
+      );
+
+    case "sr-album":
+      return (
+        <g>
+          <rect x="5" y="6.5" width="22" height="19" rx="3" fill="#FFF8EC" stroke={INK} strokeWidth="1.9" />
+          <rect x="8" y="9.5" width="16" height="10" rx="1.5" fill="#BAE6FD" stroke={INK} strokeWidth="1.3" />
+          <path d="M8.5 19L13 14L16.5 17L19.5 13.5L23.5 19Z" fill="#529B76" />
+          <circle cx="19.5" cy="12" r="1.6" fill="#FDE047" />
+          <path d="M10 22.5H22" stroke="#6E46A8" strokeWidth="2" strokeLinecap="round" />
+        </g>
+      );
+
+    /* ===================== BISTRO PASS (CO-OP KITCHEN) ===================== */
+    case "game-bistro":
+      return (
+        <g>
+          <rect x="3" y="3" width="26" height="26" rx="7" fill="#C85A32" stroke={INK} strokeWidth="2" />
+          <path d="M10 15C8 15 7 13.2 7.5 11.5C8 9.8 9.8 9 11.4 9.6C12.2 7.5 14 6.5 16 6.5C18 6.5 19.8 7.5 20.6 9.6C22.2 9 24 9.8 24.5 11.5C25 13.2 24 15 22 15V19H10V15Z" fill="#FFFDF7" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <rect x="9.5" y="19" width="13" height="4.5" rx="1.2" fill="#F4C145" stroke={INK} strokeWidth="1.5" />
+        </g>
+      );
+
+    case "bp-dish":
+      return (
+        <g>
+          <ellipse cx="16" cy="21" rx="12" ry="4.5" fill="#FFF8EC" stroke={INK} strokeWidth="1.9" />
+          <path d="M7.5 20C7.5 13.5 11.2 9.5 16 9.5C20.8 9.5 24.5 13.5 24.5 20H7.5Z" fill="#F4C145" stroke={INK} strokeWidth="1.9" strokeLinejoin="round" />
+          <circle cx="16" cy="7.8" r="2" fill="#FFF8EC" stroke={INK} strokeWidth="1.6" />
+        </g>
+      );
+
+    case "bp-pass":
+      return (
+        <g>
+          <circle cx="16" cy="16" r="12.5" fill="#E1F5E7" stroke={INK} strokeWidth="1.9" />
+          <path d="M7.5 13H22.5M18.5 9L23 13L18.5 17" stroke="#28965A" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M24.5 19.5H9.5M13.5 15.5L9 19.5L13.5 23.5" stroke="#C85A32" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+      );
+
+    case "bp-prep":
+      return (
+        <g>
+          <circle cx="16" cy="16" r="12.5" fill="#FEF3C7" stroke={INK} strokeWidth="1.9" />
+          <path d="M8.5 21.5L19.5 10.5C21.5 12.5 22.5 15 20 17.5L12.5 25L8.5 21.5Z" fill="#CBD5E1" stroke={INK} strokeWidth="1.7" strokeLinejoin="round" />
+          <path d="M18 12L23 7" stroke="#92400E" strokeWidth="3.2" strokeLinecap="round" />
+        </g>
+      );
+
+    case "bp-heart":
+      return (
+        <g>
+          <path d="M16 26.5C16 26.5 5.5 20 5.5 12.8C5.5 9.2 8.2 6.5 11.5 6.5C13.6 6.5 15.2 7.7 16 9.3C16.8 7.7 18.4 6.5 20.5 6.5C23.8 6.5 26.5 9.2 26.5 12.8C26.5 20 16 26.5 16 26.5Z" fill="#D9483B" stroke={INK} strokeWidth="2" strokeLinejoin="round" />
+          <path d="M16 12L17.4 14.9L20.5 15.3L18.2 17.4L18.8 20.5L16 19L13.2 20.5L13.8 17.4L11.5 15.3L14.6 14.9Z" fill="#FDE047" />
+        </g>
+      );
+
+    /* ===================== SKILLET RUSH (PROCEDURAL KITCHEN) ===================== */
+    case "game-skillet":
+      return (
+        <g>
+          <rect x="3" y="3" width="26" height="26" rx="7" fill="#D94826" stroke={INK} strokeWidth="2" />
+          <path d="M12 12C12 8.8 14.2 7 15.5 5.5C17 7.8 18 9.2 17.5 12C18.8 10.6 19.6 9.5 19.8 8C21.5 9.8 21.8 12.5 20 14.5H12Z" fill="#FDE047" />
+          <circle cx="14" cy="18.5" r="7" fill="#3B3330" stroke={INK} strokeWidth="1.8" />
+          <circle cx="14" cy="18.5" r="4.2" fill="#B8562C" />
+          <path d="M20.5 18.5H26.5" stroke={INK} strokeWidth="3.2" strokeLinecap="round" />
+        </g>
+      );
+
+    case "srush-skillet":
+      return (
+        <g>
+          <circle cx="13.5" cy="18" r="8.5" fill="#4B4440" stroke={INK} strokeWidth="2" />
+          <circle cx="13.5" cy="18" r="5.5" fill="#E07A45" stroke={INK} strokeWidth="1.3" />
+          <path d="M21.5 18H28" stroke={INK} strokeWidth="3.5" strokeLinecap="round" />
+          <path d="M10.5 8.5C10.5 6.5 12 6 12 4.5M15.5 8.5C15.5 6.5 17 6 17 4.5" stroke="#F59E0B" strokeWidth="2" strokeLinecap="round" />
+        </g>
+      );
+
+    case "srush-plate":
+      return (
+        <g>
+          <circle cx="16" cy="17" r="11" fill="#FFFDF7" stroke={INK} strokeWidth="2" />
+          <circle cx="16" cy="17" r="7" fill="#F3EFE6" stroke="#CBBBA0" strokeWidth="1.4" />
+          <path d="M12.5 17L15 19.5L20 14" stroke="#28965A" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+      );
+
+    case "srush-fire":
+      return (
+        <g>
+          <path d="M16 4.5C19.5 9 24.5 12.8 24.5 19C24.5 23.8 20.8 27.5 16 27.5C11.2 27.5 7.5 23.8 7.5 19C7.5 14.5 10.5 11.5 12 9.5C12.2 12 13.5 13 14.5 12.5C14 9 14.8 6.5 16 4.5Z" fill="#EF4444" stroke={INK} strokeWidth="1.9" strokeLinejoin="round" />
+          <path d="M16 14C18 16.5 19.5 18.5 19.5 21C19.5 23 17.9 24.5 16 24.5C14.1 24.5 12.5 23 12.5 21C12.5 18.5 14 16.5 16 14Z" fill="#FDE047" />
+        </g>
+      );
+
+    case "srush-dash":
+      return (
+        <g>
+          <circle cx="16" cy="16" r="12.5" fill="#FEF3C7" stroke={INK} strokeWidth="1.9" />
+          <path d="M18 6.5L10.5 17H16.5L14 25.5L22.5 14.5H16.5L18 6.5Z" fill="#F59E0B" stroke={INK} strokeWidth="1.7" strokeLinejoin="round" />
+        </g>
+      );
+
     /* ===================== UNIVERSAL TABLETOP TOKENS ===================== */
     case "coin-gold":
       return (
@@ -1492,6 +1836,36 @@ const TUTORIAL_ICON_MAP: Record<string, GameIconName> = {
   "lw-mole": "lw-mole",
   "lw-spyglass": "lw-spyglass",
   "lw-commander": "lw-commander",
+  "game-promenade": "game-promenade",
+  "gp-hotel": "gp-hotel",
+  "gp-auction": "gp-auction",
+  "gp-tram": "gp-tram",
+  "gp-gazette": "gp-gazette",
+  "game-deeds": "game-deeds",
+  "gd-dealbreaker": "gd-dealbreaker",
+  "gd-nodeal": "gd-nodeal",
+  "gd-bank": "gd-bank",
+  "gd-wild": "gd-wild",
+  "game-chroma": "game-chroma",
+  "cf-stack": "cf-stack",
+  "cf-wild": "cf-wild",
+  "cf-reverse": "cf-reverse",
+  "cf-megaphone": "cf-megaphone",
+  "game-sketch": "game-sketch",
+  "sr-brush": "sr-brush",
+  "sr-bucket": "sr-bucket",
+  "sr-flipbook": "sr-flipbook",
+  "sr-album": "sr-album",
+  "game-bistro": "game-bistro",
+  "bp-dish": "bp-dish",
+  "bp-pass": "bp-pass",
+  "bp-prep": "bp-prep",
+  "bp-heart": "bp-heart",
+  "game-skillet": "game-skillet",
+  "srush-skillet": "srush-skillet",
+  "srush-plate": "srush-plate",
+  "srush-fire": "srush-fire",
+  "srush-dash": "srush-dash",
   boulder: "boulder",
   "action-peek-vault": "action-peek-vault",
   "action-blast-tile": "action-blast-tile",

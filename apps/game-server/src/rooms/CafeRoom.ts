@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import colyseus, { type Client } from "colyseus";
 const { Room, matchMaker } = colyseus;
+import { z } from "zod";
 import { eq, gameCatalogue, getDb } from "@tablefolk/db";
 import {
   COZY_CAFE_MAP,
@@ -22,6 +23,7 @@ import {
   abortGameRoom,
   clearActiveGameForUser,
   getActiveGameForUser,
+  getTeamVoiceChannel,
   registerCafeRoom,
   registerPrivateCafeCode,
   unregisterCafeRoom,
@@ -29,6 +31,25 @@ import {
 import { CafeRoomState, PlayerSchema, SeatSchema, TableSchema } from "./CafeState.js";
 
 const BOT_NAMES = ["Barista Bean", "Maple Fox", "Matcha Bot", "Latte Owl", "Scone Bear"];
+
+const PLAYABLE_GAME_LIMITS: Record<
+  string,
+  { title: string; minPlayers: number; maxPlayers: number; tutorialBots: number }
+> = {
+  "treasure-trails": { title: "Treasure Trails", minPlayers: 3, maxPlayers: 8, tutorialBots: 3 },
+  hearthvale: { title: "Hearthvale", minPlayers: 2, maxPlayers: 5, tutorialBots: 1 },
+  "velvet-masque": { title: "Velvet Masque", minPlayers: 3, maxPlayers: 8, tutorialBots: 3 },
+  "sunstone-guild": { title: "Sunstone Guild", minPlayers: 2, maxPlayers: 4, tutorialBots: 1 },
+  harborreach: { title: "Harborreach", minPlayers: 2, maxPlayers: 4, tutorialBots: 1 },
+  dawnspire: { title: "Dawnspire", minPlayers: 2, maxPlayers: 7, tutorialBots: 2 },
+  "lantern-watch": { title: "Lantern Watch", minPlayers: 4, maxPlayers: 8, tutorialBots: 4 },
+  "grand-promenade": { title: "Grand Promenade", minPlayers: 2, maxPlayers: 6, tutorialBots: 3 },
+  "gilded-deeds": { title: "Gilded Deeds", minPlayers: 2, maxPlayers: 5, tutorialBots: 2 },
+  "chroma-flip": { title: "Chroma Flip", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
+  "sketch-relay": { title: "Sketch Relay", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
+  "bistro-pass": { title: "Bistro Pass", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
+  "skillet-rush": { title: "Skillet Rush", minPlayers: 2, maxPlayers: 4, tutorialBots: 1 },
+};
 
 const BAD_WORDS = ["slur", "idiot", "stupid"]; // Minimal MVP profanity filter placeholder
 
@@ -58,9 +79,34 @@ interface AuthedClientData {
   isGuest: boolean;
 }
 
+interface VoicePeerEntry {
+  sessionId: string;
+  userId: string;
+  displayName: string;
+  channelId: string;
+  muted: boolean;
+  speaking: boolean;
+}
+
+const VoiceJoinPayloadSchema = z.object({
+  channelId: z.string().trim().min(1).max(96),
+  muted: z.boolean().optional(),
+});
+
+const VoiceSignalPayloadSchema = z.object({
+  targetSessionId: z.string().trim().min(1).max(64),
+  data: z.unknown(),
+});
+
+const VoiceStatusPayloadSchema = z.object({
+  muted: z.boolean(),
+  speaking: z.boolean(),
+});
+
 export class CafeRoom extends Room<CafeRoomState> {
   private chatTimestamps = new Map<string, number[]>();
   private lastMoveAt = new Map<string, number>();
+  private voicePeers = new Map<string, VoicePeerEntry>();
   private privateExpireTimer: ReturnType<typeof setTimeout> | null = null;
 
   onCreate(options: CafeJoinOptions) {
@@ -210,6 +256,7 @@ export class CafeRoom extends Room<CafeRoomState> {
           this.releasePlayerSeat(existing, false);
         }
 
+        this.removeVoicePeer(sid);
         this.state.players.delete(sid);
         this.chatTimestamps.delete(sid);
         this.lastMoveAt.delete(sid);
@@ -259,6 +306,7 @@ export class CafeRoom extends Room<CafeRoomState> {
     }
 
     this.state.players.set(client.sessionId, player);
+    client.send("voice.summary", { countsByChannel: this.getVoiceCountsByChannel() });
 
     this.broadcast("player.joined", {
       sessionId: client.sessionId,
@@ -284,6 +332,7 @@ export class CafeRoom extends Room<CafeRoomState> {
     const currentPlayer = this.state.players.get(client.sessionId);
     if (!currentPlayer) return;
 
+    this.removeVoicePeer(client.sessionId);
     this.releasePlayerSeat(currentPlayer, false);
     this.state.players.delete(client.sessionId);
     this.chatTimestamps.delete(client.sessionId);
@@ -473,23 +522,12 @@ export class CafeRoom extends Room<CafeRoomState> {
 
       // If player walked over carrying a compatible game box, place it on the table!
       if (player.carryingGameSlug) {
-        if (player.carryingGameSlug === "lantern-watch" && table.capacity < 4) {
+        const carriedMeta = PLAYABLE_GAME_LIMITS[player.carryingGameSlug];
+        if (carriedMeta && table.capacity < carriedMeta.minPlayers) {
           client.send("cafe.notice", {
-            message: `${table.name} only fits ${table.capacity} players — Lantern Watch needs 4–8 seats!`,
+            message: `${table.name} only fits ${table.capacity} players — ${carriedMeta.title} needs ${carriedMeta.minPlayers}–${carriedMeta.maxPlayers} seats!`,
           });
-        } else if (
-          (player.carryingGameSlug === "treasure-trails" ||
-            player.carryingGameSlug === "velvet-masque") &&
-          table.capacity < 3
-        ) {
-          const title =
-            player.carryingGameSlug === "velvet-masque"
-              ? "Velvet Masque"
-              : "Treasure Trails";
-          client.send("cafe.notice", {
-            message: `${table.name} only fits ${table.capacity} players — ${title} needs 3–8 seats!`,
-          });
-        } else {
+        } else if (carriedMeta) {
           table.selectedGameSlug = player.carryingGameSlug;
           player.carryingGameSlug = "";
         }
@@ -514,34 +552,14 @@ export class CafeRoom extends Room<CafeRoomState> {
 
       const table = this.state.tables.get(parsed.data.tableId);
       if (!table || table.hostUserId !== player.userId || table.status === "IN_PROGRESS") return;
-      if (
-        parsed.data.gameSlug !== "treasure-trails" &&
-        parsed.data.gameSlug !== "hearthvale" &&
-        parsed.data.gameSlug !== "velvet-masque" &&
-        parsed.data.gameSlug !== "sunstone-guild" &&
-        parsed.data.gameSlug !== "harborreach" &&
-        parsed.data.gameSlug !== "dawnspire" &&
-        parsed.data.gameSlug !== "lantern-watch"
-      ) {
+      const meta = PLAYABLE_GAME_LIMITS[parsed.data.gameSlug];
+      if (!meta) {
         client.send("cafe.error", { message: "That board game is coming soon!" });
         return;
       }
-      if (parsed.data.gameSlug === "lantern-watch" && table.capacity < 4) {
+      if (table.capacity < meta.minPlayers) {
         client.send("cafe.error", {
-          message: "Lantern Watch requires a 4–8 seat table.",
-        });
-        return;
-      }
-      if (
-        (parsed.data.gameSlug === "treasure-trails" ||
-          parsed.data.gameSlug === "velvet-masque") &&
-        table.capacity < 3
-      ) {
-        client.send("cafe.error", {
-          message:
-            parsed.data.gameSlug === "velvet-masque"
-              ? "Velvet Masque requires a 3–8 seat table."
-              : "Treasure Trails requires a 3–8 seat table.",
+          message: `${meta.title} requires a ${meta.minPlayers}–${meta.maxPlayers} seat table.`,
         });
         return;
       }
@@ -604,14 +622,7 @@ export class CafeRoom extends Room<CafeRoomState> {
       if (!table || table.hostUserId !== player.userId || table.status === "IN_PROGRESS") return;
 
       const occupiedCount = table.seats.filter((s) => s.status !== "AVAILABLE").length;
-      const maxForGame =
-        table.selectedGameSlug === "sunstone-guild" || table.selectedGameSlug === "harborreach"
-          ? 4
-          : table.selectedGameSlug === "hearthvale"
-            ? 5
-            : table.selectedGameSlug === "dawnspire"
-              ? 7
-              : 8;
+      const maxForGame = PLAYABLE_GAME_LIMITS[table.selectedGameSlug]?.maxPlayers ?? 8;
       if (occupiedCount >= maxForGame) {
         client.send("cafe.error", {
           message: `This game supports up to ${maxForGame} players.`,
@@ -673,6 +684,15 @@ export class CafeRoom extends Room<CafeRoomState> {
         targetVP,
         wonderSide,
         watchMode,
+        promenadeMode,
+        setsToWin,
+        chromaMode,
+        chromaStacking,
+        chromaSevenZero,
+        sketchMode,
+        bistroMode,
+        skilletMode,
+        skilletShiftSeconds,
       } = parsed.data;
       const table = this.state.tables.get(tableId);
       if (!table || table.status === "IN_PROGRESS") return;
@@ -683,55 +703,17 @@ export class CafeRoom extends Room<CafeRoomState> {
       }
 
       const slug = table.selectedGameSlug;
-      if (
-        slug !== "treasure-trails" &&
-        slug !== "hearthvale" &&
-        slug !== "velvet-masque" &&
-        slug !== "sunstone-guild" &&
-        slug !== "harborreach" &&
-        slug !== "dawnspire" &&
-        slug !== "lantern-watch"
-      ) {
+      const gameMeta = PLAYABLE_GAME_LIMITS[slug];
+      if (!gameMeta) {
         client.send("cafe.error", {
-          message:
-            "Select Treasure Trails, Hearthvale, Velvet Masque, Sunstone Guild, Harborreach, Dawnspire, or Lantern Watch!",
+          message: "Please pick an available café game before starting!",
         });
         return;
       }
 
       const occupiedSeats = table.seats.filter((s) => s.status !== "AVAILABLE");
-      const minP =
-        slug === "lantern-watch"
-          ? 4
-          : slug === "hearthvale" ||
-              slug === "sunstone-guild" ||
-              slug === "harborreach" ||
-              slug === "dawnspire"
-            ? 2
-            : 3;
-      const maxP =
-        slug === "sunstone-guild" || slug === "harborreach"
-          ? 4
-          : slug === "hearthvale"
-            ? 5
-            : slug === "dawnspire"
-              ? 7
-              : 8;
+      const { minPlayers: minP, maxPlayers: maxP, title: gameTitle } = gameMeta;
       if (occupiedSeats.length < minP || occupiedSeats.length > maxP) {
-        const gameTitle =
-          slug === "hearthvale"
-            ? "Hearthvale"
-            : slug === "velvet-masque"
-              ? "Velvet Masque"
-              : slug === "sunstone-guild"
-                ? "Sunstone Guild"
-                : slug === "harborreach"
-                  ? "Harborreach"
-                  : slug === "dawnspire"
-                    ? "Dawnspire"
-                    : slug === "lantern-watch"
-                      ? "Lantern Watch"
-                      : "Treasure Trails";
         client.send("cafe.error", {
           message: `${gameTitle} needs ${minP}–${maxP} players (currently ${occupiedSeats.length}). Invite friends or adjust Practice Bots!`,
         });
@@ -822,17 +804,87 @@ export class CafeRoom extends Room<CafeRoomState> {
                         },
                         players: seatedPlayers,
                       })
-                    : await matchMaker.createRoom("game", {
-                        cafeRoomId: this.roomId,
-                        tableId: table.tableId,
-                        gameSlug: "treasure-trails",
-                        config: {
-                          totalRounds: rounds,
-                        turnSeconds,
-                        mysteryRoles,
-                      },
-                      players: seatedPlayers,
-                    });
+                    : slug === "grand-promenade"
+                      ? await matchMaker.createRoom("grand-promenade", {
+                          cafeRoomId: this.roomId,
+                          tableId: table.tableId,
+                          gameSlug: "grand-promenade",
+                          config: {
+                            mode: promenadeMode,
+                            targetNetWorth: promenadeMode === "classic" ? 4000 : 2500,
+                            turnSeconds,
+                          },
+                          players: seatedPlayers,
+                        })
+                      : slug === "gilded-deeds"
+                        ? await matchMaker.createRoom("gilded-deeds", {
+                            cafeRoomId: this.roomId,
+                            tableId: table.tableId,
+                            gameSlug: "gilded-deeds",
+                            config: {
+                              setsToWin,
+                              turnSeconds: Math.max(45, turnSeconds),
+                            },
+                            players: seatedPlayers,
+                          })
+                        : slug === "chroma-flip"
+                          ? await matchMaker.createRoom("chroma-flip", {
+                              cafeRoomId: this.roomId,
+                              tableId: table.tableId,
+                              gameSlug: "chroma-flip",
+                              config: {
+                                mode: chromaMode,
+                                stacking: chromaStacking,
+                                sevenZero: chromaSevenZero,
+                                turnSeconds,
+                              },
+                              players: seatedPlayers,
+                            })
+                          : slug === "sketch-relay"
+                            ? await matchMaker.createRoom("sketch-relay", {
+                                cafeRoomId: this.roomId,
+                                tableId: table.tableId,
+                                gameSlug: "sketch-relay",
+                                config: {
+                                  mode: sketchMode,
+                                  speed: "normal",
+                                  dynamicTimer: true,
+                                },
+                                players: seatedPlayers,
+                              })
+                            : slug === "bistro-pass"
+                              ? await matchMaker.createRoom("bistro-pass", {
+                                  cafeRoomId: this.roomId,
+                                  tableId: table.tableId,
+                                  gameSlug: "bistro-pass",
+                                  config: {
+                                    mode: bistroMode,
+                                    compassEnabled: bistroMode !== "chaos",
+                                  },
+                                  players: seatedPlayers,
+                                })
+                              : slug === "skillet-rush"
+                                ? await matchMaker.createRoom("skillet-rush", {
+                                    cafeRoomId: this.roomId,
+                                    tableId: table.tableId,
+                                    gameSlug: "skillet-rush",
+                                    config: {
+                                      mode: skilletMode,
+                                      shiftSeconds: skilletShiftSeconds,
+                                    },
+                                    players: seatedPlayers,
+                                  })
+                                : await matchMaker.createRoom("game", {
+                                  cafeRoomId: this.roomId,
+                                  tableId: table.tableId,
+                                  gameSlug: "treasure-trails",
+                                  config: {
+                                    totalRounds: rounds,
+                                    turnSeconds,
+                                    mysteryRoles,
+                                  },
+                                  players: seatedPlayers,
+                                });
 
       table.status = "IN_PROGRESS";
       table.activeGameRoomId = gameRoom.roomId;
@@ -870,14 +922,7 @@ export class CafeRoom extends Room<CafeRoomState> {
         clearActiveGameForUser(player.userId, prevActive.gameRoomId);
       }
 
-      const botCount =
-        slug === "lantern-watch"
-          ? 4
-          : slug === "treasure-trails" || slug === "velvet-masque"
-            ? 3
-            : slug === "dawnspire"
-              ? 2
-              : 1;
+      const botCount = PLAYABLE_GAME_LIMITS[slug]?.tutorialBots ?? 1;
 
       const tutorialPlayers = [
         {
@@ -944,17 +989,89 @@ export class CafeRoom extends Room<CafeRoomState> {
                         config: { mode: "oracle", turnSeconds: relaxedTurnSec },
                         players: tutorialPlayers,
                       })
-                    : await matchMaker.createRoom("game", {
-                        cafeRoomId: this.roomId,
-                        tableId: tutorialTableId,
-                        gameSlug: "treasure-trails",
-                        config: {
-                          totalRounds: 1,
-                          turnSeconds: relaxedTurnSec,
-                          mysteryRoles: false,
-                        },
-                        players: tutorialPlayers,
-                      });
+                    : slug === "grand-promenade"
+                      ? await matchMaker.createRoom("grand-promenade", {
+                          cafeRoomId: this.roomId,
+                          tableId: tutorialTableId,
+                          gameSlug: "grand-promenade",
+                          config: {
+                            mode: "quick",
+                            targetNetWorth: 2500,
+                            turnSeconds: relaxedTurnSec,
+                          },
+                          players: tutorialPlayers,
+                        })
+                      : slug === "gilded-deeds"
+                        ? await matchMaker.createRoom("gilded-deeds", {
+                            cafeRoomId: this.roomId,
+                            tableId: tutorialTableId,
+                            gameSlug: "gilded-deeds",
+                            config: {
+                              setsToWin: 3,
+                              turnSeconds: relaxedTurnSec,
+                              reactionSeconds: 40,
+                            },
+                            players: tutorialPlayers,
+                          })
+                        : slug === "chroma-flip"
+                          ? await matchMaker.createRoom("chroma-flip", {
+                              cafeRoomId: this.roomId,
+                              tableId: tutorialTableId,
+                              gameSlug: "chroma-flip",
+                              config: {
+                                mode: "quick",
+                                stacking: true,
+                                sevenZero: false,
+                                turnSeconds: relaxedTurnSec,
+                              },
+                              players: tutorialPlayers,
+                            })
+                          : slug === "sketch-relay"
+                            ? await matchMaker.createRoom("sketch-relay", {
+                                cafeRoomId: this.roomId,
+                                tableId: tutorialTableId,
+                                gameSlug: "sketch-relay",
+                                config: {
+                                  mode: "telephone",
+                                  speed: "relaxed",
+                                  dynamicTimer: true,
+                                  tutorialMode: true,
+                                },
+                                players: tutorialPlayers,
+                              })
+                            : slug === "bistro-pass"
+                              ? await matchMaker.createRoom("bistro-pass", {
+                                  cafeRoomId: this.roomId,
+                                  tableId: tutorialTableId,
+                                  gameSlug: "bistro-pass",
+                                  config: {
+                                    mode: "cozy",
+                                    compassEnabled: true,
+                                  },
+                                  players: tutorialPlayers,
+                                })
+                              : slug === "skillet-rush"
+                                ? await matchMaker.createRoom("skillet-rush", {
+                                    cafeRoomId: this.roomId,
+                                    tableId: tutorialTableId,
+                                    gameSlug: "skillet-rush",
+                                    config: {
+                                      mode: "coop",
+                                      shiftSeconds: 180,
+                                    },
+                                    players: tutorialPlayers,
+                                  })
+                                : await matchMaker.createRoom("game", {
+                                  cafeRoomId: this.roomId,
+                                  tableId: tutorialTableId,
+                                  gameSlug: "treasure-trails",
+                                  config: {
+                                    totalRounds: 1,
+                                    turnSeconds: relaxedTurnSec,
+                                    mysteryRoles: false,
+                                  },
+                                  players: tutorialPlayers,
+                                });
 
       client.send("cafe.tutorialStarted", {
         gameRoomId: gameRoom.roomId,
@@ -1021,6 +1138,162 @@ export class CafeRoom extends Room<CafeRoomState> {
 
       this.broadcast("chat.received", msg);
     });
+
+    // 12. Built-In WebRTC Table, Team & Proximity Café Voice Signaling ($0/mo P2P mesh)
+    this.onMessage("voice.join", (client, raw) => {
+      const player = this.state.players.get(client.sessionId);
+      if (!player) return;
+      const parsed = VoiceJoinPayloadSchema.safeParse(raw);
+      if (!parsed.success) return;
+
+      const { channelId, muted = false } = parsed.data;
+      // A team label alone does not establish membership. Resolve it from the current shift.
+      const teamChannel = getTeamVoiceChannel(player.userId, this.roomId);
+      const validChannel = channelId === `cafe:${this.roomId}`
+        || (player.seatedTableId && channelId === `table:${this.roomId}:${player.seatedTableId}`)
+        || (teamChannel && channelId === teamChannel)
+        || (channelId.startsWith("game:") && channelId.split(":").length === 2 &&
+          (player.inGameSessionId === channelId.slice(5) ||
+            getActiveGameForUser(player.userId)?.gameRoomId === channelId.slice(5) ||
+            Array.from(this.state.tables.values()).some(table => table.activeGameRoomId === channelId.slice(5))));
+      if (!validChannel) {
+        this.removeVoicePeer(client.sessionId);
+        client.send("voice.unavailable", { channelId });
+        return;
+      }
+      const existing = this.voicePeers.get(client.sessionId);
+      if (existing && existing.channelId === channelId) {
+        existing.muted = muted;
+        this.broadcastVoiceRoster(channelId);
+        return;
+      }
+
+      if (existing) {
+        this.removeVoicePeer(client.sessionId);
+      }
+
+      const entry: VoicePeerEntry = {
+        sessionId: client.sessionId,
+        userId: player.userId,
+        displayName: player.displayName,
+        channelId,
+        muted,
+        speaking: false,
+      };
+      this.voicePeers.set(client.sessionId, entry);
+
+      const channelPeers = this.getVoicePeersInChannel(channelId);
+      // Inform the joiner about everyone currently in this voice channel
+      client.send("voice.channelPeers", {
+        channelId,
+        peers: channelPeers,
+      });
+
+      // Inform existing peers in the same channel that a new voice peer arrived
+      for (const peer of channelPeers) {
+        if (peer.sessionId === client.sessionId) continue;
+        const peerClient = this.clients.find((c) => c.sessionId === peer.sessionId);
+        peerClient?.send("voice.peerJoined", {
+          channelId,
+          peer: entry,
+        });
+      }
+      this.broadcastVoiceRoster(channelId);
+      this.broadcastVoiceSummary();
+    });
+
+    this.onMessage("voice.leave", (client) => {
+      this.removeVoicePeer(client.sessionId);
+    });
+
+    this.onMessage("voice.signal", (client, raw) => {
+      const sender = this.voicePeers.get(client.sessionId);
+      if (!sender) return;
+      const parsed = VoiceSignalPayloadSchema.safeParse(raw);
+      if (!parsed.success) return;
+
+      // Enforce channel isolation: peers can only signal within the same voice channel
+      const recipient = this.voicePeers.get(parsed.data.targetSessionId);
+      if (!recipient || recipient.channelId !== sender.channelId) return;
+
+      // Cap signaling payload size for abuse safety
+      try {
+        if (JSON.stringify(parsed.data.data).length > 24_000) return;
+      } catch {
+        return;
+      }
+
+      const targetClient = this.clients.find((c) => c.sessionId === recipient.sessionId);
+      targetClient?.send("voice.signal", {
+        fromSessionId: sender.sessionId,
+        fromUserId: sender.userId,
+        fromDisplayName: sender.displayName,
+        channelId: sender.channelId,
+        data: parsed.data.data,
+      });
+    });
+
+    this.onMessage("voice.status", (client, raw) => {
+      const entry = this.voicePeers.get(client.sessionId);
+      if (!entry) return;
+      const parsed = VoiceStatusPayloadSchema.safeParse(raw);
+      if (!parsed.success) return;
+
+      const changed =
+        entry.muted !== parsed.data.muted || entry.speaking !== parsed.data.speaking;
+      if (!changed) return;
+
+      entry.muted = parsed.data.muted;
+      entry.speaking = parsed.data.muted ? false : parsed.data.speaking;
+      this.broadcastVoiceRoster(entry.channelId);
+    });
+  }
+
+  private getVoicePeersInChannel(channelId: string): VoicePeerEntry[] {
+    const list: VoicePeerEntry[] = [];
+    for (const p of this.voicePeers.values()) {
+      if (p.channelId === channelId) list.push(p);
+    }
+    return list;
+  }
+
+  private getVoiceCountsByChannel(): Record<string, number> {
+    const counts: Record<string, number> = {};
+    for (const p of this.voicePeers.values()) {
+      counts[p.channelId] = (counts[p.channelId] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  private broadcastVoiceSummary() {
+    this.broadcast("voice.summary", {
+      countsByChannel: this.getVoiceCountsByChannel(),
+    });
+  }
+
+  private broadcastVoiceRoster(channelId: string) {
+    const peers = this.getVoicePeersInChannel(channelId);
+    for (const peer of peers) {
+      const target = this.clients.find((c) => c.sessionId === peer.sessionId);
+      target?.send("voice.roster", { channelId, peers });
+    }
+  }
+
+  private removeVoicePeer(sessionId: string) {
+    const entry = this.voicePeers.get(sessionId);
+    if (!entry) return;
+    this.voicePeers.delete(sessionId);
+    const remaining = this.getVoicePeersInChannel(entry.channelId);
+    for (const peer of remaining) {
+      const target = this.clients.find((c) => c.sessionId === peer.sessionId);
+      target?.send("voice.peerLeft", {
+        channelId: entry.channelId,
+        sessionId: entry.sessionId,
+        userId: entry.userId,
+      });
+    }
+    this.broadcastVoiceRoster(entry.channelId);
+    this.broadcastVoiceSummary();
   }
 
   private clearSeat(seat: SeatSchema) {

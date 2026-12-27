@@ -1,75 +1,265 @@
 import React from "react";
-import Link from "next/link";
-import { ArrowLeft, BookOpen, Clock, Compass, Crown, Map, Users } from "lucide-react";
+import { SiteFooter, SiteHeader } from "@/components/SiteHeader";
+import { BookOpen, Compass, Crown, Map } from "lucide-react";
 import { GameIcon } from "@/components/GameIcons";
-import { GamesWardrobeRuleButton } from "@/components/GamesWardrobeRuleButton";
+import { GameShelf } from "@/components/GameShelf";
 
 export const metadata = {
   title: "Game Collection & Rules — TableFolk",
   description:
-    "Explore the TableFolk board game collection and learn how to play Lantern Watch, Dawnspire, Harborreach, Sunstone Guild, Velvet Masque, Hearthvale, and Treasure Trails inside Sunlit Oak Café.",
+    "Explore all 13 playable TableFolk board games — including Skillet Rush, Bistro Pass, Sketch Relay, Chroma Flip, Gilded Deeds, Grand Promenade, Lantern Watch, Dawnspire, Harborreach, Sunstone Guild, Velvet Masque, Hearthvale, and Treasure Trails inside Sunlit Oak Café.",
 };
 
 export default function GamesCataloguePage() {
   return (
-    <div className="min-h-screen bg-oat-100 px-6 py-10">
-      <div className="mx-auto max-w-4xl space-y-8">
-        <div className="flex items-center justify-between">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-sm font-bold text-espresso-soft hover:text-espresso"
-          >
-            <ArrowLeft className="h-4 w-4" /> Back to TableFolk
-          </Link>
-          <Link
-            href="/cafe"
-            className="rounded-full bg-sage-500 px-5 py-2 text-sm font-bold text-white hover:bg-sage-700"
-          >
-            Play in the Café →
-          </Link>
-        </div>
-
-        <div>
-          <h1 className="flex items-center gap-3 font-display text-4xl font-bold text-espresso">
-            <GameIcon name="bookshelf" className="h-9 w-9" />
-            TableFolk Game Collection
-          </h1>
-          <p className="mt-2 text-espresso-soft">
-            Browse every tabletop game playable inside Sunlit Oak Café. Sit at any
-            table to switch games, invite friends, or practice solo with smart Café Bots!
-          </p>
-        </div>
-
-        {/* Game #7: Lantern Watch */}
-        <article className="rounded-3xl border-2 border-[#2D3A59]/65 bg-oat-50 p-7 shadow-cozy">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <span className="rounded-full bg-[#2D3A59]/15 px-3 py-1 text-xs font-bold text-[#2D3A59]">
-                New • Hidden-Role Social Deduction &amp; Council Ledger
-              </span>
-              <h2 className="mt-2 flex items-center gap-2.5 font-display text-3xl font-bold text-espresso">
-                <GameIcon name="game-lantern" className="h-8 w-8" />
-                Lantern Watch
-              </h2>
-              <p className="mt-1 text-espresso-soft">
-                Form covert courier crews, read every public Approve/Reject vote in the
-                Council Ledger, and light 3 Coastal Beacons before hidden Shadow Moles
-                extinguish them — with zero player elimination!
-              </p>
+    <div className="site">
+      <SiteHeader page="games" />
+      <main>
+        <GameShelf highlights={{
+          "skillet-rush": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Compass className="h-5 w-5 text-[#D94826]" /> Procedurally Fair Random Kitchens
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>6 Archetypes × 4 Random Cuisines:</strong> Every shift rolls a fresh
+                  validated kitchen (Burgers, Soups, Sushi, or Pasta &amp; Pizza) with a{" "}
+                  <strong>6-second Blueprint Preview</strong> and shareable <strong>Seed Code</strong>!
+                </li>
+                <li>
+                  <strong>Full Classic Cooking Loop:</strong> Smooth 2D movement + Dash, Grab →
+                  Chop → Cook → Plate → Serve, Dirty Plate Sink Washing, Overcook Fires +
+                  Extinguisher, and raw/chopped ingredient Throwing!
+                </li>
+                <li>
+                  <strong>Halfway Mid-Match Twist:</strong> At the midpoint, a fair shift twist
+                  fires — Conveyor Reversal, Dinner Rush, VIP Double Tip, or Sliding Pass!
+                </li>
+              </ul>
             </div>
-            <div className="flex gap-3 text-xs font-bold text-espresso-soft">
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Users className="h-4 w-4 text-sage-700" /> 4–8 Players
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Clock className="h-4 w-4 text-amberwarm-600" /> 8–12 Min
-              </span>
-            </div>
-          </div>
 
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Crown className="h-5 w-5 text-amberwarm-600" /> Co-op Stars &amp; Mirrored Versus
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>Path-Normalized Co-op Stars:</strong> Star targets scale mathematically
+                  from the kitchen&apos;s measured walking distance so every seed is fair!
+                </li>
+                <li>
+                  <strong>Mirrored Versus (1v1 / 2v2):</strong> Side-by-side identically mirrored
+                  kitchens with synchronized order queues, Replay Same Kitchen vs New Random
+                  Kitchen rematches, and smart AI Sous-Chef Bots!
+                </li>
+              </ul>
+            </div>
+            </>
+          ),
+          "bistro-pass": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Compass className="h-5 w-5 text-[#C85A32]" /> Circular Kitchen Supply Chain
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>Pass Left &amp; Right Around the Ring:</strong> Your chute mostly drops
+                  ingredients for OTHER chefs — slide items clockwise or counter-clockwise before
+                  your 6-slot counter hits FULL!
+                </li>
+                <li>
+                  <strong>3 Dinner Service Waves:</strong> Appetizers, Main Courses with 1-tap
+                  Chop/Sear Prep, and Grand Dessert Rush with 5 shared Kitchen Hearts!
+                </li>
+                <li>
+                  <strong>Zero-Softlock Co-op Polish:</strong> Toggleable Supply-Chain Compass
+                  (Cozy vs Chaos), 1-click Shout Pills, Anti-Softlock Pantry Spawner &amp; helpful
+                  AI Sous-Chef Bots!
+                </li>
+              </ul>
+            </div>
+
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Crown className="h-5 w-5 text-amberwarm-600" /> Michelin Stars &amp; MVP Awards
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>1–3 Michelin Café Stars:</strong> Finish all 3 waves with Hearts to spare
+                  to earn a coveted 3-Star rating!
+                </li>
+                <li>
+                  <strong>End-of-Service MVPs:</strong> Celebrate Top Plater, Relay Hero, Cleanest
+                  Counter, and Prep Virtuoso across 2–8 players!
+                </li>
+              </ul>
+            </div>
+            </>
+          ),
+          "sketch-relay": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Compass className="h-5 w-5 text-[#6E46A8]" /> 5 Studio Modes &amp; Real Tools
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>5 Curated Modes:</strong> Classic Telephone, Speed Knock-Off, Sandwich,
+                  Finish the Doodle (copy-forward), and Flipbook Studio (looping animations)!
+                </li>
+                <li>
+                  <strong>Accessible Drawing Studio:</strong> Pen, Eraser, real Flood-Fill Bucket,
+                  Shapes, Eyedropper, Onion-Skin ghosting, 20-step Undo/Redo, and touch support!
+                </li>
+                <li>
+                  <strong>Dynamic Timer &amp; Practice Bots:</strong> Countdown sprints only once
+                  the majority clicks DONE — and Café Bots sketch recognizable doodles for solo play!
+                </li>
+              </ul>
+            </div>
+
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Crown className="h-5 w-5 text-amberwarm-600" /> Album Showcase &amp; Exports
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>Synchronized Reveal + Reactions:</strong> Step through chains or looping
+                  Flipbooks together with 😂 🔥 🤯 🎨 reactions &amp; Superlative Awards!
+                </li>
+                <li>
+                  <strong>1-Click Comic Strip PNG:</strong> Download any hilarious sketchbook chain
+                  right after the show!
+                </li>
+              </ul>
+            </div>
+            </>
+          ),
+          "chroma-flip": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Compass className="h-5 w-5 text-[#C93B3B]" /> Upgraded Color &amp; Action Rules
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>100% Colorblind-Safe 108-Card Deck:</strong> Four bold suits paired with
+                  corner shapes (◆ Crimson, ● Cobalt, ▲ Emerald, ★ Amber) plus Wild &amp; Wild +4!
+                </li>
+                <li>
+                  <strong>Capped +12 Stacking &amp; Smart Draw:</strong> Stack +2 on +2 and +4 on
+                  +4 cleanly capped at +12, with 1-click Play Drawn or Keep &amp; Pass!
+                </li>
+                <li>
+                  <strong>2p Reverse = Skip &amp; Optional 7-0 Chaos:</strong> Canonical 1v1
+                  Reverse plus toggleable 7 hand-swap &amp; 0 full-table rotation!
+                </li>
+              </ul>
+            </div>
+
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Crown className="h-5 w-5 text-amberwarm-600" /> Bluffs, CHROMA! &amp; Modes
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>Wild +4 Bluff Challenges:</strong> Challenge an opening Wild +4 — guilty
+                  bluffers draw 4 instead, innocent challengers draw 6!
+                </li>
+                <li>
+                  <strong>Pre-Arm CHROMA! &amp; CATCH (+2):</strong> Arm CHROMA at 2 cards or catch
+                  forgetful rivals before the next play in Quick Round or Classic 150-Pt matches!
+                </li>
+              </ul>
+            </div>
+            </>
+          ),
+          "gilded-deeds": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Compass className="h-5 w-5 text-[#A85D1F]" /> Crisp 3-Play Card Engine
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>Draw 2 (or 5 if Empty!) &amp; Play 3:</strong> Bank cash/actions, lay
+                  colored sets &amp; freely rearrange Wilds (0 plays!) across 106 balanced cards!
+                </li>
+                <li>
+                  <strong>No Deal! Counter Chains:</strong> Every Rent, Debt Collector, Sly/Forced
+                  Deal, or Deal Breaker opens a clean reaction window — counter a counter!
+                </li>
+                <li>
+                  <strong>Auto-Select Minimum Payments:</strong> 1-click optimal bill picker
+                  transparently enforces no-change payments so you never overpay by accident!
+                </li>
+              </ul>
+            </div>
+
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Crown className="h-5 w-5 text-amberwarm-600" /> Fair Balance Polish
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>Deal Breaker Turn-1 Guard:</strong> Locked during Round 1 so every mogul
+                  gets a fair opening turn before full sets can be stolen!
+                </li>
+                <li>
+                  <strong>Rainbow Wild Rule:</strong> Complete sets require at least 1 real colored
+                  deed — add Boutiques (+$3M) &amp; Grand Villas (+$4M) for massive Rent combos!
+                </li>
+              </ul>
+            </div>
+            </>
+          ),
+          "grand-promenade": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Map className="h-5 w-5 text-[#2B6E5B]" /> Compact 24-Space Sunlit Boulevard
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>Brisk 8–15 Min Matches:</strong> Race to $2,500 Quick or $4,000 Classic
+                  Net Worth (plus Last Tycoon Standing &amp; 20-Round safety cap)!
+                </li>
+                <li>
+                  <strong>Simultaneous Sealed-Bid Auctions:</strong> Declining an unowned deed
+                  immediately opens 1-shot hidden bidding across all players so deeds fly fast!
+                </li>
+                <li>
+                  <strong>Balanced Catch-Up &amp; Choices:</strong> Direct Start pays +$300, Market
+                  Plaza grants +$100 to the lowest Net Worth player, and 16 Gazette/Chest cards
+                  offer real two-option choices!
+                </li>
+              </ul>
+            </div>
+
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Crown className="h-5 w-5 text-amberwarm-600" /> Shops, Hotels &amp; 1-Click Trades
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>Even District Development:</strong> Complete 2–3 deed color districts to
+                  double base rent and build up to 3 Shops + 1 Grand Hotel!
+                </li>
+                <li>
+                  <strong>Smart Bot Trading &amp; Mortgaging:</strong> Propose Cash + Deed trades
+                  that Practice Bots evaluate intelligently, plus instant Mortgage/Unmortgage!
+                </li>
+              </ul>
+            </div>
+            </>
+          ),
+          "lantern-watch": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <Compass className="h-5 w-5 text-[#2D3A59]" /> Public Votes, Secret Missions
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -88,8 +278,8 @@ export default function GamesCataloguePage() {
               </ul>
             </div>
 
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <Crown className="h-5 w-5 text-amberwarm-600" /> Two Playable Modes
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -107,41 +297,12 @@ export default function GamesCataloguePage() {
                 </li>
               </ul>
             </div>
-          </div>
-
-          <GamesWardrobeRuleButton gameSlug="lantern-watch" />
-        </article>
-
-        {/* Game #6: Dawnspire */}
-        <article className="rounded-3xl border-2 border-[#8B3A62]/65 bg-oat-50 p-7 shadow-cozy">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <span className="rounded-full bg-[#8B3A62]/15 px-3 py-1 text-xs font-bold text-[#8B3A62]">
-                Simultaneous Card Drafting &amp; Wonders
-              </span>
-              <h2 className="mt-2 flex items-center gap-2.5 font-display text-3xl font-bold text-espresso">
-                <GameIcon name="game-dawnspire" className="h-8 w-8" />
-                Dawnspire
-              </h2>
-              <p className="mt-1 text-espresso-soft">
-                Draft three eras of sunlit wonders simultaneously! Chain structures for free,
-                borrow neighbor resources automatically, clash Shields each Era, and score across
-                7 victory paths!
-              </p>
-            </div>
-            <div className="flex gap-3 text-xs font-bold text-espresso-soft">
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Users className="h-4 w-4 text-sage-700" /> 2–7 Players
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Clock className="h-4 w-4 text-amberwarm-600" /> 6–10 Min
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            </>
+          ),
+          "dawnspire": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <Compass className="h-5 w-5 text-[#8B3A62]" /> Zero-Downtime Drafting
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -160,8 +321,8 @@ export default function GamesCataloguePage() {
               </ul>
             </div>
 
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <Crown className="h-5 w-5 text-amberwarm-600" /> Dual-Sided Wonders &amp; Twist
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -179,41 +340,12 @@ export default function GamesCataloguePage() {
                 </li>
               </ul>
             </div>
-          </div>
-
-          <GamesWardrobeRuleButton gameSlug="dawnspire" />
-        </article>
-
-        {/* Game #5: Harborreach */}
-        <article className="rounded-3xl border-2 border-[#1E7D74]/65 bg-oat-50 p-7 shadow-cozy">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <span className="rounded-full bg-[#1E7D74]/15 px-3 py-1 text-xs font-bold text-[#1E7D74]">
-                New • Coastal Hex Trading &amp; Settlement Builder
-              </span>
-              <h2 className="mt-2 flex items-center gap-2.5 font-display text-3xl font-bold text-espresso">
-                <GameIcon name="game-harbor" className="h-8 w-8" />
-                Harborreach
-              </h2>
-              <p className="mt-1 text-espresso-soft">
-                Settle a sunlit 19-hex coastal island, harvest Timber, Clay, Wool, Grain &amp;
-                Ore on 2d6 rolls, trade across Harbors &amp; Pioneers, command the Bandit Fox,
-                and race to 10 Victory Points!
-              </p>
-            </div>
-            <div className="flex gap-3 text-xs font-bold text-espresso-soft">
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Users className="h-4 w-4 text-sage-700" /> 2–4 Players
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Clock className="h-4 w-4 text-amberwarm-600" /> 10–18 Min
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            </>
+          ),
+          "harborreach": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <Map className="h-5 w-5 text-[#1E7D74]" /> Living Coastal Island
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -232,8 +364,8 @@ export default function GamesCataloguePage() {
               </ul>
             </div>
 
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <Crown className="h-5 w-5 text-amberwarm-600" /> Cozy Signature Twists
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -251,40 +383,12 @@ export default function GamesCataloguePage() {
                 </li>
               </ul>
             </div>
-          </div>
-
-          <GamesWardrobeRuleButton gameSlug="harborreach" />
-        </article>
-
-        {/* Game #4: Sunstone Guild */}
-        <article className="rounded-3xl border-2 border-[#2B5096]/65 bg-oat-50 p-7 shadow-cozy">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <span className="rounded-full bg-[#2B5096]/15 px-3 py-1 text-xs font-bold text-[#2B5096]">
-                New • Gem-Drafting Engine Builder
-              </span>
-              <h2 className="mt-2 flex items-center gap-2.5 font-display text-3xl font-bold text-espresso">
-                <GameIcon name="game-sunstone" className="h-8 w-8" />
-                Sunstone Guild
-              </h2>
-              <p className="mt-1 text-espresso-soft">
-                Draft radiant gems, forge permanent Relic discounts, spark Tier I Catalysts &amp;
-                2× Grand Masterworks, attract Royal Patrons, and race to 15 Prestige!
-              </p>
-            </div>
-            <div className="flex gap-3 text-xs font-bold text-espresso-soft">
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Users className="h-4 w-4 text-sage-700" /> 2–4 Players
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Clock className="h-4 w-4 text-amberwarm-600" /> 6–10 Min
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            </>
+          ),
+          "sunstone-guild": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <Compass className="h-5 w-5 text-[#2B5096]" /> Tactile Gem Engine
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -303,8 +407,8 @@ export default function GamesCataloguePage() {
               </ul>
             </div>
 
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <Crown className="h-5 w-5 text-amberwarm-600" /> Cozy Signature Twists
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -322,40 +426,12 @@ export default function GamesCataloguePage() {
                 </li>
               </ul>
             </div>
-          </div>
-
-          <GamesWardrobeRuleButton gameSlug="sunstone-guild" />
-        </article>
-
-        {/* Game #3: Velvet Masque */}
-        <article className="rounded-3xl border-2 border-terracotta-500/70 bg-oat-50 p-7 shadow-cozy">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <span className="rounded-full bg-terracotta-100 px-3 py-1 text-xs font-bold text-terracotta-700">
-                New • Social Bluffing &amp; Memory
-              </span>
-              <h2 className="mt-2 flex items-center gap-2.5 font-display text-3xl font-bold text-espresso">
-                <GameIcon name="game-masque" className="h-8 w-8" />
-                Velvet Masque
-              </h2>
-              <p className="mt-1 text-espresso-soft">
-                Swap masks under the crimson curtain, bluff powers even when you forget
-                your own identity, and dare rivals into simultaneous Showdowns to hit 13 Gold!
-              </p>
-            </div>
-            <div className="flex gap-3 text-xs font-bold text-espresso-soft">
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Users className="h-4 w-4 text-sage-700" /> 3–8 Players
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Clock className="h-4 w-4 text-amberwarm-600" /> 8–12 Min
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            </>
+          ),
+          "velvet-masque": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <Compass className="h-5 w-5 text-terracotta-700" /> Under the Velvet Cloak
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -375,8 +451,8 @@ export default function GamesCataloguePage() {
               </ul>
             </div>
 
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <Crown className="h-5 w-5 text-amberwarm-600" /> Balanced 8-Mask Troupe
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -395,41 +471,12 @@ export default function GamesCataloguePage() {
                 </li>
               </ul>
             </div>
-          </div>
-
-          <GamesWardrobeRuleButton gameSlug="velvet-masque" />
-        </article>
-
-        {/* Game #2: Hearthvale */}
-        <article className="rounded-3xl border-2 border-amberwarm-400/70 bg-oat-50 p-7 shadow-cozy">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <span className="rounded-full bg-amberwarm-100 px-3 py-1 text-xs font-bold text-amberwarm-600">
-                New • Cozy Tile-Laying Strategy
-              </span>
-              <h2 className="mt-2 flex items-center gap-2.5 font-display text-3xl font-bold text-espresso">
-                <GameIcon name="game-hearthvale" className="h-8 w-8" />
-                Hearthvale
-              </h2>
-              <p className="mt-1 text-espresso-soft">
-                Build a sunlit storybook valley of terracotta towns, lantern-lit
-                roads, and hilltop windmills — and steal rival strongholds with your
-                Mayor!
-              </p>
-            </div>
-            <div className="flex gap-3 text-xs font-bold text-espresso-soft">
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Users className="h-4 w-4 text-sage-700" /> 2–5 Players
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Clock className="h-4 w-4 text-amberwarm-600" /> 5–10 Min
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            </>
+          ),
+          "hearthvale": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <Map className="h-5 w-5 text-amberwarm-600" /> Modernized Tile Rules
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -455,8 +502,8 @@ export default function GamesCataloguePage() {
               </ul>
             </div>
 
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <Crown className="h-5 w-5 text-sage-700" /> Villagers &amp; The Mayor
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -475,40 +522,12 @@ export default function GamesCataloguePage() {
                 </li>
               </ul>
             </div>
-          </div>
-
-          <GamesWardrobeRuleButton gameSlug="hearthvale" />
-        </article>
-
-        {/* Game #1: Treasure Trails */}
-        <article className="rounded-3xl border-2 border-oat-300 bg-oat-50 p-7 shadow-cozy">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <span className="rounded-full bg-sage-100 px-3 py-1 text-xs font-bold text-sage-700">
-                Available Now • Hidden-Role
-              </span>
-              <h2 className="mt-2 flex items-center gap-2.5 font-display text-3xl font-bold text-espresso">
-                <GameIcon name="game-trails" className="h-8 w-8" />
-                Treasure Trails
-              </h2>
-              <p className="mt-1 text-espresso-soft">
-                Chart sunlit botanical ruins to the hidden Treasure Chest — while secret
-                Impostors plot from inside the expedition crew.
-              </p>
-            </div>
-            <div className="flex gap-3 text-xs font-bold text-espresso-soft">
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Users className="h-4 w-4 text-sage-700" /> 3–8 Players
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-xl bg-oat-100 px-3 py-2">
-                <Clock className="h-4 w-4 text-amberwarm-600" /> 10–25 Min
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            </>
+          ),
+          "treasure-trails": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <GameIcon name="role-explorer" className="h-5 w-5" /> Roles &amp; Win Conditions
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -525,8 +544,8 @@ export default function GamesCataloguePage() {
               </ul>
             </div>
 
-            <div className="rounded-2xl bg-oat-100 p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-espresso">
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
                 <BookOpen className="h-5 w-5 text-amberwarm-600" /> Turn Actions
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
@@ -547,40 +566,14 @@ export default function GamesCataloguePage() {
                 </li>
               </ul>
             </div>
-          </div>
-
-          <GamesWardrobeRuleButton gameSlug="treasure-trails" />
-        </article>
-
-        {/* Upcoming Teasers */}
-        <div className="grid gap-4 sm:grid-cols-2">
-          {[
-            {
-              title: "Matcha Tiles",
-              meta: "2–4 Players • Easy Strategy • Wave 2",
-              desc: "Relaxed ceramic pattern-building café tile game.",
-            },
-            {
-              title: "Lantern Duel",
-              meta: "2 Players • Quick Bluffing • Wave 2",
-              desc: "Fast two-player tabletop card duel made for Window Nook.",
-            },
-          ].map((g) => (
-            <div
-              key={g.title}
-              className="rounded-2xl border border-oat-300 bg-oat-50/70 p-5 opacity-85"
-            >
-              <div className="text-xs font-bold uppercase tracking-wide text-espresso-muted">
-                {g.meta}
-              </div>
-              <h3 className="mt-1 font-display text-xl font-bold text-espresso">
-                {g.title}
-              </h3>
-              <p className="mt-1 text-sm text-espresso-soft">{g.desc}</p>
-            </div>
-          ))}
-        </div>
-      </div>
+            </>
+          ),
+        }} />
+        <aside className="site-width my-8 text-sm text-espresso-soft">
+          <strong>Coming soon</strong> · Matcha Tiles for 2–4 players and Lantern Duel for two.
+        </aside>
+      </main>
+      <SiteFooter />
     </div>
   );
 }
