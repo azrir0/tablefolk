@@ -380,7 +380,7 @@ export function createApiRouter(): Router {
         emailDeliveryEnabled: result.emailDeliveryEnabled,
         message: result.emailDeliveryEnabled
           ? "If an account matches that email, a password reset link is on its way (valid for 30 minutes)."
-          : "Reset request recorded. Email delivery is not configured on this server yet (set RESEND_API_KEY on Render to send reset emails).",
+          : "Reset request recorded. Email delivery is not configured on this server yet (set MAIL_WEBHOOK_URL or RESEND_API_KEY on Render to send reset emails).",
         ...(result.devResetUrl ? { devResetUrl: result.devResetUrl } : {}),
       });
     } catch (err) {

@@ -1,8 +1,10 @@
 /**
  * Zero-dependency transactional email helper for TableFolk password reset emails.
- * Supports free tiers of Resend (RESEND_API_KEY, 3,000/mo free) or Brevo
- * (BREVO_API_KEY, 300/day free) via built-in fetch(). When neither key is set,
- * gracefully degrades without failing server boot.
+ * Supports:
+ * 1. Personal Gmail via Google Apps Script HTTPS Web App (MAIL_WEBHOOK_URL + MAIL_WEBHOOK_SECRET) — $0, 0 3rd-party services
+ * 2. Resend HTTPS API (RESEND_API_KEY) — $0 up to 3,000/mo with custom domain
+ * 3. Brevo HTTPS API (BREVO_API_KEY) — $0 up to 300/day
+ * All providers use HTTPS port 443 (Render Free Tier compatible).
  */
 
 export interface PasswordResetEmailParams {
@@ -13,12 +15,14 @@ export interface PasswordResetEmailParams {
 
 export interface EmailDeliveryResult {
   delivered: boolean;
-  provider: "resend" | "brevo" | "none";
+  provider: "webhook" | "resend" | "brevo" | "none";
 }
 
 export function isEmailDeliveryConfigured(): boolean {
   return Boolean(
-    process.env.RESEND_API_KEY?.trim() || process.env.BREVO_API_KEY?.trim()
+    process.env.MAIL_WEBHOOK_URL?.trim() ||
+      process.env.RESEND_API_KEY?.trim() ||
+      process.env.BREVO_API_KEY?.trim()
   );
 }
 
@@ -95,6 +99,8 @@ function buildResetEmailContent(params: PasswordResetEmailParams): {
 export async function sendPasswordResetEmail(
   params: PasswordResetEmailParams
 ): Promise<EmailDeliveryResult> {
+  const webhookUrl = process.env.MAIL_WEBHOOK_URL?.trim();
+  const webhookSecret = process.env.MAIL_WEBHOOK_SECRET?.trim() || "";
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const brevoKey = process.env.BREVO_API_KEY?.trim();
   const fromAddress =
@@ -102,6 +108,45 @@ export async function sendPasswordResetEmail(
 
   const { subject, text, html } = buildResetEmailContent(params);
 
+  // 1. Personal Gmail via Google Apps Script HTTPS Web App
+  if (webhookUrl) {
+    try {
+      const res = await fetch(webhookUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          secret: webhookSecret,
+          to: params.to,
+          subject,
+          text,
+          html,
+          name: "TableFolk Café",
+        }),
+      });
+      const rawText = await res.text().catch(() => "");
+      let parsed: { ok?: boolean; error?: string } | null = null;
+      try {
+        parsed = JSON.parse(rawText) as { ok?: boolean; error?: string };
+      } catch {
+        parsed = null;
+      }
+      if (!res.ok || !parsed?.ok) {
+        console.error(
+          `[TableFolk Mailer] Mail webhook error (${res.status}):`,
+          parsed?.error || rawText.slice(0, 240)
+        );
+        return { delivered: false, provider: "webhook" };
+      }
+      return { delivered: true, provider: "webhook" };
+    } catch (err) {
+      console.error("[TableFolk Mailer] Mail webhook network error:", err);
+      return { delivered: false, provider: "webhook" };
+    }
+  }
+
+  // 2. Resend HTTPS API
   if (resendKey) {
     try {
       const res = await fetch("https://api.resend.com/emails", {
@@ -130,6 +175,7 @@ export async function sendPasswordResetEmail(
     }
   }
 
+  // 3. Brevo HTTPS API
   if (brevoKey) {
     const senderMatch = fromAddress.match(/^(.*)<([^>]+)>$/);
     const senderName = senderMatch ? senderMatch[1]!.trim() : "TableFolk Café";
@@ -167,7 +213,7 @@ export async function sendPasswordResetEmail(
     );
   } else {
     console.warn(
-      "[TableFolk Mailer] Password reset requested but neither RESEND_API_KEY nor BREVO_API_KEY is set."
+      "[TableFolk Mailer] Password reset requested but MAIL_WEBHOOK_URL / RESEND_API_KEY / BREVO_API_KEY is not set."
     );
   }
   return { delivered: false, provider: "none" };
