@@ -96,6 +96,8 @@ export interface AuthTokenPayload {
   isGuest: boolean;
   displayName: string;
   ver?: number;
+  isTvDisplay?: boolean;
+  tvRoomId?: string;
 }
 
 export async function signAuthToken(payload: AuthTokenPayload): Promise<string> {
@@ -103,12 +105,33 @@ export async function signAuthToken(payload: AuthTokenPayload): Promise<string> 
     isGuest: payload.isGuest,
     displayName: payload.displayName,
     ver: payload.ver ?? 1,
+    ...(payload.isTvDisplay ? { isTvDisplay: true } : {}),
+    ...(payload.tvRoomId ? { tvRoomId: payload.tvRoomId } : {}),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(payload.sub)
     .setIssuedAt()
-    .setExpirationTime("7d")
+    .setExpirationTime(payload.isTvDisplay ? "12h" : "7d")
     .sign(getJwtSecretBytes());
+}
+
+/**
+ * Mints a read-only Big Screen / TV Display spectator JWT.
+ * Uses a `tv_*` subject that is never enrolled as a seated player in any
+ * game room, guaranteeing zero private hand / secret role leakage across all 13 games.
+ */
+export async function signTvDisplayToken(
+  tvRoomId?: string
+): Promise<{ token: string; tvUserId: string }> {
+  const tvUserId = `tv_${crypto.randomBytes(6).toString("hex")}`;
+  const token = await signAuthToken({
+    sub: tvUserId,
+    isGuest: true,
+    displayName: "Living Room TV",
+    isTvDisplay: true,
+    tvRoomId,
+  });
+  return { token, tvUserId };
 }
 
 async function getActiveTokenVersion(userId: string): Promise<number | null> {
@@ -144,6 +167,15 @@ export async function verifyAuthToken(token: string): Promise<AuthTokenPayload> 
   const sub = payload.sub;
   if (!sub) {
     throw new Error("Token missing subject");
+  }
+  if (Boolean(payload.isTvDisplay) && sub.startsWith("tv_")) {
+    return {
+      sub,
+      isGuest: true,
+      displayName: "Living Room TV",
+      isTvDisplay: true,
+      tvRoomId: typeof payload.tvRoomId === "string" ? payload.tvRoomId : undefined,
+    };
   }
   const tokenVer = typeof payload.ver === "number" ? payload.ver : 1;
   const activeVersion = await getActiveTokenVersion(sub);

@@ -15,6 +15,7 @@ import {
 } from "@tablefolk/db";
 import {
   AvatarConfigSchema,
+  COZY_CAFE_MAP,
   FriendRequestCreatePayloadSchema,
   ProfileUpdateAvatarPayloadSchema,
   ProfileUpdatePayloadSchema,
@@ -23,6 +24,7 @@ import {
   type CafeInstanceSummaryDTO,
   type GameCatalogueItemDTO,
   type GameTutorialDTO,
+  type TvSessionDTO,
 } from "@tablefolk/shared";
 import {
   AuthValidationError,
@@ -37,6 +39,7 @@ import {
   requestPasswordReset,
   revokeAllSessions,
   signInWithGoogle,
+  signTvDisplayToken,
   updateUserProfileAndAvatar,
   upgradeGuestToAccount,
   upgradeGuestWithGoogle,
@@ -86,6 +89,33 @@ const socialWriteLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   maxRequests: 60,
   message: "Too many friend actions recently. Please wait a moment.",
+});
+
+const tvSessionLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 30,
+  message: "Too many TV session requests recently. Please wait a moment.",
+});
+
+const TV_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function generateReadableRoomCode(len = 6): string {
+  const bytes = crypto.randomBytes(len);
+  let out = "";
+  for (let i = 0; i < len; i++) {
+    out += TV_CODE_ALPHABET[bytes[i]! % TV_CODE_ALPHABET.length]!;
+  }
+  return out;
+}
+
+const TvCreateSchema = z.object({
+  cafeName: z.string().trim().min(2).max(40).optional(),
+  tableId: z.string().trim().min(1).max(64).optional(),
+});
+
+const TvAttachSchema = z.object({
+  accessCode: z.string().trim().min(3).max(16).optional(),
+  roomId: z.string().trim().min(1).max(64).optional(),
+  tableId: z.string().trim().min(1).max(64).optional(),
 });
 
 const GuestAuthSchema = z.object({
@@ -793,6 +823,113 @@ export function createApiRouter(): Router {
       return;
     }
     res.json({ roomId, accessCode: code });
+  });
+
+  // --- Shared TV / Big Screen Mode + QR Join ---
+
+  router.post("/tv/create", tvSessionLimiter, async (req, res) => {
+    const parsed = TvCreateSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid TV lobby settings." });
+      return;
+    }
+
+    const rawName = parsed.data.cafeName?.trim() || "Living Room TV";
+    const nameCheck = validateSafeText(rawName, "TV room name");
+    if (!nameCheck.ok) {
+      res.status(400).json({
+        error: nameCheck.reason || "Please choose a family-friendly TV room name.",
+      });
+      return;
+    }
+    const cleanCafeName = nameCheck.cleaned.slice(0, 40) || "Living Room TV";
+
+    const requestedTableId = parsed.data.tableId || "table_large_1";
+    const tableDef =
+      COZY_CAFE_MAP.tables.find((t) => t.id === requestedTableId) ??
+      COZY_CAFE_MAP.tables.find((t) => t.id === "table_large_1")!;
+
+    try {
+      const accessCode = generateReadableRoomCode(6);
+      const { token: tvToken, tvUserId } = await signTvDisplayToken();
+      const room = await matchMaker.createRoom("cafe", {
+        isPrivate: true,
+        cafeName: cleanCafeName,
+        accessCode,
+        ownerUserId: tvUserId,
+        maxPlayers: 16,
+      });
+      // Re-sign scoped to the created roomId for clean private access verification
+      const scoped = await signTvDisplayToken(room.roomId);
+
+      const dto: TvSessionDTO = {
+        tvToken: scoped.token || tvToken,
+        roomId: room.roomId,
+        accessCode,
+        cafeName: cleanCafeName,
+        tableId: tableDef.id,
+        tableName: tableDef.name,
+        isPrivate: true,
+      };
+      res.json(dto);
+    } catch (err) {
+      sendRouteError(res, err, 500);
+    }
+  });
+
+  router.post("/tv/attach", tvSessionLimiter, async (req, res) => {
+    const parsed = TvAttachSchema.safeParse(req.body ?? {});
+    if (!parsed.success || (!parsed.data.accessCode && !parsed.data.roomId)) {
+      res.status(400).json({ error: "Provide an access code or café room ID to cast to TV." });
+      return;
+    }
+
+    const requestedTableId = parsed.data.tableId || "table_large_1";
+    const tableDef =
+      COZY_CAFE_MAP.tables.find((t) => t.id === requestedTableId) ??
+      COZY_CAFE_MAP.tables.find((t) => t.id === "table_large_1")!;
+
+    try {
+      let roomId = parsed.data.roomId || "";
+      const code = parsed.data.accessCode?.trim().toUpperCase() || null;
+      if (code) {
+        const resolved = lookupPrivateCafeRoom(code);
+        if (!resolved) {
+          res.status(404).json({ error: "No active private café found with that code." });
+          return;
+        }
+        roomId = resolved;
+      }
+
+      const matches = await matchMaker.query({ roomId });
+      const roomInfo = matches[0];
+      if (!roomInfo) {
+        res.status(404).json({ error: "That café room is no longer active." });
+        return;
+      }
+
+      const isPrivate = Boolean(roomInfo.private || code);
+      if (isPrivate && !code) {
+        res.status(403).json({
+          error: "Private cafés require the room access code to cast to TV.",
+        });
+        return;
+      }
+
+      const { token: tvToken } = await signTvDisplayToken(roomInfo.roomId);
+      const dto: TvSessionDTO = {
+        tvToken,
+        roomId: roomInfo.roomId,
+        accessCode: code,
+        cafeName: (roomInfo.metadata?.cafeName as string) || "Sunlit Oak Café",
+        tableId: tableDef.id,
+        tableName: tableDef.name,
+        isPrivate,
+      };
+      res.json(dto);
+    } catch (err) {
+      sendRouteError(res, err, 500);
+    }
   });
 
   // --- Built-In Table & Café Voice Chat ICE/STUN (+ Optional TURN) Config ---

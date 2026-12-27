@@ -10,6 +10,7 @@ import {
   Dices,
   HelpCircle,
   Trophy,
+  Tv,
   UserCircle2,
   UserRound,
   Users,
@@ -31,10 +32,10 @@ export function SiteHeader({ page, onLogin }: {
         }
         @media (max-width: 480px) {
           .site-header nav { gap: 0; }
-          .site-header nav > * { width: 34px; }
+          .site-header nav > * { width: 30px; }
         }
         @media (max-width: 370px) {
-          .site-header nav > * { width: 31px; }
+          .site-header nav > * { width: 28px; }
         }
       `}</style>
       <div className="site-width">
@@ -63,6 +64,12 @@ export function SiteHeader({ page, onLogin }: {
             aria-label="Profile"
           >
             <UserCircle2 /> <span>Profile</span>
+          </Link>
+          <Link
+            href="/tv"
+            aria-label="Shared TV Mode"
+          >
+            <Tv /> <span>TV Mode</span>
           </Link>
           <button
             onClick={() => setHelp(true)}

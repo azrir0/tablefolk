@@ -10,6 +10,7 @@ import {
   PlayerCarryGamePayloadSchema,
   PlayerEmotePayloadSchema,
   PlayerMovePayloadSchema,
+  TableQuickSeatPayloadSchema,
   TableReadyPayloadSchema,
   TableReserveSeatPayloadSchema,
   TableSetGamePayloadSchema,
@@ -70,6 +71,7 @@ interface AuthedClientData {
   displayName: string;
   avatarJson: string;
   isGuest: boolean;
+  isTvDisplay?: boolean;
 }
 
 interface VoicePeerEntry {
@@ -100,6 +102,7 @@ export class CafeRoom extends Room<CafeRoomState> {
   private chatTimestamps = new Map<string, number[]>();
   private lastMoveAt = new Map<string, number>();
   private voicePeers = new Map<string, VoicePeerEntry>();
+  private tvDisplayClients = new Set<string>();
   private privateExpireTimer: ReturnType<typeof setTimeout> | null = null;
 
   onCreate(options: CafeJoinOptions) {
@@ -196,9 +199,26 @@ export class CafeRoom extends Room<CafeRoomState> {
     const verified = await verifyAuthToken(options.token);
     if (this.state.isPrivate) {
       const provided = (options.accessCode || "").trim().toUpperCase();
-      if (provided !== this.state.accessCode && verified.sub !== this.state.ownerUserId) {
+      const allowedByTvRoom = Boolean(
+        verified.isTvDisplay && verified.tvRoomId === this.roomId
+      );
+      if (
+        provided !== this.state.accessCode &&
+        verified.sub !== this.state.ownerUserId &&
+        !allowedByTvRoom
+      ) {
         throw new Error("Invalid private café access code.");
       }
+    }
+
+    if (verified.isTvDisplay) {
+      return {
+        userId: verified.sub,
+        displayName: "Living Room TV",
+        avatarJson: "{}",
+        isGuest: true,
+        isTvDisplay: true,
+      };
     }
 
     const profile = await getUserProfile(verified.sub);
@@ -219,6 +239,18 @@ export class CafeRoom extends Room<CafeRoomState> {
     if (this.privateExpireTimer) {
       clearTimeout(this.privateExpireTimer);
       this.privateExpireTimer = null;
+    }
+
+    // Silent Big-Screen TV observer: syncs live café/table state without spawning a ghost avatar
+    if (auth.isTvDisplay) {
+      this.tvDisplayClients.add(client.sessionId);
+      client.send("tv.attached", {
+        roomId: this.roomId,
+        cafeName: this.state.cafeName,
+        isPrivate: this.state.isPrivate,
+        accessCode: this.state.isPrivate ? this.state.accessCode : null,
+      });
+      return;
     }
 
     const player = new PlayerSchema();
@@ -320,6 +352,13 @@ export class CafeRoom extends Room<CafeRoomState> {
   }
 
   async onLeave(client: Client, consented: boolean) {
+    if (this.tvDisplayClients.delete(client.sessionId)) {
+      if (this.state.isPrivate && this.clients.length === 0) {
+        this.schedulePrivateExpiry(5 * 60 * 1000);
+      }
+      return;
+    }
+
     const player = this.state.players.get(client.sessionId);
     if (!player) return;
 
@@ -553,6 +592,83 @@ export class CafeRoom extends Room<CafeRoomState> {
       this.recomputeTableStatus(table);
     });
 
+    // 5b. Instant Phone QR Join / Quick Seat (teleports directly into first open chair at target table)
+    this.onMessage("table.quickSeat", (client, raw) => {
+      const player = this.state.players.get(client.sessionId);
+      if (!player) return;
+      const parsed = TableQuickSeatPayloadSchema.safeParse(raw);
+      if (!parsed.success) return;
+
+      const requestedId = parsed.data.tableId;
+      const table =
+        this.state.tables.get(requestedId) ??
+        this.state.tables.get("table_large_1");
+      const tableDef = table
+        ? COZY_CAFE_MAP.tables.find((t) => t.id === table.tableId)
+        : undefined;
+      if (!table || !tableDef) return;
+
+      if (table.status === "IN_PROGRESS") {
+        const activeGame = getActiveGameForUser(player.userId);
+        if (activeGame && activeGame.gameRoomId === table.activeGameRoomId) {
+          client.send("table.gameStarted", {
+            tableId: table.tableId,
+            gameRoomId: activeGame.gameRoomId,
+            gameSlug: activeGame.gameSlug,
+          });
+          return;
+        }
+        if (table.activeGameRoomId) {
+          client.send("table.spectateStarted", {
+            tableId: table.tableId,
+            tableName: table.name,
+            gameRoomId: table.activeGameRoomId,
+            gameSlug: table.selectedGameSlug || "treasure-trails",
+          });
+          return;
+        }
+        return;
+      }
+
+      if (player.seatedTableId === table.tableId) return;
+
+      const openSeat = table.seats.find((s) => s.status === "AVAILABLE");
+      if (!openSeat) {
+        client.send("cafe.error", {
+          message: `${table.name} is currently full (${table.capacity}/${table.capacity}).`,
+        });
+        return;
+      }
+      const seatDef = tableDef.seats[openSeat.seatIndex];
+      if (!seatDef) return;
+
+      this.releasePlayerSeat(player, true);
+
+      openSeat.status = "OCCUPIED";
+      openSeat.occupantSessionId = client.sessionId;
+      openSeat.occupantUserId = player.userId;
+      openSeat.occupantName = player.displayName;
+      openSeat.isBot = false;
+      openSeat.isReady = true;
+
+      player.seatedTableId = table.tableId;
+      player.seatIndex = openSeat.seatIndex;
+      player.x = seatDef.x;
+      player.y = seatDef.y;
+      player.facing = seatDef.facing;
+      player.isMoving = false;
+      player.isReady = true;
+
+      if (!table.hostUserId) {
+        table.hostUserId = player.userId;
+      }
+
+      this.recomputeTableStatus(table);
+      client.send("cafe.notice", {
+        message: `Seated at ${table.name}! Ready for Big Screen play.`,
+      });
+    });
+
     // 6. Stand up / Leave Table
     this.onMessage("table.releaseSeat", (client) => {
       const player = this.state.players.get(client.sessionId);
@@ -560,15 +676,17 @@ export class CafeRoom extends Room<CafeRoomState> {
       this.releasePlayerSeat(player, true);
     });
 
-    // 7. Quick Game Switcher at Table
+    // 7. Quick Game Switcher at Table (Host OR attached TV Display)
     this.onMessage("table.setGame", (client, raw) => {
+      const isTv = this.tvDisplayClients.has(client.sessionId);
       const player = this.state.players.get(client.sessionId);
-      if (!player) return;
+      if (!player && !isTv) return;
       const parsed = TableSetGamePayloadSchema.safeParse(raw);
       if (!parsed.success) return;
 
       const table = this.state.tables.get(parsed.data.tableId);
-      if (!table || table.hostUserId !== player.userId || table.status === "IN_PROGRESS") return;
+      if (!table || table.status === "IN_PROGRESS") return;
+      if (!isTv && (!player || table.hostUserId !== player.userId)) return;
       const meta = PLAYABLE_GAME_LIMITS[parsed.data.gameSlug];
       if (!meta) {
         client.send("cafe.error", { message: "That board game is coming soon!" });
@@ -631,12 +749,14 @@ export class CafeRoom extends Room<CafeRoomState> {
       seat.isReady = parsed.data.ready;
     });
 
-    // 9. Practice Bot Controls (Host can fill empty chairs with Café Bots for instant solo/duo play!)
+    // 9. Practice Bot Controls (Host OR attached TV Display can fill empty chairs with Café Bots!)
     this.onMessage("table.addBot", (client, raw: { tableId?: string }) => {
+      const isTv = this.tvDisplayClients.has(client.sessionId);
       const player = this.state.players.get(client.sessionId);
-      if (!player || !raw?.tableId) return;
+      if ((!player && !isTv) || !raw?.tableId) return;
       const table = this.state.tables.get(raw.tableId);
-      if (!table || table.hostUserId !== player.userId || table.status === "IN_PROGRESS") return;
+      if (!table || table.status === "IN_PROGRESS") return;
+      if (!isTv && (!player || table.hostUserId !== player.userId)) return;
 
       const occupiedCount = table.seats.filter((s) => s.status !== "AVAILABLE").length;
       const maxForGame = PLAYABLE_GAME_LIMITS[table.selectedGameSlug]?.maxPlayers ?? 8;
@@ -668,10 +788,12 @@ export class CafeRoom extends Room<CafeRoomState> {
     });
 
     this.onMessage("table.removeBot", (client, raw: { tableId?: string; seatIndex?: number }) => {
+      const isTv = this.tvDisplayClients.has(client.sessionId);
       const player = this.state.players.get(client.sessionId);
-      if (!player || !raw?.tableId) return;
+      if ((!player && !isTv) || !raw?.tableId) return;
       const table = this.state.tables.get(raw.tableId);
-      if (!table || table.hostUserId !== player.userId || table.status === "IN_PROGRESS") return;
+      if (!table || table.status === "IN_PROGRESS") return;
+      if (!isTv && (!player || table.hostUserId !== player.userId)) return;
 
       const targetSeat =
         typeof raw.seatIndex === "number"
@@ -685,8 +807,9 @@ export class CafeRoom extends Room<CafeRoomState> {
 
     // 10. Start Board Game Session (Spawns dedicated GameRoom while keeping avatars seated!)
     this.onMessage("table.startGame", async (client, raw) => {
+      const isTv = this.tvDisplayClients.has(client.sessionId);
       const player = this.state.players.get(client.sessionId);
-      if (!player) return;
+      if (!player && !isTv) return;
       const parsed = TableStartGamePayloadSchema.safeParse(raw);
       if (!parsed.success) return;
 
@@ -714,7 +837,7 @@ export class CafeRoom extends Room<CafeRoomState> {
       const table = this.state.tables.get(tableId);
       if (!table || table.status === "IN_PROGRESS") return;
 
-      if (table.hostUserId !== player.userId) {
+      if (!isTv && (!player || table.hostUserId !== player.userId)) {
         client.send("cafe.error", { message: "Only the table host can start the game." });
         return;
       }
@@ -919,6 +1042,16 @@ export class CafeRoom extends Room<CafeRoomState> {
             gameSlug: table.selectedGameSlug,
           });
         }
+      }
+
+      // Notify any attached Big-Screen TV displays immediately
+      for (const tvSid of this.tvDisplayClients) {
+        const tvClient = this.clients.find((c) => c.sessionId === tvSid);
+        tvClient?.send("tv.gameStarted", {
+          tableId: table.tableId,
+          gameRoomId: gameRoom.roomId,
+          gameSlug: table.selectedGameSlug,
+        });
       }
     });
 
@@ -1452,6 +1585,14 @@ export class CafeRoom extends Room<CafeRoomState> {
           p.inGameSessionId = gameRoomId;
         }
       }
+    }
+    for (const tvSid of this.tvDisplayClients) {
+      const tvClient = this.clients.find((c) => c.sessionId === tvSid);
+      tvClient?.send("tv.gameStarted", {
+        tableId: table.tableId,
+        gameRoomId,
+        gameSlug: table.selectedGameSlug,
+      });
     }
   }
 }

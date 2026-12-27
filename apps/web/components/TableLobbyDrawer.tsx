@@ -13,6 +13,7 @@ import {
   Plus,
   Share2,
   Trash2,
+  Tv,
 } from "lucide-react";
 import type { SyncedTableSnapshot } from "@tablefolk/cafe-engine";
 import { games, GameCover } from "./GameShelf";
@@ -48,6 +49,7 @@ interface TableLobbyDrawerProps {
   }) => void;
   onResumeGame?: (gameRoomId: string) => void;
   onShareInvite?: () => void;
+  onCastToTv?: () => void;
   onOpenTutorial: () => void;
   onOpenQuickTour?: () => void;
   onStartGuidedTutorial?: () => void;
@@ -65,6 +67,7 @@ export function TableLobbyDrawer({
   onStartGame,
   onResumeGame,
   onShareInvite,
+  onCastToTv,
   onOpenTutorial,
   onOpenQuickTour,
   onStartGuidedTutorial,
@@ -131,6 +134,16 @@ export function TableLobbyDrawer({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {onCastToTv && (
+            <button
+              type="button"
+              onClick={onCastToTv}
+              title="Cast this table to a TV & show phone QR code"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-espresso px-2.5 py-1.5 text-[11px] font-bold leading-none text-amberwarm-400 transition hover:brightness-110 short:py-1"
+            >
+              <Tv className="h-3.5 w-3.5 shrink-0" /> TV / QR
+            </button>
+          )}
           {onShareInvite && (
             <button
               type="button"

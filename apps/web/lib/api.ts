@@ -9,6 +9,7 @@ import type {
   LeaderboardResponseDTO,
   PlayerProfileStatsDTO,
   PlayerSearchResultDTO,
+  TvSessionDTO,
   UserProfileDTO,
 } from "@tablefolk/shared";
 
@@ -25,10 +26,26 @@ export const WS_BASE_URL = (
   .replace(/\/+$/, "");
 
 const TOKEN_KEY = "tablefolk_auth_token";
+const TV_TOKEN_KEY = "tablefolk_tv_display_token";
 
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
+  // Isolate Big-Screen TV tabs from localStorage player sessions so casting on the
+  // same laptop/browser can NEVER leak a seated player's private hand onto the TV.
+  if (window.location.pathname.startsWith("/tv")) {
+    return window.sessionStorage.getItem(TV_TOKEN_KEY);
+  }
   return window.localStorage.getItem(TOKEN_KEY);
+}
+
+export function setTvDisplayToken(token: string): void {
+  if (typeof window === "undefined") return;
+  window.sessionStorage.setItem(TV_TOKEN_KEY, token);
+}
+
+export function clearTvDisplayToken(): void {
+  if (typeof window === "undefined") return;
+  window.sessionStorage.removeItem(TV_TOKEN_KEY);
 }
 
 export function setStoredToken(token: string): void {
@@ -450,6 +467,27 @@ export async function resolvePrivateCafeCode(
   return apiFetch("/api/cafes/resolve-code", {
     method: "POST",
     body: JSON.stringify({ accessCode }),
+  });
+}
+
+export async function createTvSession(opts?: {
+  cafeName?: string;
+  tableId?: string;
+}): Promise<TvSessionDTO> {
+  return apiFetch<TvSessionDTO>("/api/tv/create", {
+    method: "POST",
+    body: JSON.stringify(opts ?? {}),
+  });
+}
+
+export async function attachTvSession(opts: {
+  accessCode?: string;
+  roomId?: string;
+  tableId?: string;
+}): Promise<TvSessionDTO> {
+  return apiFetch<TvSessionDTO>("/api/tv/attach", {
+    method: "POST",
+    body: JSON.stringify(opts),
   });
 }
 

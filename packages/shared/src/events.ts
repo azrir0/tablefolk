@@ -97,6 +97,10 @@ export const TableSpectatePayloadSchema = z.object({
   tableId: z.string().min(1).max(64),
 });
 
+export const TableQuickSeatPayloadSchema = z.object({
+  tableId: z.string().min(1).max(64),
+});
+
 export const CafeStartTutorialPayloadSchema = z.object({
   gameSlug: z.enum([
     "treasure-trails",
@@ -206,6 +210,16 @@ export interface AuthProvidersDTO {
   passwordReset: {
     emailDeliveryEnabled: boolean;
   };
+}
+
+export interface TvSessionDTO {
+  tvToken: string;
+  roomId: string;
+  accessCode: string | null;
+  cafeName: string;
+  tableId: string;
+  tableName: string;
+  isPrivate: boolean;
 }
 
 export interface GameCatalogueItemDTO {

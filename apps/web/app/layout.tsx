@@ -5,6 +5,7 @@ import "./site.css";
 import "./interface.css";
 import "./matches.css";
 import "./voice.css";
+import "./tv.css";
 
 export const metadata: Metadata = {
   title: "TableFolk — Virtual Board Game Café",

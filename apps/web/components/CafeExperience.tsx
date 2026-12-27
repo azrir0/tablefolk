@@ -24,6 +24,7 @@ import {
   Smile,
   Sparkles,
   Trophy,
+  Tv,
   UserCheck,
   UserCircle2,
   Users,
@@ -66,6 +67,7 @@ import { bgmEngine } from "@/lib/bgm";
 import { soundEngine } from "@/lib/sound";
 import { TableFolkVoiceEngine, type VoiceStateSnapshot } from "@/lib/voiceEngine";
 import { AudioControlsPopover } from "./AudioControlsPopover";
+import { CastToTvModal } from "./CastToTvModal";
 import { Dialog } from "./Dialog";
 import { FriendsModal } from "./FriendsModal";
 import { games } from "./GameShelf";
@@ -179,6 +181,8 @@ export function CafeExperience() {
   const searchParams = useSearchParams();
   const inviteCodeParam = searchParams.get("code")?.trim().toUpperCase() || "";
   const roomIdParam = searchParams.get("room")?.trim() || "";
+  const autoSeatTableParam = searchParams.get("table")?.trim() || "";
+  const controllerModeParam = searchParams.get("controller") === "1";
 
   // Auth & Profile state
   const [profile, setProfile] = useState<UserProfileDTO | null>(null);
@@ -234,7 +238,9 @@ export function CafeExperience() {
   const [tutorialFromWardrobe, setTutorialFromWardrobe] = useState(false);
   const [showLobbySwitcher, setShowLobbySwitcher] = useState(false);
   const [showNoticeBoard, setShowNoticeBoard] = useState(false);
+  const [showCastTvModal, setShowCastTvModal] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const autoSeatedRef = useRef(false);
   const [upgradeEmail, setUpgradeEmail] = useState("");
   const [upgradePassword, setUpgradePassword] = useState("");
   const [upgradeError, setUpgradeError] = useState<string | null>(null);
@@ -735,6 +741,15 @@ export function CafeExperience() {
         // Also flush immediately if initial state already decoded
         if (room.state) {
           syncFromState(room.state as unknown as RawCafeState);
+        }
+
+        // If player scanned a TV QR code (?table=...), teleport straight into an open chair!
+        if (autoSeatTableParam && !autoSeatedRef.current) {
+          autoSeatedRef.current = true;
+          room.send("table.quickSeat", { tableId: autoSeatTableParam });
+          if (controllerModeParam) {
+            bgmEngine.setMuted(true);
+          }
         }
 
         room.onMessage("cafe.pong", () => {
@@ -1296,6 +1311,14 @@ export function CafeExperience() {
             </button>
             <button
               type="button"
+              className="wide-shortcut"
+              onClick={() => setShowCastTvModal(true)}
+              title="Cast board to a TV & show QR join code"
+            >
+              <Tv /> TV / QR
+            </button>
+            <button
+              type="button"
               onClick={() => setShowFriendsModal(true)}
               title="Friends"
               aria-label={
@@ -1359,6 +1382,7 @@ export function CafeExperience() {
               </button>
               <button onClick={() => { setShowMenu(false); setShowWardrobeModal(true); }}><LibraryBig /> Games</button>
               <button onClick={() => { setShowMenu(false); setShowNoticeBoard(true); }}><Armchair /> Tables</button>
+              <button onClick={() => { setShowMenu(false); setShowCastTvModal(true); }}><Tv /> Cast to TV / QR</button>
               <button onClick={() => { setShowMenu(false); setTutorialInitialTab("tour"); setShowCashierModal(true); }}><Sparkles /> Quick tour</button>
               <button onClick={() => { setShowMenu(false); setTutorialInitialTab("rules"); setShowCashierModal(true); }}><BookOpen /> Rules</button>
               <button aria-pressed={showJoystick} onClick={() => setShowJoystick(v => !v)}>
@@ -1509,6 +1533,7 @@ export function CafeExperience() {
               })
             }
             onShareInvite={() => void handleShareInvite()}
+            onCastToTv={() => setShowCastTvModal(true)}
             onOpenTutorial={() => {
               setTutorialGameSlug(
                 mySeatedTable.selectedGameSlug ||
@@ -2198,6 +2223,17 @@ export function CafeExperience() {
         open={showMobileShortcut}
         onClose={() => setShowMobileShortcut(false)}
         userId={profile.userId}
+      />
+
+      <CastToTvModal
+        open={showCastTvModal}
+        onClose={() => setShowCastTvModal(false)}
+        cafeName={roomMeta.cafeName}
+        roomId={roomMeta.roomId}
+        isPrivate={roomMeta.isPrivate}
+        accessCode={roomMeta.accessCode || null}
+        tableId={mySeatedTable?.tableId || "table_large_1"}
+        tableName={mySeatedTable?.name || "Grand Lantern Table"}
       />
 
       {/* ACTIVE BOARD GAME OVERLAY (All 13 Games + Guided Bot Tutorials) */}
