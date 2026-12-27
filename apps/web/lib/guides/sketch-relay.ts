@@ -1,7 +1,7 @@
 import type { GuidedCoachModel, GuidedCoachStep } from "../guidedTutorials";
 
 export const SKETCH_RELAY_TUTORIAL_META = {
-  title: "Sketch Relay",
+  title: "Draw Chain",
   botCount: 3,
   botSummary: "1 + 3 Café Bots · Creative Studio Practice",
   quickPitch:
@@ -123,7 +123,7 @@ export function buildSketchRelayGuide(ctx: SketchRelayGuideInput): GuidedCoachMo
 
   if (isComplete) {
     liveStepIndex = 4;
-    liveTitle = "Sketch Relay Studio Complete!";
+    liveTitle = "Draw Chain Studio Complete!";
     liveInstruction =
       "Bravo! You've mastered prompts, the full drawing studio, reactions, Superlative Awards, and Comic Strip downloads — ready for a 2–8 player café party!";
     liveActionChip = "Download Strips, Play Again, or Exit";

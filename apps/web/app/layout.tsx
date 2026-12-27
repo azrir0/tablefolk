@@ -8,8 +8,18 @@ import "./voice.css";
 export const metadata: Metadata = {
   title: "TableFolk — Virtual Board Game Café",
   description:
-    "Meet friends in a cozy top-down virtual board game café, customize your character, grab a box from the wardrobe, and play multiplayer tabletop games like Treasure Trails.",
+    "Meet friends in a cozy top-down virtual board game café, customize your character, grab a box from the shelf, and play 13 multiplayer tabletop games like Gold Mole, Cook Rush, Tile Town, and One Card.",
   applicationName: "TableFolk",
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
   appleWebApp: {
     capable: true,
     title: "TableFolk",

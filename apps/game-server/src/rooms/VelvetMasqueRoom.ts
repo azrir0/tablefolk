@@ -5,6 +5,7 @@ import { eq, gamePlayers, gameSessions, getDb } from "@tablefolk/db";
 import {
   BoardMarkerAddPayloadSchema,
   BoardMarkerClearPayloadSchema,
+  censorChatMessage,
   getPlayerColorMeta,
   type BoardMarkerStroke,
 } from "@tablefolk/shared";
@@ -61,6 +62,7 @@ export class VelvetMasqueRoom extends Room {
   private gameSlug = "velvet-masque";
   private initialPlayers: VelvetMasqueRoomCreateOptions["players"] = [];
   private initialConfig: Partial<VelvetMasqueConfig> = {};
+  private isTutorial = false;
   private gameState!: VelvetMasqueState;
   private botUserIds = new Set<string>();
   private botControlledHumans = new Set<string>();
@@ -87,6 +89,11 @@ export class VelvetMasqueRoom extends Room {
     this.gameSlug = "velvet-masque";
     this.initialPlayers = options.players;
     this.initialConfig = options.config;
+    this.isTutorial = Boolean(
+      (options.config as { isTutorial?: boolean; tutorialMode?: boolean } | undefined)?.isTutorial ||
+        (options.config as { tutorialMode?: boolean } | undefined)?.tutorialMode ||
+        options.tableId?.startsWith("tutorial_")
+    );
     this.sessionId = `vm_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
     const humanUserIds: string[] = [];
@@ -148,7 +155,7 @@ export class VelvetMasqueRoom extends Room {
     options: VelvetMasqueJoinOptions
   ): Promise<VelvetMasqueAuthedClient> {
     if (!options?.token) {
-      throw new Error("Authentication required to join Velvet Masque.");
+      throw new Error("Authentication required to join Mask Swap.");
     }
     const verified = await verifyAuthToken(options.token);
     const isParticipant = this.allowedUserIds.has(verified.sub);
@@ -345,7 +352,7 @@ export class VelvetMasqueRoom extends Room {
     this.broadcast("game.chatReceived", {
       id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       senderUserId: "system",
-      senderName: "Velvet Masque",
+      senderName: "Mask Swap",
       message,
       isQuickBluff: false,
       timestamp: Date.now(),
@@ -410,7 +417,7 @@ export class VelvetMasqueRoom extends Room {
       if (!parsed.success) {
         client.send("game.actionRejected", {
           code: "INVALID_SCHEMA",
-          message: "Malformed Velvet Masque action payload.",
+          message: "Malformed Mask Swap action payload.",
         });
         return;
       }
@@ -463,11 +470,25 @@ export class VelvetMasqueRoom extends Room {
       if (!auth) return;
       const text = (raw?.message || "").trim().slice(0, 220);
       if (!text) return;
+      const mod = censorChatMessage(text);
+      if (mod.blocked) {
+        const notice = mod.reason ?? "Message blocked due to prohibited language.";
+        client.send("game.error", { code: "CHAT_BLOCKED", message: notice });
+        client.send("game.chatReceived", {
+          id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          senderUserId: "system",
+          senderName: "Moderation",
+          message: notice,
+          isQuickBluff: false,
+          timestamp: Date.now(),
+        });
+        return;
+      }
       this.broadcast("game.chatReceived", {
         id: `vmmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         senderUserId: auth.userId,
         senderName: auth.displayName,
-        message: text,
+        message: mod.wasCensored ? mod.censored : text,
         isQuickBluff: false,
         isSpectator: auth.isSpectator,
         timestamp: Date.now(),
@@ -801,15 +822,21 @@ export class VelvetMasqueRoom extends Room {
   private async persistInitialSession() {
     try {
       const db = await getDb();
-      await db.insert(gameSessions).values({
-        id: this.sessionId,
-        gameSlug: this.gameSlug,
-        cafeRoomId: this.cafeRoomId,
-        tableId: this.tableId,
-        status: "IN_PROGRESS",
-        configJson: this.gameState.config as unknown as Record<string, unknown>,
-        stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
-      });
+      await db
+        .insert(gameSessions)
+        .values({
+          id: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          tableId: this.tableId,
+          status: "IN_PROGRESS",
+          configJson: {
+            ...(this.gameState.config as unknown as Record<string, unknown>),
+            isTutorial: this.isTutorial,
+          },
+          stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
+        })
+        .onConflictDoNothing();
     } catch (err) {
       console.error("[VelvetMasqueRoom] Failed to persist initial session:", err);
     }
@@ -838,7 +865,7 @@ export class VelvetMasqueRoom extends Room {
       await db
         .update(gameSessions)
         .set({
-          status: "COMPLETED",
+          status: "FINISHED",
           stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
           endedAt: new Date(),
         })
@@ -848,16 +875,19 @@ export class VelvetMasqueRoom extends Room {
         for (const p of results.players) {
           const seat =
             this.gameState.players.find((sp) => sp.userId === p.userId)?.seatIndex ?? 0;
-          await db.insert(gamePlayers).values({
-            id: `gp_${this.sessionId}_${p.userId}`,
-            sessionId: this.sessionId,
-            userId: p.userId,
-            displayName: p.displayName,
-            seatIndex: seat,
-            score: p.score,
-            isWinner: p.isWinner,
-            roleRevealed: p.roleLabel ?? null,
-          });
+          await db
+            .insert(gamePlayers)
+            .values({
+              id: `gp_${this.sessionId}_${p.userId}`,
+              sessionId: this.sessionId,
+              userId: p.userId,
+              displayName: p.displayName,
+              seatIndex: seat,
+              score: p.score,
+              isWinner: p.isWinner,
+              roleRevealed: p.roleLabel ?? null,
+            })
+            .onConflictDoNothing();
         }
       }
     } catch (err) {

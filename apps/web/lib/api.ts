@@ -1,8 +1,13 @@
 import type {
   AvatarConfig,
   CafeInstanceSummaryDTO,
+  FriendItemDTO,
+  FriendsOverviewDTO,
   GameCatalogueItemDTO,
   GameTutorialDTO,
+  LeaderboardResponseDTO,
+  PlayerProfileStatsDTO,
+  PlayerSearchResultDTO,
   UserProfileDTO,
 } from "@tablefolk/shared";
 
@@ -184,6 +189,93 @@ export async function saveMyAvatar(
       body: JSON.stringify({ avatarConfig, displayName }),
     },
     true
+  );
+  return res.profile;
+}
+
+export async function updateMyProfile(payload: {
+  displayName?: string;
+  bio?: string;
+  avatarConfig?: AvatarConfig;
+}): Promise<UserProfileDTO> {
+  const res = await apiFetch<{ profile: UserProfileDTO }>(
+    "/api/profile",
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+  return res.profile;
+}
+
+export async function fetchFriends(): Promise<FriendsOverviewDTO> {
+  return apiFetch<FriendsOverviewDTO>("/api/friends", {}, true);
+}
+
+export async function searchPlayers(q: string): Promise<PlayerSearchResultDTO[]> {
+  const res = await apiFetch<{ users: PlayerSearchResultDTO[] }>(
+    `/api/users/search?q=${encodeURIComponent(q)}`,
+    {},
+    true
+  );
+  return res.users;
+}
+
+export async function sendFriendRequest(
+  targetUserId: string
+): Promise<{ friendship: FriendItemDTO; autoAccepted: boolean }> {
+  return apiFetch<{ friendship: FriendItemDTO; autoAccepted: boolean }>(
+    "/api/friends/request",
+    {
+      method: "POST",
+      body: JSON.stringify({ targetUserId }),
+    },
+    true
+  );
+}
+
+export async function acceptFriendRequest(id: string): Promise<FriendItemDTO> {
+  const res = await apiFetch<{ friendship: FriendItemDTO }>(
+    `/api/friends/${encodeURIComponent(id)}/accept`,
+    { method: "POST" },
+    true
+  );
+  return res.friendship;
+}
+
+export async function declineFriendRequest(id: string): Promise<void> {
+  await apiFetch<{ ok: true }>(
+    `/api/friends/${encodeURIComponent(id)}/decline`,
+    { method: "POST" },
+    true
+  );
+}
+
+export async function removeFriend(id: string): Promise<void> {
+  await apiFetch<{ ok: true }>(
+    `/api/friends/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+    true
+  );
+}
+
+export async function fetchLeaderboard(
+  gameSlug = "all",
+  limit = 50
+): Promise<LeaderboardResponseDTO> {
+  return apiFetch<LeaderboardResponseDTO>(
+    `/api/leaderboard?game=${encodeURIComponent(gameSlug)}&limit=${encodeURIComponent(
+      String(limit)
+    )}`
+  );
+}
+
+export async function fetchPlayerProfileStats(
+  userId: string
+): Promise<PlayerProfileStatsDTO> {
+  const res = await apiFetch<{ profile: PlayerProfileStatsDTO }>(
+    `/api/profile/${encodeURIComponent(userId)}`
   );
   return res.profile;
 }

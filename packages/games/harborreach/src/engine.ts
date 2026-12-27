@@ -217,7 +217,7 @@ function buildResults(state: HarborState): GameResultSummary {
 
   const headline =
     winners.length === 1
-      ? `${winners[0]!.displayName} rules Harborreach with ${topVP} Victory Points!`
+      ? `${winners[0]!.displayName} rules Hex Island with ${topVP} Victory Points!`
       : `Shared Crown! ${winners.map((w) => w.displayName).join(" & ")} tie at ${topVP} VP!`;
 
   return {
@@ -302,7 +302,7 @@ export const HarborreachModule: GameModule<
   Partial<HarborConfig>
 > = {
   slug: "harborreach",
-  title: "Harborreach",
+  title: "Hex Island",
   minPlayers: 2,
   maxPlayers: 4,
 
@@ -312,7 +312,7 @@ export const HarborreachModule: GameModule<
     rngSeed: number
   ): HarborState {
     if (players.length < 2 || players.length > 4) {
-      throw new Error(`Harborreach supports 2–4 players (got ${players.length}).`);
+      throw new Error(`Hex Island supports 2–4 players (got ${players.length}).`);
     }
 
     const config: HarborConfig = {
@@ -383,7 +383,7 @@ export const HarborreachModule: GameModule<
       state,
       null,
       "Harbor Herald",
-      `Welcome to Harborreach! Found 2 starting Cottages — first to ${config.targetVP} VP claims the Island!`,
+      `Welcome to Hex Island! Found 2 starting Cottages — first to ${config.targetVP} VP claims the Island!`,
       "system"
     );
 

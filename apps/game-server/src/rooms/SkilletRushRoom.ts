@@ -3,6 +3,7 @@ import colyseus, { type Client } from "colyseus";
 const { Room } = colyseus;
 import { z } from "zod";
 import { eq, gamePlayers, gameSessions, getDb } from "@tablefolk/db";
+import { censorChatMessage } from "@tablefolk/shared";
 import {
   SKILLET_QUICK_LINES,
   kitchenView,
@@ -72,6 +73,7 @@ export class SkilletRushRoom extends Room {
   private sessionId = "";
   private initialPlayers: SkilletRushRoomCreateOptions["players"] = [];
   private initialConfig: Partial<SkilletConfig> = {};
+  private isTutorial = false;
   private gameState!: SkilletState;
   private botUserIds = new Set<string>();
   private botControlledHumans = new Set<string>();
@@ -111,6 +113,11 @@ export class SkilletRushRoom extends Room {
       archetypeOverride: options.config?.archetypeOverride as KitchenArchetype | "random" | undefined,
       seedOverride: options.config?.seedOverride,
     };
+    this.isTutorial = Boolean(
+      (options.config as { isTutorial?: boolean; tutorialMode?: boolean } | undefined)?.isTutorial ||
+        (options.config as { tutorialMode?: boolean } | undefined)?.tutorialMode ||
+        options.tableId?.startsWith("tutorial_")
+    );
 
     // Clone player roster; auto-balance odd player counts in Mirrored Versus with a fair Sous-Chef Bot!
     const roster = [...options.players];
@@ -198,7 +205,7 @@ export class SkilletRushRoom extends Room {
 
   async onAuth(_client: Client, options: SkilletJoinOptions): Promise<SkilletAuthedClient> {
     if (!options?.token) {
-      throw new Error("Authentication required to join Skillet Rush.");
+      throw new Error("Authentication required to join Cook Rush.");
     }
     const verified = await verifyAuthToken(options.token);
     const isParticipant = this.allowedUserIds.has(verified.sub);
@@ -382,10 +389,23 @@ export class SkilletRushRoom extends Room {
       const parsed = ChatPayloadSchema.safeParse(raw);
       if (!parsed.success) return;
 
-      const text = parsed.data.isQuickChat
-        ? SKILLET_QUICK_LINES.find((q) => q === parsed.data.message) ??
-          parsed.data.message.slice(0, 120)
-        : parsed.data.message;
+      const matchedQuick = parsed.data.isQuickChat
+        ? SKILLET_QUICK_LINES.find((q) => q === parsed.data.message)
+        : undefined;
+      let text = matchedQuick ?? parsed.data.message.slice(0, 200);
+
+      if (!matchedQuick) {
+        const mod = censorChatMessage(text);
+        if (mod.blocked) {
+          client.send("game.error", {
+            message: mod.reason ?? "Message blocked due to prohibited language.",
+          });
+          return;
+        }
+        if (mod.wasCensored) {
+          text = mod.censored;
+        }
+      }
 
       this.broadcast("game.chat", {
         id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -595,7 +615,10 @@ export class SkilletRushRoom extends Room {
           cafeRoomId: this.cafeRoomId,
           tableId: this.tableId,
           status: "IN_PROGRESS",
-          configJson: this.gameState.config as unknown as Record<string, unknown>,
+          configJson: {
+            ...(this.gameState.config as unknown as Record<string, unknown>),
+            isTutorial: this.isTutorial,
+          },
           stateSnapshotJson: SkilletRushModule.getPublicState(
             this.gameState
           ) as unknown as Record<string, unknown>,
@@ -629,7 +652,7 @@ export class SkilletRushRoom extends Room {
       await db
         .update(gameSessions)
         .set({
-          status: "COMPLETED",
+          status: "FINISHED",
           endedAt: new Date(),
           stateSnapshotJson: SkilletRushModule.getPublicState(
             this.gameState
@@ -639,6 +662,8 @@ export class SkilletRushRoom extends Room {
 
       if (results) {
         for (const [idx, p] of results.players.entries()) {
+          const seat =
+            this.initialPlayers.find((sp) => sp.userId === p.userId)?.seatIndex ?? idx;
           await db
             .insert(gamePlayers)
             .values({
@@ -646,7 +671,7 @@ export class SkilletRushRoom extends Room {
               sessionId: this.sessionId,
               userId: p.userId,
               displayName: p.displayName,
-              seatIndex: idx,
+              seatIndex: seat,
               score: p.score,
               isWinner: p.isWinner,
               roleRevealed: p.roleLabel ?? null,

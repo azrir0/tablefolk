@@ -238,7 +238,7 @@ export function DawnspireOverlay({
       .catch((err) => {
         console.error("[DawnspireOverlay] join error:", err);
         if (!disposed) {
-          onExitGame({ notice: "Unable to join Dawnspire table." });
+          onExitGame({ notice: "Unable to join Wonder Draft table." });
         }
       });
 
@@ -331,7 +331,7 @@ export function DawnspireOverlay({
         <div className="rounded-3xl border-2 border-oat-300 bg-oat-50 px-7 py-5 text-center shadow-cozy">
           <GameIcon name="game-dawnspire" className="mx-auto h-11 w-11 animate-bounce" />
           <div className="mt-2 font-display text-lg font-bold text-espresso">
-            Unfurling Dawnspire Wonders...
+            Unfurling Wonder Draft...
           </div>
         </div>
       </div>
@@ -371,7 +371,7 @@ export function DawnspireOverlay({
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
             <h1 className="font-display text-base font-black text-espresso short:text-sm">
-              Dawnspire
+              Wonder Draft
             </h1>
             <span className="rounded-full bg-[#8B3A62] px-2 py-0.5 text-[10.5px] font-black text-white">
               Era {ERA_ROMAN[publicState.era]} · Turn {publicState.turnInEra}/6
@@ -935,7 +935,7 @@ export function DawnspireOverlay({
           >
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[10px] font-extrabold uppercase tracking-wide text-espresso-soft">
-                Realms of Dawnspire ({publicState.players.length})
+                Realms of Wonder Draft ({publicState.players.length})
               </span>
               <span className="text-[10px] font-bold text-espresso-muted">Tap to inspect</span>
             </div>
@@ -1095,7 +1095,7 @@ export function DawnspireOverlay({
       {showChat && (
         <div className="fixed bottom-3 right-3 z-50 flex h-72 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy">
           <div className="flex items-center justify-between border-b border-oat-200 px-3.5 py-2">
-            <span className="text-xs font-black text-espresso">Dawnspire Table Chat</span>
+            <span className="text-xs font-black text-espresso">Wonder Draft Table Chat</span>
             <button aria-label="Close chat"
               type="button"
               onClick={() => setShowChat(false)}
@@ -1161,7 +1161,7 @@ export function DawnspireOverlay({
       {publicState.phase === "FINISHED" && (
         <MatchResults
           slug="dawnspire"
-          title={results?.headline ?? "Dawnspire complete"}
+          title={results?.headline ?? "Wonder Draft complete"}
           summary="Gold breaks a tie. Expand a realm to see its seven scoring categories."
           rows={[...publicState.players]
             .sort((a, b) => (b.finalScore?.total ?? 0) - (a.finalScore?.total ?? 0) || b.coins - a.coins)

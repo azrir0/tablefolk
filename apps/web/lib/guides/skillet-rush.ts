@@ -1,7 +1,7 @@
 import type { GuidedCoachModel, GuidedCoachStep } from "../guidedTutorials";
 
 export const SKILLET_RUSH_TUTORIAL_META = {
-  title: "Skillet Rush",
+  title: "Cook Rush",
   botCount: 1,
   botSummary: "1 + 1 Sous-Chef Bot · Random Procedural Kitchen",
   quickPitch:

@@ -11,6 +11,8 @@ import {
 import {
   DEFAULT_AVATAR_CONFIG,
   generateRandomAvatarConfig,
+  validateDisplayName,
+  validateSafeText,
   type AvatarConfig,
   type UserProfileDTO,
 } from "@tablefolk/shared";
@@ -18,6 +20,15 @@ import {
 const scryptAsync = promisify(crypto.scrypt);
 
 const DEV_FALLBACK_SECRET = "tablefolk-local-dev-jwt-secret-change-me";
+
+export class AuthValidationError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "AuthValidationError";
+    this.status = status;
+  }
+}
 
 export function assertProductionAuthConfig(): void {
   const configured =
@@ -91,6 +102,15 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
   return crypto.timingSafeEqual(derived, keyBuf);
 }
 
+function toIsoDate(value: Date | string | null | undefined): string {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string" && value.length > 0) {
+    const d = new Date(value);
+    if (!Number.isNaN(d.getTime())) return d.toISOString();
+  }
+  return new Date().toISOString();
+}
+
 export async function getUserProfile(userId: string): Promise<UserProfileDTO | null> {
   const db = await getDb();
   const [userRow] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
@@ -114,6 +134,8 @@ export async function getUserProfile(userId: string): Promise<UserProfileDTO | n
     email: userRow.email ?? null,
     isGuest: userRow.isGuest,
     avatarConfig: avatarRow?.configJson ?? DEFAULT_AVATAR_CONFIG,
+    bio: profileRow?.bio ?? "",
+    createdAt: toIsoDate(userRow.createdAt),
   };
 }
 
@@ -121,19 +143,30 @@ export async function createGuestAccount(
   displayName: string,
   avatarConfig?: AvatarConfig
 ): Promise<{ token: string; profile: UserProfileDTO }> {
+  const nameCheck = validateDisplayName(displayName);
+  if (!nameCheck.ok) {
+    throw new AuthValidationError(
+      nameCheck.reason || "Please choose a family-friendly nickname.",
+      400
+    );
+  }
+
   const db = await getDb();
   const userId = `usr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-  const cleanName = displayName.trim().slice(0, 24) || "Cozy Guest";
+  const cleanName = nameCheck.cleaned.slice(0, 24) || "Cozy Guest";
   const finalAvatar = avatarConfig ?? generateRandomAvatarConfig();
+  const createdAt = new Date();
 
   await db.insert(users).values({
     id: userId,
     isGuest: true,
+    createdAt,
   });
 
   await db.insert(playerProfiles).values({
     userId,
     displayName: cleanName,
+    bio: "",
   });
 
   await db.insert(avatarConfigs).values({
@@ -157,6 +190,8 @@ export async function createGuestAccount(
       email: null,
       isGuest: true,
       avatarConfig: finalAvatar,
+      bio: "",
+      createdAt: createdAt.toISOString(),
     },
   };
 }
@@ -167,6 +202,14 @@ export async function registerAccount(
   displayName: string,
   avatarConfig?: AvatarConfig
 ): Promise<{ token: string; profile: UserProfileDTO }> {
+  const nameCheck = validateDisplayName(displayName);
+  if (!nameCheck.ok) {
+    throw new AuthValidationError(
+      nameCheck.reason || "Please choose a family-friendly nickname.",
+      400
+    );
+  }
+
   const db = await getDb();
   const normalizedEmail = email.trim().toLowerCase();
 
@@ -176,24 +219,27 @@ export async function registerAccount(
     .where(eq(users.email, normalizedEmail))
     .limit(1);
   if (existing.length > 0) {
-    throw new Error("An account with this email already exists.");
+    throw new AuthValidationError("An account with this email already exists.", 400);
   }
 
   const userId = `usr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-  const cleanName = displayName.trim().slice(0, 24) || normalizedEmail.split("@")[0]!;
+  const cleanName = nameCheck.cleaned.slice(0, 24) || normalizedEmail.split("@")[0]!;
   const passwordHash = await hashPassword(password);
   const finalAvatar = avatarConfig ?? generateRandomAvatarConfig();
+  const createdAt = new Date();
 
   await db.insert(users).values({
     id: userId,
     email: normalizedEmail,
     passwordHash,
     isGuest: false,
+    createdAt,
   });
 
   await db.insert(playerProfiles).values({
     userId,
     displayName: cleanName,
+    bio: "",
   });
 
   await db.insert(avatarConfigs).values({
@@ -217,6 +263,8 @@ export async function registerAccount(
       email: normalizedEmail,
       isGuest: false,
       avatarConfig: finalAvatar,
+      bio: "",
+      createdAt: createdAt.toISOString(),
     },
   };
 }
@@ -234,17 +282,17 @@ export async function loginAccount(
     .where(eq(users.email, normalizedEmail))
     .limit(1);
   if (!userRow || !userRow.passwordHash) {
-    throw new Error("Invalid email or password.");
+    throw new AuthValidationError("Invalid email or password.", 401);
   }
 
   const ok = await verifyPassword(password, userRow.passwordHash);
   if (!ok) {
-    throw new Error("Invalid email or password.");
+    throw new AuthValidationError("Invalid email or password.", 401);
   }
 
   const profile = await getUserProfile(userRow.id);
   if (!profile) {
-    throw new Error("Profile not found.");
+    throw new AuthValidationError("Profile not found.", 404);
   }
 
   const token = await signAuthToken({
@@ -270,7 +318,7 @@ export async function upgradeGuestToAccount(
     .where(eq(users.email, normalizedEmail))
     .limit(1);
   if (existing.length > 0) {
-    throw new Error("That email is already registered.");
+    throw new AuthValidationError("That email is already registered.", 400);
   }
 
   const passwordHash = await hashPassword(password);
@@ -280,7 +328,7 @@ export async function upgradeGuestToAccount(
     .where(eq(users.id, userId));
 
   const profile = await getUserProfile(userId);
-  if (!profile) throw new Error("User not found.");
+  if (!profile) throw new AuthValidationError("User not found.", 404);
 
   const token = await signAuthToken({
     sub: userId,
@@ -293,13 +341,46 @@ export async function upgradeGuestToAccount(
 
 export async function updateUserProfileAndAvatar(
   userId: string,
-  updates: { displayName?: string; avatarConfig?: AvatarConfig }
+  updates: { displayName?: string; bio?: string; avatarConfig?: AvatarConfig }
 ): Promise<UserProfileDTO> {
+  const profileSet: { displayName?: string; bio?: string; updatedAt?: Date } = {};
+
+  if (updates.displayName !== undefined) {
+    const nameCheck = validateDisplayName(updates.displayName);
+    if (!nameCheck.ok) {
+      throw new AuthValidationError(
+        nameCheck.reason || "Please choose a family-friendly display name.",
+        400
+      );
+    }
+    profileSet.displayName = nameCheck.cleaned.slice(0, 24);
+  }
+
+  if (updates.bio !== undefined) {
+    const trimmedBio = updates.bio.trim();
+    if (trimmedBio.length > 180) {
+      throw new AuthValidationError("Bio must be 180 characters or fewer.", 400);
+    }
+    if (trimmedBio.length > 0) {
+      const bioCheck = validateSafeText(trimmedBio, "Bio");
+      if (!bioCheck.ok) {
+        throw new AuthValidationError(
+          bioCheck.reason || "Please keep your bio family-friendly.",
+          400
+        );
+      }
+      profileSet.bio = bioCheck.cleaned.slice(0, 180);
+    } else {
+      profileSet.bio = "";
+    }
+  }
+
   const db = await getDb();
-  if (updates.displayName) {
+  if (profileSet.displayName !== undefined || profileSet.bio !== undefined) {
+    profileSet.updatedAt = new Date();
     await db
       .update(playerProfiles)
-      .set({ displayName: updates.displayName.trim().slice(0, 24), updatedAt: new Date() })
+      .set(profileSet)
       .where(eq(playerProfiles.userId, userId));
   }
 
@@ -325,6 +406,6 @@ export async function updateUserProfileAndAvatar(
   }
 
   const profile = await getUserProfile(userId);
-  if (!profile) throw new Error("Profile not found.");
+  if (!profile) throw new AuthValidationError("Profile not found.", 404);
   return profile;
 }

@@ -249,8 +249,8 @@ export function SunstoneGuildOverlay({
           onExitGame({
             notice:
               err instanceof Error
-                ? `Could not connect to Sunstone Guild: ${err.message}`
-                : "Could not connect to Sunstone Guild.",
+                ? `Could not connect to Gem Craft: ${err.message}`
+                : "Could not connect to Gem Craft.",
           });
         }
       }
@@ -477,7 +477,7 @@ export function SunstoneGuildOverlay({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <h2 className="truncate font-display text-sm font-extrabold text-espresso sm:text-base short:text-xs">
-                Sunstone Guild
+                Gem Craft
               </h2>
               <span className="rounded-full bg-oat-200 px-2 py-0.5 text-[10px] font-extrabold text-espresso-soft short:px-1.5 short:text-[9px]">
                 Rd {publicState.roundNumber} · Goal {publicState.targetPrestige}★

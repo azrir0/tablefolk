@@ -53,19 +53,19 @@ const AVAILABLE_RULEBOOKS: Array<{
   label: string;
   icon: GameIconName;
 }> = [
-  { slug: "skillet-rush", label: "Skillet Rush", icon: "game-skillet" },
-  { slug: "bistro-pass", label: "Bistro Pass", icon: "game-bistro" },
-  { slug: "sketch-relay", label: "Sketch Relay", icon: "game-sketch" },
-  { slug: "chroma-flip", label: "Chroma Flip", icon: "game-chroma" },
-  { slug: "gilded-deeds", label: "Gilded Deeds", icon: "game-deeds" },
-  { slug: "grand-promenade", label: "Grand Promenade", icon: "game-promenade" },
-  { slug: "lantern-watch", label: "Lantern Watch", icon: "game-lantern" },
-  { slug: "dawnspire", label: "Dawnspire", icon: "game-dawnspire" },
-  { slug: "harborreach", label: "Harborreach", icon: "game-harbor" },
-  { slug: "sunstone-guild", label: "Sunstone Guild", icon: "game-sunstone" },
-  { slug: "velvet-masque", label: "Velvet Masque", icon: "game-masque" },
-  { slug: "hearthvale", label: "Hearthvale", icon: "game-hearthvale" },
-  { slug: "treasure-trails", label: "Treasure Trails", icon: "game-trails" },
+  { slug: "skillet-rush", label: "Cook Rush", icon: "game-skillet" },
+  { slug: "bistro-pass", label: "Chef Pass", icon: "game-bistro" },
+  { slug: "sketch-relay", label: "Draw Chain", icon: "game-sketch" },
+  { slug: "chroma-flip", label: "One Card", icon: "game-chroma" },
+  { slug: "gilded-deeds", label: "Deal Steal", icon: "game-deeds" },
+  { slug: "grand-promenade", label: "Rent King", icon: "game-promenade" },
+  { slug: "lantern-watch", label: "Spy Vote", icon: "game-lantern" },
+  { slug: "dawnspire", label: "Wonder Draft", icon: "game-dawnspire" },
+  { slug: "harborreach", label: "Hex Island", icon: "game-harbor" },
+  { slug: "sunstone-guild", label: "Gem Craft", icon: "game-sunstone" },
+  { slug: "velvet-masque", label: "Mask Swap", icon: "game-masque" },
+  { slug: "hearthvale", label: "Tile Town", icon: "game-hearthvale" },
+  { slug: "treasure-trails", label: "Gold Mole", icon: "game-trails" },
 ];
 
 function normalizeSlug(slug?: string): SupportedGameSlug {

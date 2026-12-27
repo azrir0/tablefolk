@@ -592,7 +592,7 @@ export function ChromaFlipOverlay({
       })
       .catch((err) => {
         if (active) {
-          setConnectError((err as Error).message || "Unable to connect to Chroma Flip.");
+          setConnectError((err as Error).message || "Unable to connect to One Card.");
         }
       });
 
@@ -837,7 +837,7 @@ export function ChromaFlipOverlay({
           <div className="flex items-center gap-1.5">
             <ChromaBrandEmblem className="h-6 w-6 shrink-0 short:h-5 short:w-5" />
             <span className="whitespace-nowrap font-display text-sm font-bold tracking-tight text-[#FDE68A] sm:text-base short:text-xs">
-              Chroma Flip
+              One Card
             </span>
           </div>
 
@@ -914,7 +914,7 @@ export function ChromaFlipOverlay({
             type="button"
             aria-label="Rules"
             onClick={onOpenTutorial}
-            title="Chroma Flip Rules & House Modes"
+            title="One Card Rules & House Modes"
             className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
           >
             <BookOpen className="h-3.5 w-3.5 text-[#FDE68A]" />

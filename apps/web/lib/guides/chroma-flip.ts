@@ -6,7 +6,7 @@ import {
 import type { GuidedCoachModel, GuidedCoachStep } from "../guidedTutorials";
 
 export const CHROMA_FLIP_TUTORIAL_META = {
-  title: "Chroma Flip",
+  title: "One Card",
   botCount: 3,
   botSummary: "1 vs 3 Café Bots · Quick Round + Stack (+12)",
   quickPitch:
@@ -109,7 +109,7 @@ export function buildChromaFlipGuide(ctx: ChromaFlipGuideInput): GuidedCoachMode
 
   if (isComplete) {
     liveStepIndex = 4;
-    liveTitle = "Chroma Flip Practice Complete!";
+    liveTitle = "One Card Practice Complete!";
     liveInstruction =
       "Fantastic round! You've mastered colorblind-safe matching, Smart Draw, capped +12 stacking, Wild +4 challenges, and CHROMA! call-outs.";
     liveActionChip = "Play Again or Exit Tutorial";
@@ -129,7 +129,7 @@ export function buildChromaFlipGuide(ctx: ChromaFlipGuideInput): GuidedCoachMode
     liveInstruction =
       "A rival just dropped to 1 card without calling CHROMA! Tap CATCH! (+2) before the next card hits the discard pile to force them to draw 2 cards!";
     liveActionChip = 'Tap "CATCH! (+2)" right now!';
-    liveTip = "Catching rivals at 1 card is the #1 comeback weapon in Chroma Flip!";
+    liveTip = "Catching rivals at 1 card is the #1 comeback weapon in One Card!";
     liveTargetId = "cf-chroma";
   } else if (ctx.phase === "ROUND_END") {
     liveStepIndex = 4;
@@ -215,7 +215,7 @@ export function buildChromaFlipGuide(ctx: ChromaFlipGuideInput): GuidedCoachMode
 
   return {
     gameSlug: "chroma-flip" as unknown as GuidedCoachModel["gameSlug"],
-    gameTitle: "Chroma Flip",
+    gameTitle: "One Card",
     botSummary: CHROMA_FLIP_TUTORIAL_META.botSummary,
     isYourTurn,
     isComplete,

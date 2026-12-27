@@ -2,7 +2,7 @@ import type { GuidedCoachModel, GuidedCoachStep } from "../guidedTutorials";
 import type { SupportedGameSlug } from "../gameTutorials";
 
 export const GILDED_DEEDS_TUTORIAL_META = {
-  title: "Gilded Deeds",
+  title: "Deal Steal",
   botCount: 2,
   botSummary: "1 vs 2 Café Bots · Fast 3-Set Card Duel",
   quickPitch:
@@ -115,7 +115,7 @@ export function buildGildedDeedsGuide(ctx: GildedDeedsGuideInput): GuidedCoachMo
 
   if (isComplete) {
     liveStepIndex = 4;
-    liveTitle = "Gilded Deeds Practice Complete!";
+    liveTitle = "Deal Steal Practice Complete!";
     liveInstruction =
       "Well dealt! You now know the 3-play rhythm, Bank defense, free Wild moves, No Deal! counter chains, and exact minimum payments.";
     liveActionChip = "Play Again or Exit Tutorial";
@@ -216,7 +216,7 @@ export function buildGildedDeedsGuide(ctx: GildedDeedsGuideInput): GuidedCoachMo
 
   return {
     gameSlug: "gilded-deeds" as SupportedGameSlug,
-    gameTitle: "Gilded Deeds",
+    gameTitle: "Deal Steal",
     botSummary: GILDED_DEEDS_TUTORIAL_META.botSummary,
     isYourTurn,
     isComplete,

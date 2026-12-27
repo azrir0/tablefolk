@@ -682,7 +682,7 @@ export const SunstoneGuildModule: GameModule<
   Partial<SunstoneConfig>
 > = {
   slug: "sunstone-guild",
-  title: "Sunstone Guild",
+  title: "Gem Craft",
   minPlayers: 2,
   maxPlayers: 4,
 
@@ -692,7 +692,7 @@ export const SunstoneGuildModule: GameModule<
     rngSeed: number
   ): SunstoneState {
     if (players.length < 2 || players.length > 4) {
-      throw new Error(`Sunstone Guild supports 2–4 players (got ${players.length}).`);
+      throw new Error(`Gem Craft supports 2–4 players (got ${players.length}).`);
     }
 
     const config: SunstoneConfig = {
@@ -792,7 +792,7 @@ export const SunstoneGuildModule: GameModule<
       state,
       null,
       "Guild Herald",
-      `Welcome to Sunstone Guild! First to ${config.targetPrestige} Prestige triggers the Final Round.`,
+      `Welcome to Gem Craft! First to ${config.targetPrestige} Prestige triggers the Final Round.`,
       "system"
     );
 

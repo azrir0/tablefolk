@@ -330,7 +330,7 @@ export const HearthvaleModule: GameModule<
   Partial<HearthvaleConfig>
 > = {
   slug: "hearthvale",
-  title: "Hearthvale",
+  title: "Tile Town",
   minPlayers: 2,
   maxPlayers: 5,
 
@@ -340,7 +340,7 @@ export const HearthvaleModule: GameModule<
     rngSeed: number
   ): HearthvaleState {
     if (players.length < 2 || players.length > 5) {
-      throw new Error("Hearthvale requires between 2 and 5 players.");
+      throw new Error("Tile Town requires between 2 and 5 players.");
     }
 
     const fullConfig: HearthvaleConfig = {
@@ -482,7 +482,7 @@ export const HearthvaleModule: GameModule<
   ): ActionApplyResult<HearthvaleState, HearthvaleEvent> {
     const check = this.validateAction(state, playerId, action);
     if (!check.valid) {
-      throw new Error(`Invalid Hearthvale action (${check.code}): ${check.message}`);
+      throw new Error(`Invalid Tile Town action (${check.code}): ${check.message}`);
     }
 
     const next = cloneState(state);
@@ -683,7 +683,7 @@ export const HearthvaleModule: GameModule<
       headline:
         winners.size > 1
           ? `${winnerNames} tie for Master Architect!`
-          : `${winnerNames} wins Hearthvale!`,
+          : `${winnerNames} wins Tile Town!`,
       players: state.players.map((p) => ({
         userId: p.userId,
         displayName: p.displayName,

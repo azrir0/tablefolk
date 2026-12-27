@@ -593,7 +593,7 @@ export const GildedDeedsModule: GameModule<
   GildedConfig
 > = {
   slug: "gilded-deeds",
-  title: "Gilded Deeds",
+  title: "Deal Steal",
   minPlayers: 2,
   maxPlayers: 5,
 
@@ -603,7 +603,7 @@ export const GildedDeedsModule: GameModule<
     rngSeed: number
   ): GildedState {
     if (players.length < 2 || players.length > 5) {
-      throw new Error(`Gilded Deeds supports 2 to 5 players (got ${players.length}).`);
+      throw new Error(`Deal Steal supports 2 to 5 players (got ${players.length}).`);
     }
 
     const turnSeconds = Math.max(25, Math.min(180, Number(config.turnSeconds ?? 75)));
@@ -654,7 +654,7 @@ export const GildedDeedsModule: GameModule<
         {
           id: "gd_log_1_t1",
           turnNumber: 1,
-          text: `Gilded Deeds dealt! First to ${setsToWin} complete different-colored property sets wins.`,
+          text: `Deal Steal dealt! First to ${setsToWin} complete different-colored property sets wins.`,
           tone: "gold",
         },
         {
@@ -1082,7 +1082,7 @@ export const GildedDeedsModule: GameModule<
       return { valid: true };
     }
 
-    return { valid: false, code: "UNKNOWN_ACTION", message: "Unknown Gilded Deeds action." };
+    return { valid: false, code: "UNKNOWN_ACTION", message: "Unknown Deal Steal action." };
   },
 
   applyAction(
@@ -1714,7 +1714,7 @@ export const GildedDeedsModule: GameModule<
       return { state: next, events };
     }
 
-    throw new Error("Unhandled Gilded Deeds action.");
+    throw new Error("Unhandled Deal Steal action.");
   },
 
   onTurnTimeout(state: GildedState): ActionApplyResult<GildedState, GildedEvent> {
@@ -1902,7 +1902,7 @@ export const GildedDeedsModule: GameModule<
     const winner = getPlayerById(state, state.winnerId);
     return {
       winningTeam: winner?.displayName ?? "Winner",
-      headline: state.winReason ?? `${winner?.displayName ?? "A mogul"} won Gilded Deeds!`,
+      headline: state.winReason ?? `${winner?.displayName ?? "A mogul"} won Deal Steal!`,
       players: state.players.map((p) => {
         const sets = countCompleteSets(p);
         const bank = getBankTotal(p);

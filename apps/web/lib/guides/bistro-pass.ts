@@ -1,7 +1,7 @@
 import type { GuidedCoachModel, GuidedCoachStep } from "../guidedTutorials";
 
 export const BISTRO_PASS_TUTORIAL_META = {
-  title: "Bistro Pass",
+  title: "Chef Pass",
   botCount: 3,
   botSummary: "1 + 3 Sous-Chef Bots · 3-Wave Cozy Service",
   quickPitch:
@@ -110,7 +110,7 @@ export function buildBistroPassGuide(ctx: BistroPassGuideInput): GuidedCoachMode
         ? "Bravo, Chef! You mastered circular supply-chain passing, 1-tap Prep, counter management, and 3-wave teamwork."
         : "Great warm-up! Keep counters clear under 6/6 and pass urgent ingredients early — try a rematch or invite friends!";
     liveActionChip = "Check MVP Awards, Play Again, or Exit Tutorial";
-    liveTip = "Bistro Pass shines with 3–8 friends at the café — try Chaos Mode once you're warmed up!";
+    liveTip = "Chef Pass shines with 3–8 friends at the café — try Chaos Mode once you're warmed up!";
     liveTargetId = "bp-hud";
   } else if (ctx.phase === "WAVE_INTERMISSION") {
     liveStepIndex = 4;

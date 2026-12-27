@@ -526,7 +526,7 @@ export const VelvetMasqueModule: GameModule<
   Partial<VelvetMasqueConfig>
 > = {
   slug: "velvet-masque",
-  title: "Velvet Masque",
+  title: "Mask Swap",
   minPlayers: 3,
   maxPlayers: 8,
 
@@ -536,7 +536,7 @@ export const VelvetMasqueModule: GameModule<
     rngSeed = Date.now()
   ): VelvetMasqueState {
     if (players.length < 3 || players.length > 8) {
-      throw new Error(`Velvet Masque requires 3–8 players (got ${players.length}).`);
+      throw new Error(`Mask Swap requires 3–8 players (got ${players.length}).`);
     }
 
     const config: VelvetMasqueConfig = {

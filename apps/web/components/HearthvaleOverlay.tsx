@@ -129,7 +129,7 @@ function featureIconName(kind: SegmentKind): GameIconName {
 function describeEvent(ev: HearthvaleEvent, nameOf: (id: string) => string): string {
   switch (ev.type) {
     case "MATCH_STARTED":
-      return `Hearthvale begins! ${nameOf(ev.startingPlayerId)} lays the first tile.`;
+      return `Tile Town begins! ${nameOf(ev.startingPlayerId)} lays the first tile.`;
     case "TILE_PLACED": {
       const tpl = getTileTemplate(ev.templateId);
       return ev.timedOut
@@ -146,7 +146,7 @@ function describeEvent(ev: HearthvaleEvent, nameOf: (id: string) => string): str
       return `${nameOf(ev.actorId)} swapped an unplaceable tile.`;
     case "MATCH_ENDED": {
       const names = ev.winners.map(nameOf).join(" & ");
-      return `Match complete — ${names} wins Hearthvale!`;
+      return `Match complete — ${names} wins Tile Town!`;
     }
   }
 }
@@ -697,7 +697,7 @@ export function HearthvaleOverlay({
         if (msg.includes("not found") || msg.includes("locked") || msg.includes("4212")) {
           onExitGameRef.current({
             finished: true,
-            notice: "That Hearthvale match has already ended.",
+            notice: "That Tile Town match has already ended.",
           });
           return;
         }
@@ -969,8 +969,8 @@ export function HearthvaleOverlay({
             {connState === "error"
               ? "Connection Interrupted"
               : connState === "reconnecting"
-                ? "Rejoining Hearthvale..."
-                : "Shuffling Hearthvale Tiles..."}
+                ? "Rejoining Tile Town..."
+                : "Shuffling Tile Town..."}
           </div>
           <p className="mt-1 text-xs text-espresso-muted">
             {connState === "error"
@@ -1011,7 +1011,7 @@ export function HearthvaleOverlay({
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5 short:gap-1.5">
             <div className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap font-display text-lg font-bold text-espresso sm:flex short:text-sm">
               <GameIcon name="game-hearthvale" className="h-5 w-5 short:h-4 short:w-4" />
-              Hearthvale
+              Tile Town
             </div>
             <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-amberwarm-100 px-2 py-0.5 text-[10px] font-bold text-amberwarm-600 sm:px-2.5 sm:text-xs short:px-2 short:text-[10px]">
               <GameIcon name="card-deck" className="h-3.5 w-3.5" />
@@ -1097,7 +1097,7 @@ export function HearthvaleOverlay({
               type="button"
               onClick={() => setShowQuickTour(true)}
               aria-label="Quick Tour"
-              title="Step-by-step spotlight tour of Hearthvale"
+              title="Step-by-step spotlight tour of Tile Town"
               className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-sage-100 p-1.5 text-xs font-extrabold text-sage-700 hover:bg-sage-300/60 sm:px-2.5 sm:py-1.5 short:px-2 short:py-1 short:text-[11px]"
             >
               <Compass className="h-3.5 w-3.5" />

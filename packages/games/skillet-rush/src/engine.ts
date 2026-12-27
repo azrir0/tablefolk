@@ -1105,7 +1105,7 @@ export const SkilletRushModule: GameModule<
   Partial<SkilletConfig>
 > = {
   slug: "skillet-rush",
-  title: "Skillet Rush",
+  title: "Cook Rush",
   minPlayers: 1,
   maxPlayers: 4,
 

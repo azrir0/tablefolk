@@ -4,7 +4,7 @@ import { Dialog } from "./Dialog";
 
 import React, { useEffect, useState } from "react";
 import { BookOpen, Clock, Compass, Film, PackageCheck, Users, X } from "lucide-react";
-import type { GameCatalogueItemDTO } from "@tablefolk/shared";
+import { getGameDisplayName, type GameCatalogueItemDTO } from "@tablefolk/shared";
 import { fetchGameCatalogue } from "@/lib/api";
 import { GameCover } from "./GameShelf";
 import { GameIcon, gameSlugToIconName } from "./GameIcons";
@@ -127,7 +127,7 @@ export function WardrobeModal({
                         className="h-6 w-6"
                       />
                     )}
-                    {game.title}
+                    {getGameDisplayName(game.slug, game.title)}
                   </h3>
                   <p className="mt-0.5 text-xs font-semibold text-espresso-soft">
                     {game.tagline}

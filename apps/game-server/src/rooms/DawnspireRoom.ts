@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import colyseus, { type Client } from "colyseus";
 const { Room } = colyseus;
 import { eq, gamePlayers, gameSessions, getDb } from "@tablefolk/db";
+import { censorChatMessage } from "@tablefolk/shared";
 import {
   DAWNSPIRE_QUICK_LINES,
   DawnspireActionSchema,
@@ -51,6 +52,7 @@ export class DawnspireRoom extends Room {
   private initialPlayers: DawnspireRoomCreateOptions["players"] = [];
   private initialConfig: Partial<DawnspireConfig> & { turnSeconds?: number } = {};
   private turnSeconds = 45;
+  private isTutorial = false;
   private gameState!: DawnspireState;
   private botUserIds = new Set<string>();
   private botControlledHumans = new Set<string>();
@@ -76,6 +78,11 @@ export class DawnspireRoom extends Room {
     this.initialPlayers = options.players;
     this.initialConfig = options.config;
     this.turnSeconds = options.config.turnSeconds ?? 45;
+    this.isTutorial = Boolean(
+      (options.config as { isTutorial?: boolean; tutorialMode?: boolean } | undefined)?.isTutorial ||
+        (options.config as { tutorialMode?: boolean } | undefined)?.tutorialMode ||
+        options.tableId?.startsWith("tutorial_")
+    );
     this.sessionId = `ds_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
     const humanUserIds: string[] = [];
@@ -133,7 +140,7 @@ export class DawnspireRoom extends Room {
 
   async onAuth(_client: Client, options: DawnspireJoinOptions): Promise<DawnspireAuthedClient> {
     if (!options?.token) {
-      throw new Error("Authentication required to join Dawnspire.");
+      throw new Error("Authentication required to join Wonder Draft.");
     }
     const verified = await verifyAuthToken(options.token);
     const isParticipant = this.allowedUserIds.has(verified.sub);
@@ -185,7 +192,7 @@ export class DawnspireRoom extends Room {
       this.broadcast("game.chat", {
         id: `sys_${Date.now()}`,
         senderUserId: "system",
-        senderName: "Dawnspire Herald",
+        senderName: "Wonder Draft Herald",
         message: `${auth.displayName} rejoined and took back command from the Café Bot!`,
         createdAt: new Date().toISOString(),
       });
@@ -193,7 +200,7 @@ export class DawnspireRoom extends Room {
       this.broadcast("game.chat", {
         id: `sys_${Date.now()}`,
         senderUserId: "system",
-        senderName: "Dawnspire Herald",
+        senderName: "Wonder Draft Herald",
         message: `${auth.displayName} reconnected to the council!`,
         createdAt: new Date().toISOString(),
       });
@@ -229,7 +236,7 @@ export class DawnspireRoom extends Room {
         this.broadcast("game.chat", {
           id: `sys_${Date.now()}`,
           senderUserId: "system",
-          senderName: "Dawnspire Herald",
+          senderName: "Wonder Draft Herald",
           message: `Café Bot is drafting for ${auth.displayName} until they return.`,
           createdAt: new Date().toISOString(),
         });
@@ -257,7 +264,7 @@ export class DawnspireRoom extends Room {
 
       const parsed = DawnspireActionSchema.safeParse(raw);
       if (!parsed.success) {
-        client.send("game.error", { message: "Invalid Dawnspire action." });
+        client.send("game.error", { message: "Invalid Wonder Draft action." });
         return;
       }
 
@@ -275,12 +282,27 @@ export class DawnspireRoom extends Room {
       if (!auth) return;
 
       let text = "";
+      let isQuick = false;
       if (typeof raw?.quickIndex === "number") {
         text = DAWNSPIRE_QUICK_LINES[raw.quickIndex] ?? "";
+        isQuick = true;
       } else if (typeof raw?.message === "string") {
         text = raw.message.trim().slice(0, 220);
       }
       if (!text) return;
+
+      if (!isQuick) {
+        const mod = censorChatMessage(text);
+        if (mod.blocked) {
+          client.send("game.error", {
+            message: mod.reason ?? "Message blocked due to prohibited language.",
+          });
+          return;
+        }
+        if (mod.wasCensored) {
+          text = mod.censored;
+        }
+      }
 
       this.broadcast("game.chat", {
         id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -403,7 +425,7 @@ export class DawnspireRoom extends Room {
     notifyCafeTableRestarted(this.cafeRoomId, this.tableId, this.roomId);
     this.resetTurnClock();
     this.broadcastStateAndEvents([
-      { type: "ERA_STARTED", summary: "New Dawnspire match begun — Era 1 starts!" },
+      { type: "ERA_STARTED", summary: "New Wonder Draft match begun — Era 1 starts!" },
     ]);
     this.scheduleBotsIfNeeded();
   }
@@ -499,18 +521,22 @@ export class DawnspireRoom extends Room {
   private async persistInitialSession() {
     try {
       const db = await getDb();
-      await db.insert(gameSessions).values({
-        id: this.sessionId,
-        gameSlug: this.gameSlug,
-        cafeRoomId: this.cafeRoomId,
-        tableId: this.tableId,
-        status: "IN_PROGRESS",
-        configJson: {
-          wonderSide: this.gameState.wonderSide,
-          turnSeconds: this.turnSeconds,
-        },
-        stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
-      });
+      await db
+        .insert(gameSessions)
+        .values({
+          id: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          tableId: this.tableId,
+          status: "IN_PROGRESS",
+          configJson: {
+            wonderSide: this.gameState.wonderSide,
+            turnSeconds: this.turnSeconds,
+            isTutorial: this.isTutorial,
+          },
+          stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
+        })
+        .onConflictDoNothing();
     } catch (err) {
       console.error("[DawnspireRoom] persistInitialSession error:", err);
     }
@@ -537,7 +563,7 @@ export class DawnspireRoom extends Room {
       await db
         .update(gameSessions)
         .set({
-          status: "COMPLETED",
+          status: "FINISHED",
           stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
           endedAt: new Date(),
         })
@@ -547,16 +573,19 @@ export class DawnspireRoom extends Room {
         for (const p of results.players) {
           const seat =
             this.gameState.players.find((sp) => sp.userId === p.userId)?.seatIndex ?? 0;
-          await db.insert(gamePlayers).values({
-            id: `gp_${this.sessionId}_${p.userId}`,
-            sessionId: this.sessionId,
-            userId: p.userId,
-            displayName: p.displayName,
-            seatIndex: seat,
-            score: p.score,
-            isWinner: p.isWinner,
-            roleRevealed: p.roleLabel ?? null,
-          });
+          await db
+            .insert(gamePlayers)
+            .values({
+              id: `gp_${this.sessionId}_${p.userId}`,
+              sessionId: this.sessionId,
+              userId: p.userId,
+              displayName: p.displayName,
+              seatIndex: seat,
+              score: p.score,
+              isWinner: p.isWinner,
+              roleRevealed: p.roleLabel ?? null,
+            })
+            .onConflictDoNothing();
         }
       }
     } catch (err) {

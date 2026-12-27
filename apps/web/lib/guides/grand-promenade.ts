@@ -1,7 +1,7 @@
 import type { GuidedCoachModel, GuidedCoachStep } from "../guidedTutorials";
 
 export const GRAND_PROMENADE_TUTORIAL_META = {
-  title: "Grand Promenade",
+  title: "Rent King",
   botCount: 3,
   botSummary: "1 vs 3 Café Bots · Quick $2,500 Boulevard",
   quickPitch:
@@ -112,7 +112,7 @@ export function buildGrandPromenadeGuide(
 
   if (isComplete) {
     liveStepIndex = 4;
-    liveTitle = "Grand Promenade Practice Complete!";
+    liveTitle = "Rent King Practice Complete!";
     liveInstruction =
       "Splendid work, Tycoon! You've mastered sealed auctions, color districts, even Shop building, event choices, and 1-click trading.";
     liveActionChip = "Play Again or Exit Tutorial";

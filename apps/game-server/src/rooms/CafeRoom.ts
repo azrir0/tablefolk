@@ -15,6 +15,7 @@ import {
   TableSetGamePayloadSchema,
   TableSpectatePayloadSchema,
   TableStartGamePayloadSchema,
+  censorChatMessage,
   isWalkableWorldPos,
   type ChatMessageDTO,
 } from "@tablefolk/shared";
@@ -22,10 +23,12 @@ import { getUserProfile, verifyAuthToken } from "../services/auth.js";
 import {
   abortGameRoom,
   clearActiveGameForUser,
+  clearUserCafePresence,
   getActiveGameForUser,
   getTeamVoiceChannel,
   registerCafeRoom,
   registerPrivateCafeCode,
+  setUserCafePresence,
   unregisterCafeRoom,
 } from "../services/roomRegistry.js";
 import { CafeRoomState, PlayerSchema, SeatSchema, TableSchema } from "./CafeState.js";
@@ -36,30 +39,20 @@ const PLAYABLE_GAME_LIMITS: Record<
   string,
   { title: string; minPlayers: number; maxPlayers: number; tutorialBots: number }
 > = {
-  "treasure-trails": { title: "Treasure Trails", minPlayers: 3, maxPlayers: 8, tutorialBots: 3 },
-  hearthvale: { title: "Hearthvale", minPlayers: 2, maxPlayers: 5, tutorialBots: 1 },
-  "velvet-masque": { title: "Velvet Masque", minPlayers: 3, maxPlayers: 8, tutorialBots: 3 },
-  "sunstone-guild": { title: "Sunstone Guild", minPlayers: 2, maxPlayers: 4, tutorialBots: 1 },
-  harborreach: { title: "Harborreach", minPlayers: 2, maxPlayers: 4, tutorialBots: 1 },
-  dawnspire: { title: "Dawnspire", minPlayers: 2, maxPlayers: 7, tutorialBots: 2 },
-  "lantern-watch": { title: "Lantern Watch", minPlayers: 4, maxPlayers: 8, tutorialBots: 4 },
-  "grand-promenade": { title: "Grand Promenade", minPlayers: 2, maxPlayers: 6, tutorialBots: 3 },
-  "gilded-deeds": { title: "Gilded Deeds", minPlayers: 2, maxPlayers: 5, tutorialBots: 2 },
-  "chroma-flip": { title: "Chroma Flip", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
-  "sketch-relay": { title: "Sketch Relay", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
-  "bistro-pass": { title: "Bistro Pass", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
-  "skillet-rush": { title: "Skillet Rush", minPlayers: 2, maxPlayers: 4, tutorialBots: 1 },
+  "treasure-trails": { title: "Gold Mole", minPlayers: 3, maxPlayers: 8, tutorialBots: 3 },
+  hearthvale: { title: "Tile Town", minPlayers: 2, maxPlayers: 5, tutorialBots: 1 },
+  "velvet-masque": { title: "Mask Swap", minPlayers: 3, maxPlayers: 8, tutorialBots: 3 },
+  "sunstone-guild": { title: "Gem Craft", minPlayers: 2, maxPlayers: 4, tutorialBots: 1 },
+  harborreach: { title: "Hex Island", minPlayers: 2, maxPlayers: 4, tutorialBots: 1 },
+  dawnspire: { title: "Wonder Draft", minPlayers: 2, maxPlayers: 7, tutorialBots: 2 },
+  "lantern-watch": { title: "Spy Vote", minPlayers: 4, maxPlayers: 8, tutorialBots: 4 },
+  "grand-promenade": { title: "Rent King", minPlayers: 2, maxPlayers: 6, tutorialBots: 3 },
+  "gilded-deeds": { title: "Deal Steal", minPlayers: 2, maxPlayers: 5, tutorialBots: 2 },
+  "chroma-flip": { title: "One Card", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
+  "sketch-relay": { title: "Draw Chain", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
+  "bistro-pass": { title: "Chef Pass", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
+  "skillet-rush": { title: "Cook Rush", minPlayers: 2, maxPlayers: 4, tutorialBots: 1 },
 };
-
-const BAD_WORDS = ["slur", "idiot", "stupid"]; // Minimal MVP profanity filter placeholder
-
-function sanitizeChat(raw: string): string {
-  let text = raw.trim().slice(0, 240);
-  for (const w of BAD_WORDS) {
-    text = text.replace(new RegExp(`\\b${w}\\b`, "gi"), "***");
-  }
-  return text;
-}
 
 let publicInstanceCounter = 0;
 
@@ -175,6 +168,11 @@ export class CafeRoom extends Room<CafeRoomState> {
       },
       (tableId, gameRoomId) => {
         this.handleGameRestarted(tableId, gameRoomId);
+      },
+      {
+        cafeName: state.cafeName,
+        isPrivateCafe: state.isPrivate,
+        accessCode: state.isPrivate ? state.accessCode : null,
       }
     );
 
@@ -306,6 +304,12 @@ export class CafeRoom extends Room<CafeRoomState> {
     }
 
     this.state.players.set(client.sessionId, player);
+    setUserCafePresence(player.userId, {
+      cafeRoomId: this.roomId,
+      cafeName: this.state.cafeName,
+      isPrivateCafe: this.state.isPrivate,
+      accessCode: this.state.isPrivate ? this.state.accessCode : null,
+    });
     client.send("voice.summary", { countsByChannel: this.getVoiceCountsByChannel() });
 
     this.broadcast("player.joined", {
@@ -337,6 +341,13 @@ export class CafeRoom extends Room<CafeRoomState> {
     this.state.players.delete(client.sessionId);
     this.chatTimestamps.delete(client.sessionId);
     this.lastMoveAt.delete(client.sessionId);
+
+    const stillInRoom = Array.from(this.state.players.values()).some(
+      (p) => p.userId === currentPlayer.userId
+    );
+    if (!stillInRoom) {
+      clearUserCafePresence(currentPlayer.userId, this.roomId);
+    }
 
     this.broadcast("player.left", {
       sessionId: client.sessionId,
@@ -432,7 +443,7 @@ export class CafeRoom extends Room<CafeRoomState> {
       });
     });
 
-    // 4. Refresh avatar live after saving in Avatar Customizer
+    // 4. Refresh avatar & displayName live after saving in Avatar Customizer / Profile
     this.onMessage("player.refreshProfile", async (client) => {
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
@@ -440,6 +451,12 @@ export class CafeRoom extends Room<CafeRoomState> {
       if (!profile) return;
       player.displayName = profile.displayName;
       player.avatarJson = JSON.stringify(profile.avatarConfig);
+      if (player.seatedTableId && player.seatIndex >= 0) {
+        const seat = this.state.tables.get(player.seatedTableId)?.seats.at(player.seatIndex);
+        if (seat && seat.occupantSessionId === client.sessionId) {
+          seat.occupantName = profile.displayName;
+        }
+      }
     });
 
     // 5. Hybrid Table Seating: Atomic Seat Reservation
@@ -946,7 +963,7 @@ export class CafeRoom extends Room<CafeRoomState> {
               cafeRoomId: this.roomId,
               tableId: tutorialTableId,
               gameSlug: "hearthvale",
-              config: { deckSize: 36, turnSeconds: relaxedTurnSec },
+              config: { deckSize: 36, turnSeconds: relaxedTurnSec, isTutorial: true },
               players: tutorialPlayers,
             })
           : slug === "velvet-masque"
@@ -954,7 +971,7 @@ export class CafeRoom extends Room<CafeRoomState> {
                 cafeRoomId: this.roomId,
                 tableId: tutorialTableId,
                 gameSlug: "velvet-masque",
-                config: { targetCoins: 10, turnSeconds: relaxedTurnSec },
+                config: { targetCoins: 10, turnSeconds: relaxedTurnSec, isTutorial: true },
                 players: tutorialPlayers,
               })
             : slug === "sunstone-guild"
@@ -962,7 +979,7 @@ export class CafeRoom extends Room<CafeRoomState> {
                   cafeRoomId: this.roomId,
                   tableId: tutorialTableId,
                   gameSlug: "sunstone-guild",
-                  config: { targetPrestige: 12, turnSeconds: relaxedTurnSec },
+                  config: { targetPrestige: 12, turnSeconds: relaxedTurnSec, isTutorial: true },
                   players: tutorialPlayers,
                 })
               : slug === "harborreach"
@@ -970,7 +987,7 @@ export class CafeRoom extends Room<CafeRoomState> {
                     cafeRoomId: this.roomId,
                     tableId: tutorialTableId,
                     gameSlug: "harborreach",
-                    config: { targetVP: 8, turnSeconds: relaxedTurnSec },
+                    config: { targetVP: 8, turnSeconds: relaxedTurnSec, isTutorial: true },
                     players: tutorialPlayers,
                   })
                 : slug === "dawnspire"
@@ -978,7 +995,7 @@ export class CafeRoom extends Room<CafeRoomState> {
                       cafeRoomId: this.roomId,
                       tableId: tutorialTableId,
                       gameSlug: "dawnspire",
-                      config: { wonderSide: "sunlit", turnSeconds: relaxedTurnSec },
+                      config: { wonderSide: "sunlit", turnSeconds: relaxedTurnSec, isTutorial: true },
                       players: tutorialPlayers,
                     })
                   : slug === "lantern-watch"
@@ -986,7 +1003,7 @@ export class CafeRoom extends Room<CafeRoomState> {
                         cafeRoomId: this.roomId,
                         tableId: tutorialTableId,
                         gameSlug: "lantern-watch",
-                        config: { mode: "oracle", turnSeconds: relaxedTurnSec },
+                        config: { mode: "oracle", turnSeconds: relaxedTurnSec, isTutorial: true },
                         players: tutorialPlayers,
                       })
                     : slug === "grand-promenade"
@@ -998,6 +1015,7 @@ export class CafeRoom extends Room<CafeRoomState> {
                             mode: "quick",
                             targetNetWorth: 2500,
                             turnSeconds: relaxedTurnSec,
+                            isTutorial: true,
                           },
                           players: tutorialPlayers,
                         })
@@ -1010,6 +1028,7 @@ export class CafeRoom extends Room<CafeRoomState> {
                               setsToWin: 3,
                               turnSeconds: relaxedTurnSec,
                               reactionSeconds: 40,
+                              isTutorial: true,
                             },
                             players: tutorialPlayers,
                           })
@@ -1023,6 +1042,7 @@ export class CafeRoom extends Room<CafeRoomState> {
                                 stacking: true,
                                 sevenZero: false,
                                 turnSeconds: relaxedTurnSec,
+                                isTutorial: true,
                               },
                               players: tutorialPlayers,
                             })
@@ -1036,6 +1056,7 @@ export class CafeRoom extends Room<CafeRoomState> {
                                   speed: "relaxed",
                                   dynamicTimer: true,
                                   tutorialMode: true,
+                                  isTutorial: true,
                                 },
                                 players: tutorialPlayers,
                               })
@@ -1047,6 +1068,7 @@ export class CafeRoom extends Room<CafeRoomState> {
                                   config: {
                                     mode: "cozy",
                                     compassEnabled: true,
+                                    isTutorial: true,
                                   },
                                   players: tutorialPlayers,
                                 })
@@ -1058,6 +1080,7 @@ export class CafeRoom extends Room<CafeRoomState> {
                                     config: {
                                       mode: "coop",
                                       shiftSeconds: 180,
+                                      isTutorial: true,
                                     },
                                     players: tutorialPlayers,
                                   })
@@ -1069,6 +1092,7 @@ export class CafeRoom extends Room<CafeRoomState> {
                                     totalRounds: 1,
                                     turnSeconds: relaxedTurnSec,
                                     mysteryRoles: false,
+                                    isTutorial: true,
                                   },
                                   players: tutorialPlayers,
                                 });
@@ -1108,7 +1132,16 @@ export class CafeRoom extends Room<CafeRoomState> {
       recent.push(now);
       this.chatTimestamps.set(client.sessionId, recent);
 
-      const cleanText = sanitizeChat(parsed.data.message);
+      const modResult = censorChatMessage(parsed.data.message);
+      if (modResult.blocked) {
+        const reason =
+          modResult.reason || "Message blocked by family-friendly chat filter.";
+        client.send("chat.blocked", { reason, message: reason });
+        return;
+      }
+
+      const cleanText = modResult.censored.trim().slice(0, 240);
+      if (!cleanText) return;
       player.speechText = cleanText.slice(0, 80);
       player.speechSeq += 1;
 
@@ -1356,6 +1389,9 @@ export class CafeRoom extends Room<CafeRoomState> {
     player.seatedTableId = "";
     player.seatIndex = -1;
     player.isReady = false;
+    if (explicitStandUp && player.inGameSessionId) {
+      clearActiveGameForUser(player.userId, player.inGameSessionId);
+    }
     player.inGameSessionId = "";
   }
 
@@ -1375,6 +1411,7 @@ export class CafeRoom extends Room<CafeRoomState> {
     const table = this.state.tables.get(tableId);
     if (!table) return;
 
+    const finishedGameRoomId = table.activeGameRoomId;
     table.activeGameRoomId = "";
 
     const remainingHumans = table.seats.filter((s) => s.status === "OCCUPIED");
@@ -1388,6 +1425,9 @@ export class CafeRoom extends Room<CafeRoomState> {
     table.status = "WAITING";
     for (const seat of table.seats) {
       if (!seat.isBot) {
+        if (seat.occupantUserId) {
+          clearActiveGameForUser(seat.occupantUserId, finishedGameRoomId || undefined);
+        }
         seat.isReady = false;
         const p = this.state.players.get(seat.occupantSessionId);
         if (p) {

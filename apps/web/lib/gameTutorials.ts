@@ -83,7 +83,7 @@ export interface GameOnboardingCurriculum {
 export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum> = {
   "treasure-trails": {
     slug: "treasure-trails",
-    title: "Treasure Trails",
+    title: "Gold Mole",
     icon: "game-trails",
     accentBg: "from-amber-100/90 via-oat-50 to-emerald-100/75",
     accentBorder: "border-sage-300",
@@ -171,7 +171,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "Everyone gets a secret role: Explorers race to connect Base Camp to the hidden Treasure Chest while Impostors try to run the deck dry.",
         narration:
-          "Welcome to Treasure Trails! Each player secretly becomes an Explorer or an Impostor. Explorers must connect Base Camp to the hidden Treasure Chest among three Sealed Vaults, while Impostors stall until the deck runs out.",
+          "Welcome to Gold Mole! Each player secretly becomes an Explorer or an Impostor. Explorers must connect Base Camp to the hidden Treasure Chest among three Sealed Vaults, while Impostors stall until the deck runs out.",
       },
       {
         id: "tt-ch-2",
@@ -266,7 +266,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "treasure-trails",
-      title: "Treasure Trails",
+      title: "Gold Mole",
       summary:
         "Explorers build an unbroken trail from Base Camp to the hidden Treasure Chest among 3 Sealed Vaults. Secret Impostors break tools, drop Dead-Ends, and bluff Peek Vault intel to run the deck dry.",
       rulesMarkdown: `### Goal of the Game
@@ -350,7 +350,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
 
   hearthvale: {
     slug: "hearthvale",
-    title: "Hearthvale",
+    title: "Tile Town",
     icon: "game-hearthvale",
     accentBg: "from-amber-100/90 via-oat-50 to-lime-100/75",
     accentBorder: "border-amberwarm-400/70",
@@ -438,7 +438,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "Start from Valley Gate in the center. Hold 2 tiles at all times and earn the most Stars before all 36 Cozy (or 54 Grand) tiles are placed!",
         narration:
-          "Welcome to Hearthvale! Every player holds a two-tile Architect Hand so you can always plan ahead. Build towns, lantern roads, and windmills to score the most Stars when the valley is complete.",
+          "Welcome to Tile Town! Every player holds a two-tile Architect Hand so you can always plan ahead. Build towns, lantern roads, and windmills to score the most Stars when the valley is complete.",
       },
       {
         id: "hv-ch-2",
@@ -533,7 +533,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "hearthvale",
-      title: "Hearthvale",
+      title: "Tile Town",
       summary:
         "Lay scenic valley tiles from a 2-tile hand to build Walled Towns, double-scoring Lantern Roads, and 9-Star Hilltop Windmills. Deploy Villagers and your Strength-2 Mayor to claim the most Stars!",
       rulesMarkdown: `### Goal of the Game
@@ -618,7 +618,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
 
   "velvet-masque": {
     slug: "velvet-masque",
-    title: "Velvet Masque",
+    title: "Mask Swap",
     icon: "game-masque",
     accentBg: "from-rose-100/90 via-oat-50 to-amber-100/75",
     accentBorder: "border-terracotta-500/70",
@@ -706,7 +706,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "Every guest starts with 6 Gold and 1 Mask face-up for 6 seconds. Study the table fast — then every Mask flips face-down!",
         narration:
-          "Welcome to Velvet Masque! Every guest begins with six Gold and one Venetian Mask face-up for six seconds during Curtain Call. Memorize who holds what before the masks flip face-down!",
+          "Welcome to Mask Swap! Every guest begins with six Gold and one Venetian Mask face-up for six seconds during Curtain Call. Memorize who holds what before the masks flip face-down!",
       },
       {
         id: "vm-ch-2",
@@ -801,7 +801,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "velvet-masque",
-      title: "Velvet Masque",
+      title: "Mask Swap",
       summary:
         "Memorize every Mask during 6s Curtain Call, swap (or fake-swap!) cards under the crimson curtain, announce bold powers without peeking, and race to 13 Gold (10 in Blitz)!",
       rulesMarkdown: `### Goal of the Game
@@ -884,7 +884,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
       faq: [
         {
           q: "Can I bluff a Mask even if I genuinely forgot what card I'm holding?",
-          a: "YES! That's the heart of Velvet Masque. If nobody challenges you, your card stays face-down and you trigger the power anyway — and sometimes you accidentally hold the exact Mask you claimed!",
+          a: "YES! That's the heart of Mask Swap. If nobody challenges you, your card stays face-down and you trigger the power anyway — and sometimes you accidentally hold the exact Mask you claimed!",
         },
         {
           q: "What happens if multiple players challenge the same announcement?",
@@ -905,7 +905,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
 
   "sunstone-guild": {
     slug: "sunstone-guild",
-    title: "Sunstone Guild",
+    title: "Gem Craft",
     icon: "game-sunstone",
     accentBg: "from-indigo-100/85 via-oat-50 to-amber-100/85",
     accentBorder: "border-amberwarm-400/70",
@@ -986,13 +986,13 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     walkthroughChapters: [
       {
         id: "sg-intro",
-        title: "Welcome to Sunstone Guild",
+        title: "Welcome to Gem Craft",
         badge: "0:00",
         startSec: 0,
         endSec: 10,
         caption: "Draft gems, forge permanent Relic discounts, and race to 15 Prestige!",
         narration:
-          "Welcome to Sunstone Guild! Draft radiant gems to craft Relics that permanently discount future purchases, and race to 15 Prestige!",
+          "Welcome to Gem Craft! Draft radiant gems to craft Relics that permanently discount future purchases, and race to 15 Prestige!",
       },
       {
         id: "sg-bank",
@@ -1079,7 +1079,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "sunstone-guild",
-      title: "Sunstone Guild",
+      title: "Gem Craft",
       summary:
         "Draft radiant gems, craft Artisan Relics for permanent discounts, spark Tier I Catalysts & 2× Masterworks, welcome Royal Patrons (+3★), and race to 15 Prestige!",
       rulesMarkdown: `### Goal of the Game
@@ -1165,7 +1165,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
 
   harborreach: {
     slug: "harborreach",
-    title: "Harborreach",
+    title: "Hex Island",
     icon: "game-harbor",
     accentBg: "from-teal-100/90 via-oat-50 to-amber-100/75",
     accentBorder: "border-[#1E7D74]/60",
@@ -1253,7 +1253,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "Snake-draft 2 free Cottages and 2 Roads on the 19-hex island (stay 2 edges apart!). Your 2nd Cottage immediately harvests every touching terrain!",
         narration:
-          "Welcome to Harborreach! Before round one, every pioneer places two free Cottages and two Roads in snake-draft order. Stay two edges away from other buildings, and collect starting resources from your second Cottage immediately!",
+          "Welcome to Hex Island! Before round one, every pioneer places two free Cottages and two Roads in snake-draft order. Stay two edges away from other buildings, and collect starting resources from your second Cottage immediately!",
       },
       {
         id: "hr-ch-2",
@@ -1297,7 +1297,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "Rolling 7 triggers the Bandit Fox (8+ cards discard half, block a hex & steal 1). Claim Longest Route (+2★) and Largest Watch (+2★) to reach 10★ first!",
         narration:
-          "Watch out for sevens—anyone holding eight or more cards discards half while the Bandit Fox blocks a hex and steals a resource. Race for Longest Trade Route, Largest Harbor Watch, and ten victory points to win Harborreach!",
+          "Watch out for sevens—anyone holding eight or more cards discards half while the Bandit Fox blocks a hex and steals a resource. Race for Longest Trade Route, Largest Harbor Watch, and ten victory points to win Hex Island!",
       },
     ],
     shortClips: [
@@ -1348,7 +1348,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "harborreach",
-      title: "Harborreach",
+      title: "Hex Island",
       summary:
         "Settle a sunlit 19-hex coastal island, harvest Timber, Clay, Wool, Grain & Ore on 2d6 rolls, trade across Harbors & Pioneers, command the Bandit Fox, and race to 10 Victory Points!",
       rulesMarkdown: `### Goal of the Game
@@ -1417,7 +1417,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
       faq: [
         {
           q: "Why can't I place a Cottage right next to another Cottage?",
-          a: "Harborreach uses the classic Distance Rule: every Cottage must sit at least 2 road edges away from any existing Cottage or Town (yours or a rival's).",
+          a: "Hex Island uses the classic Distance Rule: every Cottage must sit at least 2 road edges away from any existing Cottage or Town (yours or a rival's).",
         },
         {
           q: "Can I play a Guild Scroll on the same turn I buy it?",
@@ -1438,7 +1438,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
 
   dawnspire: {
     slug: "dawnspire",
-    title: "Dawnspire",
+    title: "Wonder Draft",
     icon: "game-dawnspire",
     accentBg: "from-fuchsia-100/90 via-oat-50 to-amber-100/80",
     accentBorder: "border-[#8B3A62]/55",
@@ -1526,7 +1526,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "Every kingdom starts with 3 Gold, a unique Wonder, and 7 cards. Everyone chooses simultaneously and passes remaining hands Left (Era I), Right (Era II), Left (Era III)!",
         narration:
-          "Welcome to Dawnspire! Every kingdom gets a unique Wonder, three Gold, and seven cards. Everyone drafts simultaneously—so even a seven-player match finishes in under ten minutes!",
+          "Welcome to Wonder Draft! Every kingdom gets a unique Wonder, three Gold, and seven cards. Everyone drafts simultaneously—so even a seven-player match finishes in under ten minutes!",
       },
       {
         id: "ds-ch-2",
@@ -1570,7 +1570,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "After Era III, score Military, Gold (3g=1★), Wonders, Blue Civic, Yellow Commerce, Purple Guilds, and exponential Green Science (n² + 7 per set) to crown the ruler!",
         narration:
-          "When Era Three ends, Dawnspire tallies all seven scoring paths—including explosive Science sets and Purple Grand Guilds—to crown the grandest realm!",
+          "When Era Three ends, Wonder Draft tallies all seven scoring paths—including explosive Science sets and Purple Grand Guilds—to crown the grandest realm!",
       },
     ],
     shortClips: [
@@ -1621,7 +1621,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "dawnspire",
-      title: "Dawnspire",
+      title: "Wonder Draft",
       summary:
         "Draft 3 Eras of sunlit wonders simultaneously! Build structures, chain upgrades for free, borrow neighbor resources automatically, clash Shields each Era, and score across 7 paths!",
       rulesMarkdown: `### Goal of the Game
@@ -1689,7 +1689,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
           a: "No — every structure name can only be built once in your kingdom (duplicates are clearly labeled 'Built Already', though you can still tuck them for your Wonder or Sell them!).",
         },
         {
-          q: "How does 2-Player Dawnspire work?",
+          q: "How does 2-Player Wonder Draft work?",
           a: "In 2-player Caravan Duel mode, 3 hands rotate around the table and the neutral Caravan drops 1 card each turn while you clash and trade directly with your opponent!",
         },
         {
@@ -1703,7 +1703,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
 
   "lantern-watch": {
     slug: "lantern-watch",
-    title: "Lantern Watch",
+    title: "Spy Vote",
     icon: "game-lantern",
     accentBg: "from-slate-200/90 via-indigo-100/75 to-amber-100/85",
     accentBorder: "border-[#2D3A59]/50",
@@ -1806,7 +1806,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "Loyal Watch aims to light 3 Coastal Beacons while hidden Shadow Moles try to extinguish 3 — nobody is ever eliminated!",
         narration:
-          "Welcome to Lantern Watch! Secretly split into the Loyal Watch and hidden Shadow Moles. Nobody is ever eliminated — first side to 3 Coastal Beacons claims the harbor!",
+          "Welcome to Spy Vote! Secretly split into the Loyal Watch and hidden Shadow Moles. Nobody is ever eliminated — first side to 3 Coastal Beacons claims the harbor!",
       },
       {
         id: "lw-ch-2",
@@ -1901,7 +1901,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "lantern-watch",
-      title: "Lantern Watch",
+      title: "Spy Vote",
       summary:
         "Form covert courier teams, read every vote in the Council Ledger, and light 3 coastal beacons before hidden Shadow Moles extinguish them — with zero player elimination!",
       rulesMarkdown: `### Goal of the Game
@@ -1960,7 +1960,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
       ],
       faq: [
         {
-          q: "Does anyone get eliminated during Lantern Watch?",
+          q: "Does anyone get eliminated during Spy Vote?",
           a: "Never! Every player votes on every proposal and stays active through the final reveal.",
         },
         {
@@ -1981,7 +1981,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
   },
   "grand-promenade": {
     slug: "grand-promenade",
-    title: "Grand Promenade",
+    title: "Rent King",
     icon: "game-promenade",
     accentBg: "from-emerald-100/90 via-oat-50 to-amber-100/80",
     accentBorder: "border-[#2B6E5B]/45",
@@ -2076,7 +2076,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "A brisk 24-space loop with 6 color districts, 2 Tram Stations, Guild Exchange, and Net Worth victory targets ($2.5k / $4k).",
         narration:
-          "Welcome to Grand Promenade! Stroll the compact 24-space Sunlit Boulevard and race to the Net Worth target in just 8 to 15 minutes.",
+          "Welcome to Rent King! Stroll the compact 24-space Sunlit Boulevard and race to the Net Worth target in just 8 to 15 minutes.",
       },
       {
         id: "gp-ch-2",
@@ -2167,7 +2167,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "grand-promenade",
-      title: "Grand Promenade",
+      title: "Rent King",
       summary:
         "Roll 2d6 around the 24-space Sunlit Boulevard, buy deeds or trigger simultaneous Sealed-Bid Auctions, build 3 Shops + 1 Grand Hotel, and hit the Net Worth target first!",
       rulesMarkdown: `### Goal of the Game
@@ -2217,7 +2217,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
   },
   "gilded-deeds": {
     slug: "gilded-deeds",
-    title: "Gilded Deeds",
+    title: "Deal Steal",
     icon: "game-deeds",
     accentBg: "from-amber-100/90 via-oat-50 to-orange-100/80",
     accentBorder: "border-[#A85D1F]/45",
@@ -2312,7 +2312,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "Draw 2 cards (or 5 if empty!), play up to 3 cards a turn, and be first to finish 3 different-colored Property Sets!",
         narration:
-          "Welcome to Gilded Deeds! Draw two cards, play up to three cards per turn, and race to complete three different property sets.",
+          "Welcome to Deal Steal! Draw two cards, play up to three cards per turn, and race to complete three different property sets.",
       },
       {
         id: "gd-ch-2",
@@ -2403,7 +2403,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "gilded-deeds",
-      title: "Gilded Deeds",
+      title: "Deal Steal",
       summary:
         "Draw 2 cards (or 5 if empty!), play up to 3 cards per turn, counter attacks with No Deal! chains, and assemble 3 complete different-colored property sets first!",
       rulesMarkdown: `### Goal of the Game
@@ -2453,7 +2453,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
   },
   "chroma-flip": {
     slug: "chroma-flip",
-    title: "Chroma Flip",
+    title: "One Card",
     icon: "game-chroma",
     accentBg: "from-rose-100/90 via-amber-50 to-sky-100/80",
     accentBorder: "border-[#C93B3B]/45",
@@ -2548,7 +2548,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "Match ◆ Crimson, ● Cobalt, ▲ Emerald, or ★ Amber — or match the top number/action. Reverse flips the glowing direction ring!",
         narration:
-          "Welcome to Chroma Flip! Match the center pile by color, shape, or value. Every suit carries a unique symbol for total clarity.",
+          "Welcome to One Card! Match the center pile by color, shape, or value. Every suit carries a unique symbol for total clarity.",
       },
       {
         id: "cf-ch-2",
@@ -2639,7 +2639,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "chroma-flip",
-      title: "Chroma Flip",
+      title: "One Card",
       summary:
         "Match colorblind-safe colors & symbols (◆ ● ▲ ★), stack +2/+4 capped at +12, challenge Wild +4 bluffs, toggle 7-0 Chaos, and shout CHROMA!",
       rulesMarkdown: `### Goal of the Game
@@ -2689,7 +2689,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
   },
   "sketch-relay": {
     slug: "sketch-relay",
-    title: "Sketch Relay",
+    title: "Draw Chain",
     icon: "game-sketch",
     accentBg: "from-violet-100/90 via-oat-50 to-pink-100/80",
     accentBorder: "border-[#6E46A8]/45",
@@ -2784,7 +2784,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "Pick Telephone, Speed Knock-Off, Sandwich, Finish the Doodle, or Flipbook Studio — with clear subtitles & Estimated Duration!",
         narration:
-          "Welcome to Sketch Relay! Pick from five creative modes right in Studio Setup, with clear flow summaries and a Dynamic Timer option.",
+          "Welcome to Draw Chain! Pick from five creative modes right in Studio Setup, with clear flow summaries and a Dynamic Timer option.",
       },
       {
         id: "sr-ch-2",
@@ -2875,7 +2875,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "sketch-relay",
-      title: "Sketch Relay",
+      title: "Draw Chain",
       summary:
         "Choose from 5 creative drawing modes, paint with Flood-Fill & Onion-Skin, and laugh together through the synchronized Album Showcase!",
       rulesMarkdown: `### 5 Playable Studio Modes
@@ -2912,7 +2912,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
       ],
       faq: [
         {
-          q: "Can I play Sketch Relay with Practice Bots?",
+          q: "Can I play Draw Chain with Practice Bots?",
           a: "Yes! Bots write prompts, draw 16 recognizable vector doodles, guess your sketches, and react in the Showcase!",
         },
         {
@@ -2925,7 +2925,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
   },
   "bistro-pass": {
     slug: "bistro-pass",
-    title: "Bistro Pass",
+    title: "Chef Pass",
     icon: "game-bistro",
     accentBg: "from-orange-100/90 via-amber-50 to-rose-100/80",
     accentBorder: "border-[#C85A32]/45",
@@ -3020,7 +3020,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "Every chef sits in a ring (Left ↔ You ↔ Right) with a timed Dish Ticket and 5 shared Kitchen Hearts across 3 Waves!",
         narration:
-          "Welcome to Bistro Pass! Sit in a circular kitchen with 2 to 8 chefs and clear three waves of timed dishes before losing your five shared hearts.",
+          "Welcome to Chef Pass! Sit in a circular kitchen with 2 to 8 chefs and clear three waves of timed dishes before losing your five shared hearts.",
       },
       {
         id: "bp-ch-2",
@@ -3111,7 +3111,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "bistro-pass",
-      title: "Bistro Pass",
+      title: "Chef Pass",
       summary:
         "Pass fragmented ingredients Left & Right around the kitchen ring, 1-tap Prep & Plate 3 Dinner Waves, keep counters clear, and earn 3 Michelin Stars!",
       rulesMarkdown: `### Goal of the Game
@@ -3161,7 +3161,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
   },
   "skillet-rush": {
     slug: "skillet-rush",
-    title: "Skillet Rush",
+    title: "Cook Rush",
     icon: "game-skillet",
     accentBg: "from-orange-100/90 via-amber-50 to-red-100/80",
     accentBorder: "border-[#D94826]/45",
@@ -3256,7 +3256,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         caption:
           "Every shift rolls 1 of 6 archetypes × 4 cuisines verified by BFS reachability, with a 6s labeled Blueprint Preview & Seed Code!",
         narration:
-          "Welcome to Skillet Rush! Every shift generates a fresh fair kitchen from six spatial archetypes and four cuisines, opening with a six-second Blueprint Preview.",
+          "Welcome to Cook Rush! Every shift generates a fresh fair kitchen from six spatial archetypes and four cuisines, opening with a six-second Blueprint Preview.",
       },
       {
         id: "srush-ch-2",
@@ -3347,7 +3347,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     ],
     fallbackTutorial: {
       gameSlug: "skillet-rush",
-      title: "Skillet Rush",
+      title: "Cook Rush",
       summary:
         "Procedurally fair real-time cooking across 6 kitchen archetypes & 4 random cuisines! Play Co-op Star Shifts or Mirrored Versus (1v1 / 2v2) with throws, fires, dirty plates & halfway twists.",
       rulesMarkdown: `### Goal of the Game

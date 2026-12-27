@@ -771,7 +771,7 @@ export const BistroPassModule: GameModule<
   BistroConfig
 > = {
   slug: "bistro-pass",
-  title: "Bistro Pass",
+  title: "Chef Pass",
   minPlayers: 2,
   maxPlayers: 8,
 
@@ -781,7 +781,7 @@ export const BistroPassModule: GameModule<
     rngSeed: number
   ): BistroState {
     if (players.length < 2 || players.length > 8) {
-      throw new Error(`Bistro Pass supports 2 to 8 chefs (got ${players.length}).`);
+      throw new Error(`Chef Pass supports 2 to 8 chefs (got ${players.length}).`);
     }
 
     const mode: BistroMode = config.mode === "chaos" ? "chaos" : "cozy";
@@ -1000,7 +1000,7 @@ export const BistroPassModule: GameModule<
     return {
       valid: false,
       code: "UNKNOWN_ACTION",
-      message: "Unknown Bistro Pass action.",
+      message: "Unknown Chef Pass action.",
     };
   },
 
@@ -1526,7 +1526,7 @@ export const BistroPassModule: GameModule<
       };
     }
 
-    throw new Error("Unhandled Bistro Pass action.");
+    throw new Error("Unhandled Chef Pass action.");
   },
 
   onTurnTimeout(state: BistroState): ActionApplyResult<BistroState, BistroEvent> {

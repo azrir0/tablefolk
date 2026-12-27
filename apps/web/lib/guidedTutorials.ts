@@ -68,43 +68,43 @@ export const GUIDED_TUTORIAL_META: Record<
   { title: string; botCount: number; botSummary: string; quickPitch: string }
 > = {
   "treasure-trails": {
-    title: "Treasure Trails",
+    title: "Gold Mole",
     botCount: 3,
     botSummary: "1 vs 3 Café Bots · Quick 1-Round Practice",
     quickPitch: "Play a live round with 3 bots while the Coach guides tiles, tools & Quick Fix!",
   },
   hearthvale: {
-    title: "Hearthvale",
+    title: "Tile Town",
     botCount: 1,
     botSummary: "1 vs 1 Café Bot · Cozy 36-Tile Valley",
     quickPitch: "Learn tile matching, Folk placement & Mayor majorities in a live 1v1 bot match!",
   },
   "velvet-masque": {
-    title: "Velvet Masque",
+    title: "Mask Swap",
     botCount: 3,
     botSummary: "1 vs 3 Café Bots · Blitz 10g Masquerade",
     quickPitch: "Practice Curtain Call, Velvet Cloak swaps & Showdown bluffs with live guidance!",
   },
   "sunstone-guild": {
-    title: "Sunstone Guild",
+    title: "Gem Craft",
     botCount: 1,
     botSummary: "1 vs 1 Café Bot · Quick 12★ Workshop",
     quickPitch: "Draft gems, forge permanent discounts & trigger Catalysts with live step coaching!",
   },
   harborreach: {
-    title: "Harborreach",
+    title: "Hex Island",
     botCount: 1,
     botSummary: "1 vs 1 Café Bot · Quick 8★ Coastal Island",
     quickPitch: "Place founding Cottages, roll 2d6, trade & use Harbor Compass step by step!",
   },
   dawnspire: {
-    title: "Dawnspire",
+    title: "Wonder Draft",
     botCount: 2,
     botSummary: "1 vs 2 Café Bots · Sunlit Wonders Circle",
     quickPitch: "Draft simultaneously with Left & Right bot neighbors, Free Chains & Era clashes!",
   },
   "lantern-watch": {
-    title: "Lantern Watch",
+    title: "Spy Vote",
     botCount: 4,
     botSummary: "1 vs 4 Café Bots · 5p Oracle & Shade Mode",
     quickPitch: "Practice team proposals, Council Ledger votes, secret beacons & Brass Spyglass!",
@@ -263,7 +263,7 @@ export function buildTreasureTrailsGuide(ctx: TreasureTrailsGuideInput): GuidedC
 
   return {
     gameSlug: "treasure-trails",
-    gameTitle: "Treasure Trails",
+    gameTitle: "Gold Mole",
     botSummary: GUIDED_TUTORIAL_META["treasure-trails"].botSummary,
     isYourTurn: ctx.isMyTurn,
     isComplete,
@@ -368,7 +368,7 @@ export function buildHearthvaleGuide(ctx: HearthvaleGuideInput): GuidedCoachMode
 
   if (isComplete) {
     liveStepIndex = 4;
-    liveTitle = "Hearthvale Practice Complete!";
+    liveTitle = "Tile Town Practice Complete!";
     liveInstruction =
       "Well played! You've mastered the 2-tile Architect Hand, edge matching, Folk placement, and Valley scoring.";
     liveActionChip = "Play Again or Exit Tutorial";
@@ -412,7 +412,7 @@ export function buildHearthvaleGuide(ctx: HearthvaleGuideInput): GuidedCoachMode
 
   return {
     gameSlug: "hearthvale",
-    gameTitle: "Hearthvale",
+    gameTitle: "Tile Town",
     botSummary: GUIDED_TUTORIAL_META.hearthvale.botSummary,
     isYourTurn: ctx.isMyTurn,
     isComplete,
@@ -531,7 +531,7 @@ export function buildVelvetMasqueGuide(ctx: VelvetMasqueGuideInput): GuidedCoach
     liveInstruction =
       "Bravo! You now know Curtain Call, Velvet Cloak swaps, bluffing Mask powers, and Showdown challenges!";
     liveActionChip = "Play Again or Exit Tutorial";
-    liveTip = "Velvet Masque shines with 4–8 friends at the Cushion Tatami Lounge or Grand Lantern Table!";
+    liveTip = "Mask Swap shines with 4–8 friends at the Cushion Tatami Lounge or Grand Lantern Table!";
     liveTargetId = "vm-players";
   } else if (ctx.step === "CURTAIN_CALL") {
     liveStepIndex = 0;
@@ -590,7 +590,7 @@ export function buildVelvetMasqueGuide(ctx: VelvetMasqueGuideInput): GuidedCoach
 
   return {
     gameSlug: "velvet-masque",
-    gameTitle: "Velvet Masque",
+    gameTitle: "Mask Swap",
     botSummary: GUIDED_TUTORIAL_META["velvet-masque"].botSummary,
     isYourTurn,
     isComplete,
@@ -698,7 +698,7 @@ export function buildSunstoneGuildGuide(ctx: SunstoneGuildGuideInput): GuidedCoa
 
   if (isComplete) {
     liveStepIndex = 4;
-    liveTitle = "Sunstone Guild Practice Complete!";
+    liveTitle = "Gem Craft Practice Complete!";
     liveInstruction =
       "Brilliant crafting! You've learned gem drafting, permanent Relic discounts, Catalysts, Reserving, and Royal Patrons.";
     liveActionChip = "Play Again or Exit Tutorial";
@@ -761,7 +761,7 @@ export function buildSunstoneGuildGuide(ctx: SunstoneGuildGuideInput): GuidedCoa
 
   return {
     gameSlug: "sunstone-guild",
-    gameTitle: "Sunstone Guild",
+    gameTitle: "Gem Craft",
     botSummary: GUIDED_TUTORIAL_META["sunstone-guild"].botSummary,
     isYourTurn: ctx.isMyTurn,
     isComplete,
@@ -854,7 +854,7 @@ export function buildHarborreachGuide(ctx: HarborreachGuideInput): GuidedCoachMo
       title: `Race to ${ctx.targetVP} Victory Points!`,
       instruction:
         "Combine Cottages (+1★), Towns (+2★), Longest Trade Route (5+ roads, +2★), Largest Watch (+2★), and hidden Landmark Charters to win!",
-      actionChip: `Reach ${ctx.targetVP}★ to claim Harborreach!`,
+      actionChip: `Reach ${ctx.targetVP}★ to claim Hex Island!`,
       tip: "Upgrading a Cottage on a 6 or 8 hex into a Town doubles your income every roll!",
     },
   ];
@@ -870,7 +870,7 @@ export function buildHarborreachGuide(ctx: HarborreachGuideInput): GuidedCoachMo
 
   if (isComplete) {
     liveStepIndex = 4;
-    liveTitle = "Harborreach Practice Complete!";
+    liveTitle = "Hex Island Practice Complete!";
     liveInstruction =
       "Well charted, Pioneer! You've mastered snake-draft settling, 2d6 harvests, Harbor Compass, trading, and island expansion.";
     liveActionChip = "Play Again or Exit Tutorial";
@@ -944,7 +944,7 @@ export function buildHarborreachGuide(ctx: HarborreachGuideInput): GuidedCoachMo
 
   return {
     gameSlug: "harborreach",
-    gameTitle: "Harborreach",
+    gameTitle: "Hex Island",
     botSummary: GUIDED_TUTORIAL_META.harborreach.botSummary,
     isYourTurn,
     isComplete,
@@ -1026,7 +1026,7 @@ export function buildDawnspireGuide(ctx: DawnspireGuideInput): GuidedCoachModel 
       targetId: "ds-neighbors",
       title: "Auto-Trade Neighbors & Era Military Clashes",
       instruction:
-        "Missing a resource? If your Left or Right neighbor produces it, Dawnspire auto-calculates the cheapest 2g trade (1g with Markets)! Compare Shields at the end of each Era (+1/+3/+5★).",
+        "Missing a resource? If your Left or Right neighbor produces it, Wonder Draft auto-calculates the cheapest 2g trade (1g with Markets)! Compare Shields at the end of each Era (+1/+3/+5★).",
       actionChip: "Check Left & Right neighbors' resources & Shields",
       tip: "Borrowing a neighbor's resource does NOT take it away from them — you just pay them Gold!",
     },
@@ -1054,7 +1054,7 @@ export function buildDawnspireGuide(ctx: DawnspireGuideInput): GuidedCoachModel 
 
   if (isComplete) {
     liveStepIndex = 4;
-    liveTitle = "Dawnspire Practice Complete!";
+    liveTitle = "Wonder Draft Practice Complete!";
     liveInstruction =
       "Magnificent realm! You've mastered simultaneous 3-Era drafting, Auto-Trade, Free Chains, Wonders, and 7-Category Scoring.";
     liveActionChip = "Inspect breakdown or Exit Tutorial";
@@ -1066,7 +1066,7 @@ export function buildDawnspireGuide(ctx: DawnspireGuideInput): GuidedCoachModel 
     liveInstruction =
       "Your move is sealed! As soon as the bot neighbors finish locking in, everyone's cards reveal at once and hands pass around the table.";
     liveActionChip = "Waiting a second for bot locks...";
-    liveTip = "Notice how fast even a 7-player Dawnspire match plays with simultaneous drafting!";
+    liveTip = "Notice how fast even a 7-player Wonder Draft match plays with simultaneous drafting!";
     liveTargetId = "ds-neighbors";
   } else if (!ctx.hasSelectedCard) {
     liveStepIndex = playedTurn1 ? 1 : 0;
@@ -1101,7 +1101,7 @@ export function buildDawnspireGuide(ctx: DawnspireGuideInput): GuidedCoachModel 
 
   return {
     gameSlug: "dawnspire",
-    gameTitle: "Dawnspire",
+    gameTitle: "Wonder Draft",
     botSummary: GUIDED_TUTORIAL_META.dawnspire.botSummary,
     isYourTurn,
     isComplete,
@@ -1161,7 +1161,7 @@ export function buildLanternWatchGuide(ctx: LanternWatchGuideInput): GuidedCoach
           ? "You are THE ORACLE! Your Dossier secretly reveals the Shadow Moles — steer votes subtly so the Nightblade cannot spot you!"
           : "You are Loyal Watch! Help light 3 Coastal Beacons — read every public vote in the Council Ledger to expose the hidden Shadow Moles!",
       actionChip: "Read your Secret Dossier & Private Sightings",
-      tip: "Nobody is ever eliminated in Lantern Watch — every player votes on every proposal!",
+      tip: "Nobody is ever eliminated in Spy Vote — every player votes on every proposal!",
     },
     {
       id: "lw-2",
@@ -1225,7 +1225,7 @@ export function buildLanternWatchGuide(ctx: LanternWatchGuideInput): GuidedCoach
 
   if (isComplete) {
     liveStepIndex = 4;
-    liveTitle = "Lantern Watch Practice Complete!";
+    liveTitle = "Spy Vote Practice Complete!";
     liveInstruction =
       "Well deduced! Check the Full Role Reveal to see who was hiding in the Shadows — you're ready for a live 4–8p café council!";
     liveActionChip = "Inspect Role Reveal or Exit Tutorial";
@@ -1302,7 +1302,7 @@ export function buildLanternWatchGuide(ctx: LanternWatchGuideInput): GuidedCoach
 
   return {
     gameSlug: "lantern-watch",
-    gameTitle: "Lantern Watch",
+    gameTitle: "Spy Vote",
     botSummary: GUIDED_TUTORIAL_META["lantern-watch"].botSummary,
     isYourTurn,
     isComplete,

@@ -7,7 +7,7 @@ import { GameShelf } from "@/components/GameShelf";
 export const metadata = {
   title: "Game Collection & Rules — TableFolk",
   description:
-    "Explore all 13 playable TableFolk board games — including Skillet Rush, Bistro Pass, Sketch Relay, Chroma Flip, Gilded Deeds, Grand Promenade, Lantern Watch, Dawnspire, Harborreach, Sunstone Guild, Velvet Masque, Hearthvale, and Treasure Trails inside Sunlit Oak Café.",
+    "Explore all 13 playable TableFolk board games — including Cook Rush, Chef Pass, Draw Chain, One Card, Deal Steal, Rent King, Spy Vote, Wonder Draft, Hex Island, Gem Craft, Mask Swap, Tile Town, and Gold Mole inside Sunlit Oak Café.",
 };
 
 export default function GamesCataloguePage() {
@@ -570,7 +570,7 @@ export default function GamesCataloguePage() {
           ),
         }} />
         <aside className="site-width my-8 text-sm text-espresso-soft">
-          <strong>Coming soon</strong> · Matcha Tiles for 2–4 players and Lantern Duel for two.
+          <strong>Coming soon</strong> · Tea Tiles for 2–4 players and Bluff Duel for two.
         </aside>
       </main>
       <SiteFooter />

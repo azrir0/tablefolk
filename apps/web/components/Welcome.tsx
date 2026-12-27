@@ -4,10 +4,15 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { ArrowRight, ChevronDown, Eye, EyeOff, LoaderCircle, Pencil, Shuffle, Ticket, UserRound } from "lucide-react";
-import { generateRandomAvatarConfig, type UserProfileDTO } from "@tablefolk/shared";
+import {
+  generateRandomAvatarConfig,
+  validateDisplayName,
+  type UserProfileDTO,
+} from "@tablefolk/shared";
 import { AvatarSvg } from "@tablefolk/ui";
 import { getStoredToken, loginAccount, loginAsGuest, registerAccount, warmUpGameServer } from "@/lib/api";
 import { games, GameShelf } from "./GameShelf";
+import { markJustRegistered } from "./MobileShortcutModal";
 import { SiteFooter, SiteHeader } from "./SiteHeader";
 
 const AvatarCustomizer = dynamic(() => import("./AvatarCustomizerModal").then(m => m.AvatarCustomizerModal));
@@ -61,10 +66,21 @@ export function Welcome({ onAuthenticated, inviteCode, roomId, tutorial, initial
     event.preventDefault();
     if (busy) return;
     const name = nickname.trim();
-    if (mode !== "login" && name.length < 2) {
-      setError("Choose a display name with at least two characters.");
-      form.current?.querySelector<HTMLInputElement>("#nickname")?.focus();
-      return;
+    if (mode !== "login") {
+      if (name.length < 2) {
+        setError("Choose a display name with at least two characters.");
+        form.current?.querySelector<HTMLInputElement>("#nickname")?.focus();
+        return;
+      }
+      const nameCheck = validateDisplayName(name);
+      if (!nameCheck.ok) {
+        setError(
+          nameCheck.reason ||
+            "Please choose a welcoming, family-friendly display name."
+        );
+        form.current?.querySelector<HTMLInputElement>("#nickname")?.focus();
+        return;
+      }
     }
     setBusy(true);
     setError(null);
@@ -75,6 +91,9 @@ export function Welcome({ onAuthenticated, inviteCode, roomId, tutorial, initial
         : mode === "login"
           ? await loginAccount(email.trim(), password)
           : await registerAccount(email.trim(), password, name, avatar);
+      if (mode === "register") {
+        markJustRegistered(profile.userId);
+      }
       if (onAuthenticated) {
         onAuthenticated(profile);
       } else {

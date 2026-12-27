@@ -427,7 +427,7 @@ export function GrandPromenadeBoardSvg({
       viewBox={`0 0 ${BOARD_PX} ${BOARD_PX}`}
       className="h-full w-full select-none"
       role="group"
-      aria-label="Grand Promenade 24-Space Sunlit Boulevard Board"
+      aria-label="Rent King 24-Space Sunlit Boulevard Board"
     >
       <defs>
         <radialGradient id="gpCourtyardGrad" cx="50%" cy="46%" r="58%">
@@ -499,7 +499,7 @@ export function GrandPromenadeBoardSvg({
           letterSpacing="1.4"
           fill="#FEF4DC"
         >
-          GRAND PROMENADE
+          RENT KING
         </text>
         <text
           x="350"

@@ -1,7 +1,13 @@
+import {
+  createOfflinePresence,
+  getGameDisplayName,
+  type FriendPresenceDTO,
+} from "@tablefolk/shared";
+
 /**
  * Lightweight in-process registry linking active CafeRooms, spawned GameRooms,
- * private café access codes, and active human match memberships so players can
- * seamlessly rejoin after tapping out, refreshing, or minimizing mobile browsers.
+ * private café access codes, live user online presence, and active human match
+ * memberships so players can seamlessly rejoin and friends see live status.
  */
 type TableFinishedHandler = (tableId: string) => void;
 type TableRestartedHandler = (tableId: string, gameRoomId: string) => void;
@@ -12,32 +18,56 @@ export interface ActiveUserGameRef {
   cafeRoomId: string;
   tableId: string;
   gameSlug: string;
+  startedAt?: number;
+}
+
+export interface CafeRoomMeta {
+  cafeName: string;
+  isPrivateCafe: boolean;
+  accessCode: string | null;
+}
+
+export interface ActiveUserCafeRef extends CafeRoomMeta {
+  cafeRoomId: string;
+  updatedAt: number;
 }
 
 const cafeHandlers = new Map<
   string,
   { onFinished: TableFinishedHandler; onRestarted?: TableRestartedHandler }
 >();
+const cafeMetaByRoomId = new Map<string, CafeRoomMeta>();
 const gameAbortHandlers = new Map<string, GameAbortHandler>();
 const privateCodeToRoomId = new Map<string, string>();
 const voiceTeams = new Map<string, (userId: string) => string | null>();
 const activeUserGames = new Map<string, ActiveUserGameRef>();
+const activeUserCafes = new Map<string, ActiveUserCafeRef>();
 
 export function registerCafeRoom(
   roomId: string,
   onTableFinished: TableFinishedHandler,
-  onTableRestarted?: TableRestartedHandler
+  onTableRestarted?: TableRestartedHandler,
+  meta?: CafeRoomMeta
 ): void {
   cafeHandlers.set(roomId, {
     onFinished: onTableFinished,
     onRestarted: onTableRestarted,
   });
+  if (meta) {
+    cafeMetaByRoomId.set(roomId, meta);
+  }
 }
 
 export function unregisterCafeRoom(roomId: string, accessCode?: string): void {
   cafeHandlers.delete(roomId);
+  cafeMetaByRoomId.delete(roomId);
   if (accessCode) {
     privateCodeToRoomId.delete(accessCode.toUpperCase());
+  }
+  for (const [uid, ref] of activeUserCafes.entries()) {
+    if (ref.cafeRoomId === roomId) {
+      activeUserCafes.delete(uid);
+    }
   }
 }
 
@@ -62,8 +92,9 @@ export function registerGameRoom(
 ): void {
   gameAbortHandlers.set(gameRoomId, onAbort);
   if (getTeam) voiceTeams.set(gameRoomId, getTeam);
+  const startedAt = meta.startedAt ?? Date.now();
   for (const uid of humanUserIds) {
-    activeUserGames.set(uid, { gameRoomId, ...meta });
+    activeUserGames.set(uid, { gameRoomId, ...meta, startedAt });
   }
 }
 
@@ -109,4 +140,74 @@ export function registerPrivateCafeCode(accessCode: string, roomId: string): voi
 
 export function lookupPrivateCafeRoom(accessCode: string): string | undefined {
   return privateCodeToRoomId.get(accessCode.toUpperCase());
+}
+
+// --- Live Online Presence (Friends & Public Profile) ---
+
+export function setUserCafePresence(
+  userId: string,
+  info: {
+    cafeRoomId: string;
+    cafeName: string;
+    isPrivateCafe: boolean;
+    accessCode: string | null;
+  }
+): void {
+  activeUserCafes.set(userId, {
+    ...info,
+    updatedAt: Date.now(),
+  });
+}
+
+export function clearUserCafePresence(userId: string, cafeRoomId?: string): void {
+  const current = activeUserCafes.get(userId);
+  if (!current) return;
+  if (!cafeRoomId || current.cafeRoomId === cafeRoomId) {
+    activeUserCafes.delete(userId);
+  }
+}
+
+export function getUserPresence(userId: string): FriendPresenceDTO {
+  const game = activeUserGames.get(userId);
+  const cafe = activeUserCafes.get(userId);
+
+  if (game) {
+    const cafeMeta = cafe ?? cafeMetaByRoomId.get(game.cafeRoomId);
+    const gameTitle = getGameDisplayName(game.gameSlug);
+    return {
+      status: "in-game",
+      cafeRoomId: cafe?.cafeRoomId ?? (game.cafeRoomId || null),
+      cafeName: cafeMeta?.cafeName ?? "Sunlit Oak Café",
+      isPrivateCafe: cafeMeta?.isPrivateCafe ?? false,
+      accessCode: cafeMeta?.accessCode ?? null,
+      gameSlug: game.gameSlug,
+      gameTitle,
+      label: `Playing ${gameTitle}`,
+      updatedAt: game.startedAt ?? cafe?.updatedAt ?? Date.now(),
+    };
+  }
+
+  if (cafe) {
+    return {
+      status: "in-cafe",
+      cafeRoomId: cafe.cafeRoomId,
+      cafeName: cafe.cafeName,
+      isPrivateCafe: cafe.isPrivateCafe,
+      accessCode: cafe.accessCode,
+      gameSlug: null,
+      gameTitle: null,
+      label: `Online in ${cafe.cafeName}`,
+      updatedAt: cafe.updatedAt,
+    };
+  }
+
+  return createOfflinePresence();
+}
+
+export function getUsersPresenceMap(userIds: string[]): Map<string, FriendPresenceDTO> {
+  const map = new Map<string, FriendPresenceDTO>();
+  for (const uid of userIds) {
+    map.set(uid, getUserPresence(uid));
+  }
+  return map;
 }

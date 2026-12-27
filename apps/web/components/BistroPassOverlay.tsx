@@ -321,7 +321,7 @@ export function BistroPassOverlay({
       })
       .catch((err) => {
         if (active) {
-          setConnectError((err as Error).message || "Unable to connect to Bistro Pass.");
+          setConnectError((err as Error).message || "Unable to connect to Chef Pass.");
         }
       });
 
@@ -945,7 +945,7 @@ export function BistroPassOverlay({
               <UtensilsCrossed className="h-4 w-4 short:h-3 short:w-3" />
             </span>
             <span className="whitespace-nowrap font-display text-sm font-bold tracking-tight text-amberwarm-100 sm:text-base short:text-xs">
-              Bistro Pass
+              Chef Pass
             </span>
           </div>
 
@@ -1020,7 +1020,7 @@ export function BistroPassOverlay({
             type="button"
             aria-label="Rules"
             onClick={onOpenTutorial}
-            title="Bistro Pass Rules"
+            title="Chef Pass Rules"
             className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
           >
             <BookOpen className="h-3.5 w-3.5 text-amberwarm-400" />

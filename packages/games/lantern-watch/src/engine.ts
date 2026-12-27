@@ -42,7 +42,7 @@ const ROLE_ORDER: LanternRoleId[] = [
 export function buildRoleDeck(playerCount: number, mode: LanternMode): LanternRoleId[] {
   const cfg = MISSION_CONFIG_BY_PLAYERS[playerCount];
   if (!cfg) {
-    throw new Error(`Lantern Watch requires 4 to 8 players (received ${playerCount}).`);
+    throw new Error(`Spy Vote requires 4 to 8 players (received ${playerCount}).`);
   }
 
   if (mode === "classic") {
@@ -120,7 +120,7 @@ function winHeadline(state: LanternState): string {
     case "ORACLE_ASSASSINATED":
       return "The Nightblade unmasked the Oracle! Shadow Moles steal victory!";
     default:
-      return "Lantern Watch complete.";
+      return "Spy Vote complete.";
   }
 }
 
@@ -134,7 +134,7 @@ export const LanternWatchModule: GameModule<
   LanternConfig
 > = {
   slug: "lantern-watch",
-  title: "Lantern Watch",
+  title: "Spy Vote",
   minPlayers: 4,
   maxPlayers: 8,
 
@@ -144,7 +144,7 @@ export const LanternWatchModule: GameModule<
     rngSeed: number
   ): LanternState {
     if (players.length < 4 || players.length > 8) {
-      throw new Error(`Lantern Watch supports 4 to 8 players (got ${players.length}).`);
+      throw new Error(`Spy Vote supports 4 to 8 players (got ${players.length}).`);
     }
 
     const mode: LanternMode = config.mode === "classic" ? "classic" : "oracle";
@@ -184,7 +184,7 @@ export const LanternWatchModule: GameModule<
       {
         id: "lw_log_1",
         missionNumber: 1,
-        text: `Lantern Watch convened (${mode === "oracle" ? "Oracle & Shade" : "Classic Watch"} · ${countConfig.loyalCount} Loyal vs ${countConfig.shadowCount} Shadow).`,
+        text: `Spy Vote convened (${mode === "oracle" ? "Oracle & Shade" : "Classic Watch"} · ${countConfig.loyalCount} Loyal vs ${countConfig.shadowCount} Shadow).`,
         tone: "gold",
       },
       {
@@ -350,7 +350,7 @@ export const LanternWatchModule: GameModule<
       return { valid: true };
     }
 
-    return { valid: false, code: "UNKNOWN_ACTION", message: "Unknown Lantern Watch action." };
+    return { valid: false, code: "UNKNOWN_ACTION", message: "Unknown Spy Vote action." };
   },
 
   applyAction(
@@ -762,7 +762,7 @@ export const LanternWatchModule: GameModule<
       return { state: finishedState, events };
     }
 
-    throw new Error("Unhandled Lantern Watch action.");
+    throw new Error("Unhandled Spy Vote action.");
   },
 
   onTurnTimeout(state: LanternState): ActionApplyResult<LanternState, LanternEvent> {

@@ -274,7 +274,7 @@ export const TreasureTrailsModule: GameModule<
   Partial<TreasureTrailsConfig>
 > = {
   slug: "treasure-trails",
-  title: "Treasure Trails",
+  title: "Gold Mole",
   minPlayers: 3,
   maxPlayers: 8,
 
@@ -284,7 +284,7 @@ export const TreasureTrailsModule: GameModule<
     rngSeed = Date.now()
   ): TreasureTrailsState {
     if (players.length < 3 || players.length > 8) {
-      throw new Error(`Treasure Trails requires 3-8 players (got ${players.length}).`);
+      throw new Error(`Gold Mole requires 3-8 players (got ${players.length}).`);
     }
 
     const config: TreasureTrailsConfig = {

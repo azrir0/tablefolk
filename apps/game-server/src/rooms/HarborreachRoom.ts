@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import colyseus, { type Client } from "colyseus";
 const { Room } = colyseus;
 import { eq, gamePlayers, gameSessions, getDb } from "@tablefolk/db";
+import { censorChatMessage } from "@tablefolk/shared";
 import {
   HARBOR_QUICK_LINES,
   HarborActionSchema,
@@ -53,6 +54,7 @@ export class HarborreachRoom extends Room {
   private sessionId = "";
   private initialPlayers: HarborRoomCreateOptions["players"] = [];
   private initialConfig: Partial<HarborConfig> = {};
+  private isTutorial = false;
   private gameState!: HarborState;
   private botUserIds = new Set<string>();
   private botControlledHumans = new Set<string>();
@@ -78,6 +80,11 @@ export class HarborreachRoom extends Room {
     this.gameSlug = "harborreach";
     this.initialPlayers = options.players;
     this.initialConfig = options.config;
+    this.isTutorial = Boolean(
+      (options.config as { isTutorial?: boolean; tutorialMode?: boolean } | undefined)?.isTutorial ||
+        (options.config as { tutorialMode?: boolean } | undefined)?.tutorialMode ||
+        options.tableId?.startsWith("tutorial_")
+    );
     this.sessionId = `hr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
     const humanUserIds: string[] = [];
@@ -135,7 +142,7 @@ export class HarborreachRoom extends Room {
 
   async onAuth(_client: Client, options: HarborJoinOptions): Promise<HarborAuthedClient> {
     if (!options?.token) {
-      throw new Error("Authentication required to join Harborreach.");
+      throw new Error("Authentication required to join Hex Island.");
     }
     const verified = await verifyAuthToken(options.token);
     const isParticipant = this.allowedUserIds.has(verified.sub);
@@ -337,7 +344,7 @@ export class HarborreachRoom extends Room {
     this.broadcast("game.chatReceived", {
       id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       senderUserId: "system",
-      senderName: "Harborreach",
+      senderName: "Hex Island",
       message,
       isQuickBluff: true,
       timestamp: Date.now(),
@@ -409,7 +416,7 @@ export class HarborreachRoom extends Room {
       if (!parsed.success) {
         client.send("game.actionRejected", {
           code: "INVALID_SCHEMA",
-          message: "Malformed Harborreach action payload.",
+          message: "Malformed Hex Island action payload.",
         });
         return;
       }
@@ -458,11 +465,25 @@ export class HarborreachRoom extends Room {
       if (!auth) return;
       const text = (raw?.message || "").trim().slice(0, 220);
       if (!text) return;
+      const mod = censorChatMessage(text);
+      if (mod.blocked) {
+        const notice = mod.reason ?? "Message blocked due to prohibited language.";
+        client.send("game.error", { code: "CHAT_BLOCKED", message: notice });
+        client.send("game.chatReceived", {
+          id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          senderUserId: "system",
+          senderName: "Moderation",
+          message: notice,
+          isQuickBluff: false,
+          timestamp: Date.now(),
+        });
+        return;
+      }
       this.broadcast("game.chatReceived", {
         id: `hrmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         senderUserId: auth.userId,
         senderName: auth.displayName,
-        message: text,
+        message: mod.wasCensored ? mod.censored : text,
         isQuickBluff: false,
         isSpectator: auth.isSpectator,
         timestamp: Date.now(),
@@ -539,7 +560,7 @@ export class HarborreachRoom extends Room {
     void this.persistInitialSession();
 
     this.resetTurnClock();
-    this.broadcastSystemChat("🏝️ New Harborreach island charted! Set sail!");
+    this.broadcastSystemChat("🏝️ New Hex Island charted! Set sail!");
     this.broadcastStateAndEvents([]);
     this.handlePostStateChange();
   }
@@ -714,15 +735,21 @@ export class HarborreachRoom extends Room {
   private async persistInitialSession() {
     try {
       const db = await getDb();
-      await db.insert(gameSessions).values({
-        id: this.sessionId,
-        gameSlug: this.gameSlug,
-        cafeRoomId: this.cafeRoomId,
-        tableId: this.tableId,
-        status: "IN_PROGRESS",
-        configJson: this.gameState.config as unknown as Record<string, unknown>,
-        stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
-      });
+      await db
+        .insert(gameSessions)
+        .values({
+          id: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          tableId: this.tableId,
+          status: "IN_PROGRESS",
+          configJson: {
+            ...(this.gameState.config as unknown as Record<string, unknown>),
+            isTutorial: this.isTutorial,
+          },
+          stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
+        })
+        .onConflictDoNothing();
     } catch (err) {
       console.error("[HarborreachRoom] Failed to persist initial session:", err);
     }
@@ -751,7 +778,7 @@ export class HarborreachRoom extends Room {
       await db
         .update(gameSessions)
         .set({
-          status: "COMPLETED",
+          status: "FINISHED",
           stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
           endedAt: new Date(),
         })
@@ -761,16 +788,19 @@ export class HarborreachRoom extends Room {
         for (const p of results.players) {
           const seat =
             this.gameState.players.find((sp) => sp.userId === p.userId)?.seatIndex ?? 0;
-          await db.insert(gamePlayers).values({
-            id: `gp_${this.sessionId}_${p.userId}`,
-            sessionId: this.sessionId,
-            userId: p.userId,
-            displayName: p.displayName,
-            seatIndex: seat,
-            score: p.score,
-            isWinner: p.isWinner,
-            roleRevealed: p.roleLabel ?? null,
-          });
+          await db
+            .insert(gamePlayers)
+            .values({
+              id: `gp_${this.sessionId}_${p.userId}`,
+              sessionId: this.sessionId,
+              userId: p.userId,
+              displayName: p.displayName,
+              seatIndex: seat,
+              score: p.score,
+              isWinner: p.isWinner,
+              roleRevealed: p.roleLabel ?? null,
+            })
+            .onConflictDoNothing();
         }
       }
     } catch (err) {

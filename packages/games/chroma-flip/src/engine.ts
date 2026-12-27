@@ -324,7 +324,7 @@ function finalizeRoundWin(
 
   const logMsg = matchOver
     ? state.rules.mode === "quick"
-      ? `${updatedWinner.displayName} emptied their hand and WON Chroma Flip! (+${pointsEarned} pts from rivals)`
+      ? `${updatedWinner.displayName} emptied their hand and WON One Card! (+${pointsEarned} pts from rivals)`
       : `${updatedWinner.displayName} won Round ${state.roundNumber} (+${pointsEarned} pts) and reached ${updatedWinner.score}/${state.rules.targetScore} pts to win the match!`
     : `${updatedWinner.displayName} emptied their hand in Round ${state.roundNumber}! +${pointsEarned} pts (Total: ${updatedWinner.score}/${state.rules.targetScore}).`;
 
@@ -836,7 +836,7 @@ export const ChromaFlipModule: GameModule<
   ChromaConfig
 > = {
   slug: "chroma-flip",
-  title: "Chroma Flip",
+  title: "One Card",
   minPlayers: 2,
   maxPlayers: 8,
 
@@ -846,7 +846,7 @@ export const ChromaFlipModule: GameModule<
     rngSeed: number
   ): ChromaState {
     if (players.length < 2 || players.length > 8) {
-      throw new Error(`Chroma Flip supports 2 to 8 players (got ${players.length}).`);
+      throw new Error(`One Card supports 2 to 8 players (got ${players.length}).`);
     }
 
     const mode: ChromaMatchMode = config.mode === "classic150" ? "classic150" : "quick";
@@ -892,12 +892,12 @@ export const ChromaFlipModule: GameModule<
     action: ChromaAction
   ): ActionValidationResult {
     if (state.phase === "FINISHED") {
-      return { valid: false, code: "GAME_FINISHED", message: "This Chroma Flip match has already ended." };
+      return { valid: false, code: "GAME_FINISHED", message: "This One Card match has already ended." };
     }
 
     const player = state.players.find((p) => p.userId === playerId);
     if (!player) {
-      return { valid: false, code: "UNKNOWN_PLAYER", message: "You are not seated at this Chroma Flip table." };
+      return { valid: false, code: "UNKNOWN_PLAYER", message: "You are not seated at this One Card table." };
     }
 
     const currentPlayer = state.players[state.currentPlayerIndex]!;
@@ -1060,7 +1060,7 @@ export const ChromaFlipModule: GameModule<
       return { valid: true };
     }
 
-    return { valid: false, code: "UNKNOWN_ACTION", message: "Unknown Chroma Flip action." };
+    return { valid: false, code: "UNKNOWN_ACTION", message: "Unknown One Card action." };
   },
 
   applyAction(
@@ -1548,7 +1548,7 @@ export const ChromaFlipModule: GameModule<
       };
     }
 
-    throw new Error("Unhandled Chroma Flip action.");
+    throw new Error("Unhandled One Card action.");
   },
 
   onTurnTimeout(state: ChromaState): ActionApplyResult<ChromaState, ChromaEvent> {
@@ -1771,7 +1771,7 @@ export const ChromaFlipModule: GameModule<
     const lastRec = state.roundHistory[state.roundHistory.length - 1];
     const headline =
       state.rules.mode === "quick"
-        ? `${winner.displayName} emptied their hand first and won Chroma Flip! (+${lastRec?.pointsEarned ?? winner.score} pts)`
+        ? `${winner.displayName} emptied their hand first and won One Card! (+${lastRec?.pointsEarned ?? winner.score} pts)`
         : `${winner.displayName} won the ${state.rules.targetScore}-Point Match with ${winner.score} pts across ${state.roundNumber} rounds!`;
 
     return {

@@ -142,7 +142,7 @@ export function HarborreachBoardSvg({
       viewBox="-310 -278 620 556"
       className="h-full w-full select-none"
       role="group"
-      aria-label="Harborreach Hex Island Board"
+      aria-label="Hex Island Board"
     >
       <defs>
         <radialGradient id="hrOceanGrad" cx="50%" cy="46%" r="60%">

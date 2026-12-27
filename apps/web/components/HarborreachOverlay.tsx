@@ -266,8 +266,8 @@ export function HarborreachOverlay({
           onExitGame({
             notice:
               err instanceof Error
-                ? `Could not connect to Harborreach: ${err.message}`
-                : "Could not connect to Harborreach.",
+                ? `Could not connect to Hex Island: ${err.message}`
+                : "Could not connect to Hex Island.",
           });
         }
       }
@@ -505,7 +505,7 @@ export function HarborreachOverlay({
         <div className="flex flex-col items-center gap-3 rounded-3xl border-2 border-amberwarm-400/60 bg-oat-50 px-8 py-6 shadow-cozy">
           <GameIcon name="game-harbor" className="h-12 w-12 animate-bounce" />
           <p className="font-display text-lg font-bold text-espresso">
-            Charting Harborreach Island...
+            Charting Hex Island...
           </p>
         </div>
       </div>
@@ -565,7 +565,7 @@ export function HarborreachOverlay({
           </div>
           <div className="flex items-center gap-1.5">
             <h2 className="truncate font-display text-sm font-extrabold text-espresso sm:text-base short:text-xs">
-              Harborreach
+              Hex Island
             </h2>
             <span className="rounded-full bg-oat-200 px-2 py-0.5 text-[10px] font-extrabold text-espresso-soft short:px-1.5 short:text-[9px]">
               {publicState.roundNumber === 0 ? "Founding" : `Rd ${publicState.roundNumber}`} · Goal{" "}
@@ -1651,7 +1651,7 @@ export function HarborreachOverlay({
       {publicState.phase === "GAME_END" && publicState.results && (
         <MatchResults
           slug="harborreach"
-          title="Ruler of Harborreach"
+          title="Ruler of Hex Island"
           summary={publicState.results.headline}
           rows={publicState.results.players.map(p => ({
             id: p.userId, name: p.displayName, winner: p.isWinner,

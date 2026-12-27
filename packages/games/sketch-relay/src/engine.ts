@@ -641,7 +641,7 @@ export const SketchRelayModule: GameModule<
   SketchRelayConfig
 > = {
   slug: "sketch-relay",
-  title: "Sketch Relay",
+  title: "Draw Chain",
   minPlayers: 2,
   maxPlayers: 8,
 
@@ -651,7 +651,7 @@ export const SketchRelayModule: GameModule<
     rngSeed: number
   ): SketchRelayState {
     if (players.length < 2 || players.length > 8) {
-      throw new Error(`Sketch Relay supports 2 to 8 players (got ${players.length}).`);
+      throw new Error(`Draw Chain supports 2 to 8 players (got ${players.length}).`);
     }
 
     const mode: SketchRelayMode =
@@ -700,7 +700,7 @@ export const SketchRelayModule: GameModule<
       log: [
         {
           id: "sr_log_1",
-          text: `Welcome to Sketch Relay Studio! ${sketchPlayers[0]!.displayName} can pick a mode preset & start sketching.`,
+          text: `Welcome to Draw Chain Studio! ${sketchPlayers[0]!.displayName} can pick a mode preset & start sketching.`,
           tone: "gold",
         },
       ],
@@ -719,7 +719,7 @@ export const SketchRelayModule: GameModule<
   ): ActionValidationResult {
     const player = state.players.find((p) => p.userId === playerId);
     if (!player) {
-      return { valid: false, code: "UNKNOWN_PLAYER", message: "You are not seated at this Sketch Relay table." };
+      return { valid: false, code: "UNKNOWN_PLAYER", message: "You are not seated at this Draw Chain table." };
     }
 
     if (action.type === "UPDATE_SETTINGS") {
@@ -734,7 +734,7 @@ export const SketchRelayModule: GameModule<
 
     if (action.type === "START_GAME") {
       if (state.phase !== "SETUP") {
-        return { valid: false, code: "WRONG_PHASE", message: "The sketch relay has already begun." };
+        return { valid: false, code: "WRONG_PHASE", message: "The Draw Chain match has already begun." };
       }
       if (playerId !== state.hostUserId) {
         return { valid: false, code: "NOT_HOST", message: "Only the studio host can start the round." };
@@ -838,7 +838,7 @@ export const SketchRelayModule: GameModule<
       return { valid: true };
     }
 
-    return { valid: false, code: "UNKNOWN_ACTION", message: "Unknown Sketch Relay action." };
+    return { valid: false, code: "UNKNOWN_ACTION", message: "Unknown Draw Chain action." };
   },
 
   applyAction(
@@ -1121,7 +1121,7 @@ export const SketchRelayModule: GameModule<
       return { state: nextState, events };
     }
 
-    throw new Error("Unhandled Sketch Relay action.");
+    throw new Error("Unhandled Draw Chain action.");
   },
 
   onTurnTimeout(state: SketchRelayState): ActionApplyResult<SketchRelayState, SketchRelayEvent> {

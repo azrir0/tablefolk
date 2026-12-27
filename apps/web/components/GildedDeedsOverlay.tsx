@@ -365,7 +365,7 @@ export function GildedDeedsOverlay({
       })
       .catch((err) => {
         if (active) {
-          setConnectError((err as Error).message || "Unable to connect to Gilded Deeds.");
+          setConnectError((err as Error).message || "Unable to connect to Deal Steal.");
         }
       });
 
@@ -551,7 +551,7 @@ export function GildedDeedsOverlay({
         <div className="flex items-center gap-3 rounded-3xl border-2 border-amberwarm-400/70 bg-espresso px-6 py-4 text-oat-50 shadow-cozy">
           <Crown className="h-7 w-7 animate-pulse text-amberwarm-400" />
           <span className="font-display text-sm font-bold">
-            Shuffling the 106 Gilded Deeds...
+            Shuffling the 106 Deal Steal cards...
           </span>
         </div>
       </div>
@@ -1484,7 +1484,7 @@ export function GildedDeedsOverlay({
               <Crown className="h-4 w-4 short:h-3.5 short:w-3.5" />
             </span>
             <span className="whitespace-nowrap font-display text-sm font-bold tracking-tight text-amberwarm-400 sm:text-base short:text-xs">
-              Gilded Deeds
+              Deal Steal
             </span>
           </div>
           <span className="hidden whitespace-nowrap rounded-full border border-amberwarm-400/35 bg-amberwarm-400/15 px-2 py-0.5 text-[10px] font-extrabold text-amberwarm-100 md:inline-flex short:hidden">
@@ -1556,7 +1556,7 @@ export function GildedDeedsOverlay({
             type="button"
             aria-label="Rules"
             onClick={onOpenTutorial}
-            title="Gilded Deeds Rules"
+            title="Deal Steal Rules"
             className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
           >
             <BookOpen className="h-3.5 w-3.5 text-amberwarm-400" />
@@ -2305,7 +2305,7 @@ export function GildedDeedsOverlay({
         <div className="fixed bottom-3 right-3 z-50 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-espresso/30 bg-oat-50 shadow-cozy">
           <div className="flex items-center justify-between border-b border-oat-200 bg-espresso px-3.5 py-2 text-oat-50">
             <span className="font-display text-xs font-bold text-amberwarm-400">
-              Gilded Deeds Table Chat
+              Deal Steal Table Chat
             </span>
             <button aria-label="Close chat"
               type="button"
@@ -2372,7 +2372,7 @@ export function GildedDeedsOverlay({
       {isFinished && showVictoryModal && results && (
         <MatchResults
           slug={"gilded-deeds" as SupportedGameSlug}
-          title={`${results.winningTeam} wins Gilded Deeds!`}
+          title={`${results.winningTeam} wins Deal Steal!`}
           summary={results.headline}
           inspectLabel="Inspect Estates"
           onInspect={() => setShowVictoryModal(false)}

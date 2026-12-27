@@ -388,7 +388,7 @@ function finalizeMatch(state: DawnspireState): string {
     .filter((p) => state.winnerIds.includes(p.userId))
     .map((p) => p.displayName)
     .join(" & ");
-  const line = `👑 Dawnspire Complete! ${winnerNames} wins with ${top.total} Victory Points!`;
+  const line = `👑 Wonder Draft Complete! ${winnerNames} wins with ${top.total} Victory Points!`;
   state.log.unshift(line);
   return line;
 }
@@ -403,7 +403,7 @@ export const DawnspireModule: GameModule<
   DawnspireConfig
 > = {
   slug: "dawnspire",
-  title: "Dawnspire",
+  title: "Wonder Draft",
   minPlayers: 2,
   maxPlayers: 7,
 
@@ -445,7 +445,7 @@ export const DawnspireModule: GameModule<
       lastReveals: [],
       militaryHistory: [],
       log: [
-        `Welcome to Dawnspire (${wonderSide === "starlit" ? "Starlit" : "Sunlit"} Wonders)! Era 1 begins — passing LEFT ⬅.`,
+        `Welcome to Wonder Draft (${wonderSide === "starlit" ? "Starlit" : "Sunlit"} Wonders)! Era 1 begins — passing LEFT ⬅.`,
       ],
       winnerIds: [],
     };
@@ -464,7 +464,7 @@ export const DawnspireModule: GameModule<
     }
     const parsed = DawnspireActionSchema.safeParse(action);
     if (!parsed.success) {
-      return { valid: false, code: "INVALID_PAYLOAD", message: "Invalid Dawnspire action payload." };
+      return { valid: false, code: "INVALID_PAYLOAD", message: "Invalid Wonder Draft action payload." };
     }
 
     const pIdx = state.players.findIndex((p) => p.userId === playerId);

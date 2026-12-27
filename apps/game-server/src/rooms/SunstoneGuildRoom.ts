@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import colyseus, { type Client } from "colyseus";
 const { Room } = colyseus;
 import { eq, gamePlayers, gameSessions, getDb } from "@tablefolk/db";
+import { censorChatMessage } from "@tablefolk/shared";
 import {
   SUNSTONE_QUICK_LINES,
   SunstoneActionSchema,
@@ -51,6 +52,7 @@ export class SunstoneGuildRoom extends Room {
   private sessionId = "";
   private initialPlayers: SunstoneRoomCreateOptions["players"] = [];
   private initialConfig: Partial<SunstoneConfig> = {};
+  private isTutorial = false;
   private gameState!: SunstoneState;
   private botUserIds = new Set<string>();
   private botControlledHumans = new Set<string>();
@@ -75,6 +77,11 @@ export class SunstoneGuildRoom extends Room {
     this.gameSlug = "sunstone-guild";
     this.initialPlayers = options.players;
     this.initialConfig = options.config;
+    this.isTutorial = Boolean(
+      (options.config as { isTutorial?: boolean; tutorialMode?: boolean } | undefined)?.isTutorial ||
+        (options.config as { tutorialMode?: boolean } | undefined)?.tutorialMode ||
+        options.tableId?.startsWith("tutorial_")
+    );
     this.sessionId = `sg_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
     const humanUserIds: string[] = [];
@@ -133,7 +140,7 @@ export class SunstoneGuildRoom extends Room {
 
   async onAuth(_client: Client, options: SunstoneJoinOptions): Promise<SunstoneAuthedClient> {
     if (!options?.token) {
-      throw new Error("Authentication required to join Sunstone Guild.");
+      throw new Error("Authentication required to join Gem Craft.");
     }
     const verified = await verifyAuthToken(options.token);
     const isParticipant = this.allowedUserIds.has(verified.sub);
@@ -323,7 +330,7 @@ export class SunstoneGuildRoom extends Room {
     this.broadcast("game.chatReceived", {
       id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       senderUserId: "system",
-      senderName: "Sunstone Guild",
+      senderName: "Gem Craft",
       message,
       isQuickBluff: true,
       timestamp: Date.now(),
@@ -399,7 +406,7 @@ export class SunstoneGuildRoom extends Room {
       if (!parsed.success) {
         client.send("game.actionRejected", {
           code: "INVALID_SCHEMA",
-          message: "Malformed Sunstone Guild action payload.",
+          message: "Malformed Gem Craft action payload.",
         });
         return;
       }
@@ -448,11 +455,25 @@ export class SunstoneGuildRoom extends Room {
       if (!auth) return;
       const text = (raw?.message || "").trim().slice(0, 220);
       if (!text) return;
+      const mod = censorChatMessage(text);
+      if (mod.blocked) {
+        const notice = mod.reason ?? "Message blocked due to prohibited language.";
+        client.send("game.error", { code: "CHAT_BLOCKED", message: notice });
+        client.send("game.chatReceived", {
+          id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          senderUserId: "system",
+          senderName: "Moderation",
+          message: notice,
+          isQuickBluff: false,
+          timestamp: Date.now(),
+        });
+        return;
+      }
       this.broadcast("game.chatReceived", {
         id: `sgmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         senderUserId: auth.userId,
         senderName: auth.displayName,
-        message: text,
+        message: mod.wasCensored ? mod.censored : text,
         isQuickBluff: false,
         isSpectator: auth.isSpectator,
         timestamp: Date.now(),
@@ -532,7 +553,7 @@ export class SunstoneGuildRoom extends Room {
     void this.persistInitialSession();
 
     this.resetTurnClock();
-    this.broadcastSystemChat("✨ Fresh Sunstone Market dealt! Let's craft!");
+    this.broadcastSystemChat("✨ Fresh Gem Craft Market dealt! Let's craft!");
     this.broadcastStateAndEvents([]);
     this.handlePostStateChange();
   }
@@ -661,15 +682,21 @@ export class SunstoneGuildRoom extends Room {
   private async persistInitialSession() {
     try {
       const db = await getDb();
-      await db.insert(gameSessions).values({
-        id: this.sessionId,
-        gameSlug: this.gameSlug,
-        cafeRoomId: this.cafeRoomId,
-        tableId: this.tableId,
-        status: "IN_PROGRESS",
-        configJson: this.gameState.config as unknown as Record<string, unknown>,
-        stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
-      });
+      await db
+        .insert(gameSessions)
+        .values({
+          id: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          tableId: this.tableId,
+          status: "IN_PROGRESS",
+          configJson: {
+            ...(this.gameState.config as unknown as Record<string, unknown>),
+            isTutorial: this.isTutorial,
+          },
+          stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
+        })
+        .onConflictDoNothing();
     } catch (err) {
       console.error("[SunstoneGuildRoom] Failed to persist initial session:", err);
     }
@@ -698,7 +725,7 @@ export class SunstoneGuildRoom extends Room {
       await db
         .update(gameSessions)
         .set({
-          status: "COMPLETED",
+          status: "FINISHED",
           stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
           endedAt: new Date(),
         })
@@ -708,16 +735,19 @@ export class SunstoneGuildRoom extends Room {
         for (const p of results.players) {
           const seat =
             this.gameState.players.find((sp) => sp.userId === p.userId)?.seatIndex ?? 0;
-          await db.insert(gamePlayers).values({
-            id: `gp_${this.sessionId}_${p.userId}`,
-            sessionId: this.sessionId,
-            userId: p.userId,
-            displayName: p.displayName,
-            seatIndex: seat,
-            score: p.score,
-            isWinner: p.isWinner,
-            roleRevealed: p.roleLabel ?? null,
-          });
+          await db
+            .insert(gamePlayers)
+            .values({
+              id: `gp_${this.sessionId}_${p.userId}`,
+              sessionId: this.sessionId,
+              userId: p.userId,
+              displayName: p.displayName,
+              seatIndex: seat,
+              score: p.score,
+              isWinner: p.isWinner,
+              roleRevealed: p.roleLabel ?? null,
+            })
+            .onConflictDoNothing();
         }
       }
     } catch (err) {

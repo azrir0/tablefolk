@@ -578,7 +578,7 @@ export function SkilletRushOverlay({
         <div className="flex min-w-0 items-center gap-2">
           <span className="inline-flex items-center gap-1.5 font-display text-sm font-bold text-[#FDE68A] short:text-xs">
             <Flame className="h-4 w-4 text-orange-400" />
-            Skillet Rush
+            Cook Rush
           </span>
           <span className="kitchen-seed rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-black tracking-wider text-amberwarm-400">
             {pub.metrics.seedCode}

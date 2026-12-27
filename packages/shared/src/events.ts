@@ -192,6 +192,8 @@ export interface UserProfileDTO {
   email: string | null;
   isGuest: boolean;
   avatarConfig: z.infer<typeof AvatarConfigSchema>;
+  bio?: string;
+  createdAt?: string;
 }
 
 export interface GameCatalogueItemDTO {

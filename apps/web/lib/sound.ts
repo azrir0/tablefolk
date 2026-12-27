@@ -3,19 +3,69 @@
  * Combines warm oscillators with filtered noise bursts for tactile tabletop sounds:
  * card whooshes, wooden tile thuds, boulder shatters, countdown ticks, role swells & chimes.
  */
+const SFX_MUTED_STORAGE_KEY = "tablefolk_sfx_muted";
+
 class CozySoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private hydrated = false;
+  private listeners = new Set<() => void>();
 
-  public isMuted(): boolean {
+  private ensureHydrated() {
+    if (this.hydrated || typeof window === "undefined") return;
+    this.hydrated = true;
+    try {
+      const saved = window.localStorage.getItem(SFX_MUTED_STORAGE_KEY);
+      if (saved === "1" || saved === "true") {
+        this.muted = true;
+      } else if (saved === "0" || saved === "false") {
+        this.muted = false;
+      }
+    } catch {
+      // Ignore storage access restrictions (e.g. private browsing).
+    }
+  }
+
+  private emit() {
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {
+        // Ignore subscriber errors.
+      }
+    }
+  }
+
+  public subscribe = (cb: () => void): (() => void) => {
+    this.ensureHydrated();
+    this.listeners.add(cb);
+    return () => {
+      this.listeners.delete(cb);
+    };
+  };
+
+  public isMuted = (): boolean => {
+    this.ensureHydrated();
     return this.muted;
-  }
+  };
 
-  public setMuted(m: boolean) {
-    this.muted = m;
-  }
+  public setMuted = (m: boolean) => {
+    this.ensureHydrated();
+    const next = Boolean(m);
+    if (this.muted === next) return;
+    this.muted = next;
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(SFX_MUTED_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage write errors.
+      }
+    }
+    this.emit();
+  };
 
   private getContext(): AudioContext | null {
+    this.ensureHydrated();
     if (this.muted || typeof window === "undefined") return null;
     if (!this.ctx) {
       const AudioCtx =

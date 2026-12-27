@@ -126,7 +126,7 @@ function finishGame(
     winReason === "LAST_TYCOON"
       ? `${winner.displayName} is the Last Tycoon Standing with $${nw.toLocaleString()} Net Worth!`
       : winReason === "NET_WORTH_TARGET"
-        ? `${winner.displayName} reached the $${state.config.targetNetWorth.toLocaleString()} Net Worth goal ($${nw.toLocaleString()}) and wins Grand Promenade!`
+        ? `${winner.displayName} reached the $${state.config.targetNetWorth.toLocaleString()} Net Worth goal ($${nw.toLocaleString()}) and wins Rent King!`
         : `Round ${state.config.maxRounds} concluded — ${winner.displayName} leads the boulevard with $${nw.toLocaleString()} Net Worth!`;
 
   events.push({ type: "GAME_FINISHED", winnerId, winReason });
@@ -1206,7 +1206,7 @@ export const GrandPromenadeModule: GameModule<
   GrandPromenadeConfig
 > = {
   slug: "grand-promenade",
-  title: "Grand Promenade",
+  title: "Rent King",
   minPlayers: 2,
   maxPlayers: 6,
 
@@ -1217,7 +1217,7 @@ export const GrandPromenadeModule: GameModule<
   ): GrandPromenadeState {
     if (players.length < 2 || players.length > 6) {
       throw new Error(
-        `Grand Promenade supports 2 to 6 players (received ${players.length}).`
+        `Rent King supports 2 to 6 players (received ${players.length}).`
       );
     }
 
@@ -1294,7 +1294,7 @@ export const GrandPromenadeModule: GameModule<
         {
           id: "gp_log_0",
           round: 1,
-          text: `Welcome to Grand Promenade! First to $${resolvedConfig.targetNetWorth.toLocaleString()} Net Worth (or highest after ${resolvedConfig.maxRounds} rounds) wins!`,
+          text: `Welcome to Rent King! First to $${resolvedConfig.targetNetWorth.toLocaleString()} Net Worth (or highest after ${resolvedConfig.maxRounds} rounds) wins!`,
           tone: "gold",
         },
         {
@@ -2389,7 +2389,7 @@ export const GrandPromenadeModule: GameModule<
       return { state: advanceTurn(baseState, events), events };
     }
 
-    throw new Error("Unhandled Grand Promenade action.");
+    throw new Error("Unhandled Rent King action.");
   },
 
   onTurnTimeout(
@@ -2696,7 +2696,7 @@ export const GrandPromenadeModule: GameModule<
       state.winReason === "LAST_TYCOON"
         ? `${winner.displayName} is the Last Tycoon Standing ($${winNw.toLocaleString()} Net Worth)!`
         : state.winReason === "NET_WORTH_TARGET"
-          ? `${winner.displayName} reached $${winNw.toLocaleString()} Net Worth to win Grand Promenade!`
+          ? `${winner.displayName} reached $${winNw.toLocaleString()} Net Worth to win Rent King!`
           : `Round ${state.config.maxRounds} Cap — ${winner.displayName} wins with $${winNw.toLocaleString()} Net Worth!`;
 
     return {

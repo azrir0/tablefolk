@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import colyseus, { type Client } from "colyseus";
 const { Room } = colyseus;
 import { eq, gamePlayers, gameSessions, getDb } from "@tablefolk/db";
+import { censorChatMessage } from "@tablefolk/shared";
 import {
   GILDED_QUICK_LINES,
   GildedActionSchema,
@@ -56,6 +57,7 @@ export class GildedDeedsRoom extends Room {
   private turnSeconds = 75;
   private reactionSeconds = 25;
   private setsToWin = 3;
+  private isTutorial = false;
   private gameState!: GildedState;
   private botUserIds = new Set<string>();
   private botControlledHumans = new Set<string>();
@@ -82,6 +84,11 @@ export class GildedDeedsRoom extends Room {
     this.turnSeconds = options.config?.turnSeconds ?? 75;
     this.reactionSeconds = options.config?.reactionSeconds ?? 25;
     this.setsToWin = options.config?.setsToWin ?? 3;
+    this.isTutorial = Boolean(
+      (options.config as { isTutorial?: boolean; tutorialMode?: boolean } | undefined)?.isTutorial ||
+        (options.config as { tutorialMode?: boolean } | undefined)?.tutorialMode ||
+        options.tableId?.startsWith("tutorial_")
+    );
     this.sessionId = `gd_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
     const humanUserIds: string[] = [];
@@ -143,7 +150,7 @@ export class GildedDeedsRoom extends Room {
 
   async onAuth(_client: Client, options: GildedJoinOptions): Promise<GildedAuthedClient> {
     if (!options?.token) {
-      throw new Error("Authentication required to join Gilded Deeds.");
+      throw new Error("Authentication required to join Deal Steal.");
     }
     const verified = await verifyAuthToken(options.token);
     const isParticipant = this.allowedUserIds.has(verified.sub);
@@ -195,7 +202,7 @@ export class GildedDeedsRoom extends Room {
       this.broadcast("game.chat", {
         id: `sys_${Date.now()}`,
         senderUserId: "system",
-        senderName: "Gilded Ledger",
+        senderName: "Deal Steal",
         message: `${auth.displayName} rejoined and took back their estate from the Café Bot!`,
         createdAt: new Date().toISOString(),
       });
@@ -203,7 +210,7 @@ export class GildedDeedsRoom extends Room {
       this.broadcast("game.chat", {
         id: `sys_${Date.now()}`,
         senderUserId: "system",
-        senderName: "Gilded Ledger",
+        senderName: "Deal Steal",
         message: `${auth.displayName} reconnected to the table!`,
         createdAt: new Date().toISOString(),
       });
@@ -244,7 +251,7 @@ export class GildedDeedsRoom extends Room {
         this.broadcast("game.chat", {
           id: `sys_${Date.now()}`,
           senderUserId: "system",
-          senderName: "Gilded Ledger",
+          senderName: "Deal Steal",
           message: `Café Bot is managing ${auth.displayName}'s estate until they return.`,
           createdAt: new Date().toISOString(),
         });
@@ -272,7 +279,7 @@ export class GildedDeedsRoom extends Room {
 
       const parsed = GildedActionSchema.safeParse(raw);
       if (!parsed.success) {
-        client.send("game.error", { message: "Invalid Gilded Deeds action." });
+        client.send("game.error", { message: "Invalid Deal Steal action." });
         return;
       }
 
@@ -294,12 +301,27 @@ export class GildedDeedsRoom extends Room {
       if (!auth) return;
 
       let text = "";
+      let isQuick = false;
       if (typeof raw?.quickIndex === "number") {
         text = GILDED_QUICK_LINES[raw.quickIndex] ?? "";
+        isQuick = true;
       } else if (typeof raw?.message === "string") {
         text = raw.message.trim().slice(0, 220);
       }
       if (!text) return;
+
+      if (!isQuick) {
+        const mod = censorChatMessage(text);
+        if (mod.blocked) {
+          client.send("game.error", {
+            message: mod.reason ?? "Message blocked due to prohibited language.",
+          });
+          return;
+        }
+        if (mod.wasCensored) {
+          text = mod.censored;
+        }
+      }
 
       this.broadcast("game.chat", {
         id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -580,19 +602,23 @@ export class GildedDeedsRoom extends Room {
   private async persistInitialSession() {
     try {
       const db = await getDb();
-      await db.insert(gameSessions).values({
-        id: this.sessionId,
-        gameSlug: this.gameSlug,
-        cafeRoomId: this.cafeRoomId,
-        tableId: this.tableId,
-        status: "IN_PROGRESS",
-        configJson: {
-          turnSeconds: this.turnSeconds,
-          reactionSeconds: this.reactionSeconds,
-          setsToWin: this.setsToWin,
-        },
-        stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
-      });
+      await db
+        .insert(gameSessions)
+        .values({
+          id: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          tableId: this.tableId,
+          status: "IN_PROGRESS",
+          configJson: {
+            turnSeconds: this.turnSeconds,
+            reactionSeconds: this.reactionSeconds,
+            setsToWin: this.setsToWin,
+            isTutorial: this.isTutorial,
+          },
+          stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
+        })
+        .onConflictDoNothing();
     } catch (err) {
       console.error("[GildedDeedsRoom] persistInitialSession error:", err);
     }
@@ -619,7 +645,7 @@ export class GildedDeedsRoom extends Room {
       await db
         .update(gameSessions)
         .set({
-          status: "COMPLETED",
+          status: "FINISHED",
           stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
           endedAt: new Date(),
         })
@@ -629,16 +655,19 @@ export class GildedDeedsRoom extends Room {
         for (const p of results.players) {
           const seat =
             this.gameState.players.find((sp) => sp.userId === p.userId)?.seatIndex ?? 0;
-          await db.insert(gamePlayers).values({
-            id: `gp_${this.sessionId}_${p.userId}`,
-            sessionId: this.sessionId,
-            userId: p.userId,
-            displayName: p.displayName,
-            seatIndex: seat,
-            score: p.score,
-            isWinner: p.isWinner,
-            roleRevealed: p.roleLabel ?? null,
-          });
+          await db
+            .insert(gamePlayers)
+            .values({
+              id: `gp_${this.sessionId}_${p.userId}`,
+              sessionId: this.sessionId,
+              userId: p.userId,
+              displayName: p.displayName,
+              seatIndex: seat,
+              score: p.score,
+              isWinner: p.isWinner,
+              roleRevealed: p.roleLabel ?? null,
+            })
+            .onConflictDoNothing();
         }
       }
     } catch (err) {

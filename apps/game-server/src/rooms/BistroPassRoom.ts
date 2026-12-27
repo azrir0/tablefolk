@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import colyseus, { type Client } from "colyseus";
 const { Room } = colyseus;
 import { eq, gamePlayers, gameSessions, getDb } from "@tablefolk/db";
+import { censorChatMessage } from "@tablefolk/shared";
 import {
   BISTRO_QUICK_LINES,
   BistroClientActionSchema,
@@ -54,6 +55,7 @@ export class BistroPassRoom extends Room {
   private sessionId = "";
   private initialPlayers: BistroPassRoomCreateOptions["players"] = [];
   private initialConfig: BistroConfig = {};
+  private isTutorial = false;
   private gameState!: BistroState;
   private botUserIds = new Set<string>();
   private botControlledHumans = new Set<string>();
@@ -91,6 +93,11 @@ export class BistroPassRoom extends Room {
           : mode !== "chaos",
       ...(options.config?.waveTargets ? { waveTargets: options.config.waveTargets } : {}),
     };
+    this.isTutorial = Boolean(
+      (options.config as { isTutorial?: boolean; tutorialMode?: boolean } | undefined)?.isTutorial ||
+        (options.config as { tutorialMode?: boolean } | undefined)?.tutorialMode ||
+        options.tableId?.startsWith("tutorial_")
+    );
 
     this.sessionId = `bp_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
@@ -162,7 +169,7 @@ export class BistroPassRoom extends Room {
 
   async onAuth(_client: Client, options: BistroJoinOptions): Promise<BistroAuthedClient> {
     if (!options?.token) {
-      throw new Error("Authentication required to join Bistro Pass.");
+      throw new Error("Authentication required to join Chef Pass.");
     }
     const verified = await verifyAuthToken(options.token);
     const isParticipant = this.allowedUserIds.has(verified.sub);
@@ -220,7 +227,7 @@ export class BistroPassRoom extends Room {
       this.broadcast("game.chat", {
         id: `sys_${Date.now()}`,
         senderUserId: "system",
-        senderName: "Bistro Bell",
+        senderName: "Chef Pass Bell",
         message: `${auth.displayName} stepped back onto the line and took over from Sous-Chef Bot!`,
         createdAt: new Date().toISOString(),
       });
@@ -228,7 +235,7 @@ export class BistroPassRoom extends Room {
       this.broadcast("game.chat", {
         id: `sys_${Date.now()}`,
         senderUserId: "system",
-        senderName: "Bistro Bell",
+        senderName: "Chef Pass Bell",
         message: `${auth.displayName} reconnected to the kitchen!`,
         createdAt: new Date().toISOString(),
       });
@@ -264,7 +271,7 @@ export class BistroPassRoom extends Room {
         this.broadcast("game.chat", {
           id: `sys_${Date.now()}`,
           senderUserId: "system",
-          senderName: "Bistro Bell",
+          senderName: "Chef Pass Bell",
           message: `Sous-Chef Bot is covering ${auth.displayName}'s station until they return.`,
           createdAt: new Date().toISOString(),
         });
@@ -291,7 +298,7 @@ export class BistroPassRoom extends Room {
 
       const parsed = BistroClientActionSchema.safeParse(raw);
       if (!parsed.success) {
-        client.send("game.error", { message: "Invalid Bistro Pass action." });
+        client.send("game.error", { message: "Invalid Chef Pass action." });
         return;
       }
 
@@ -313,12 +320,27 @@ export class BistroPassRoom extends Room {
       if (!auth) return;
 
       let text = "";
+      let isQuick = false;
       if (typeof raw?.quickIndex === "number") {
         text = BISTRO_QUICK_LINES[raw.quickIndex] ?? "";
+        isQuick = true;
       } else if (typeof raw?.message === "string") {
         text = raw.message.trim().slice(0, 220);
       }
       if (!text) return;
+
+      if (!isQuick) {
+        const mod = censorChatMessage(text);
+        if (mod.blocked) {
+          client.send("game.error", {
+            message: mod.reason ?? "Message blocked due to prohibited language.",
+          });
+          return;
+        }
+        if (mod.wasCensored) {
+          text = mod.censored;
+        }
+      }
 
       this.broadcast("game.chat", {
         id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -556,18 +578,22 @@ export class BistroPassRoom extends Room {
   private async persistInitialSession() {
     try {
       const db = await getDb();
-      await db.insert(gameSessions).values({
-        id: this.sessionId,
-        gameSlug: this.gameSlug,
-        cafeRoomId: this.cafeRoomId,
-        tableId: this.tableId,
-        status: "IN_PROGRESS",
-        configJson: {
-          mode: this.gameState.mode,
-          compassEnabled: this.gameState.compassEnabled,
-        },
-        stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
-      });
+      await db
+        .insert(gameSessions)
+        .values({
+          id: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          tableId: this.tableId,
+          status: "IN_PROGRESS",
+          configJson: {
+            mode: this.gameState.mode,
+            compassEnabled: this.gameState.compassEnabled,
+            isTutorial: this.isTutorial,
+          },
+          stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
+        })
+        .onConflictDoNothing();
     } catch (err) {
       console.error("[BistroPassRoom] persistInitialSession error:", err);
     }
@@ -594,7 +620,7 @@ export class BistroPassRoom extends Room {
       await db
         .update(gameSessions)
         .set({
-          status: "COMPLETED",
+          status: "FINISHED",
           stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
           endedAt: new Date(),
         })
@@ -604,16 +630,19 @@ export class BistroPassRoom extends Room {
         for (const p of results.players) {
           const seat =
             this.gameState.players.find((sp) => sp.userId === p.userId)?.seatIndex ?? 0;
-          await db.insert(gamePlayers).values({
-            id: `gp_${this.sessionId}_${p.userId}`,
-            sessionId: this.sessionId,
-            userId: p.userId,
-            displayName: p.displayName,
-            seatIndex: seat,
-            score: p.score,
-            isWinner: p.isWinner,
-            roleRevealed: p.roleLabel ?? null,
-          });
+          await db
+            .insert(gamePlayers)
+            .values({
+              id: `gp_${this.sessionId}_${p.userId}`,
+              sessionId: this.sessionId,
+              userId: p.userId,
+              displayName: p.displayName,
+              seatIndex: seat,
+              score: p.score,
+              isWinner: p.isWinner,
+              roleRevealed: p.roleLabel ?? null,
+            })
+            .onConflictDoNothing();
         }
       }
     } catch (err) {

@@ -1220,7 +1220,7 @@ export function TreasureTrailsOverlay({
         ) {
           onExitGameRef.current({
             finished: true,
-            notice: "That Treasure Trails match has already ended.",
+            notice: "That Gold Mole match has already ended.",
           });
           return;
         }
@@ -1506,8 +1506,8 @@ export function TreasureTrailsOverlay({
             {connState === "error"
               ? "Connection Interrupted"
               : connState === "reconnecting"
-                ? "Rejoining Treasure Trails..."
-                : "Dealing Treasure Trails..."}
+                ? "Rejoining Gold Mole..."
+                : "Dealing Gold Mole..."}
           </div>
           <p className="mt-1 text-xs text-espresso-muted">
             {connState === "error"
@@ -1549,7 +1549,7 @@ export function TreasureTrailsOverlay({
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5 short:gap-1.5">
             <div className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap font-display text-lg font-bold text-espresso sm:flex short:text-sm">
               <GameIcon name="game-trails" className="h-5 w-5 short:h-4 short:w-4" />
-              Treasure Trails
+              Gold Mole
             </div>
             <span className="shrink-0 whitespace-nowrap rounded-full bg-oat-200 px-2 py-0.5 text-[10px] font-bold text-espresso-soft sm:text-xs short:text-[10px]">
               R{pub.currentRound}/{pub.config.totalRounds}
@@ -1673,7 +1673,7 @@ export function TreasureTrailsOverlay({
               type="button"
               onClick={() => setShowQuickTour(true)}
               aria-label="Quick Tour"
-              title="Step-by-step spotlight tour of Treasure Trails"
+              title="Step-by-step spotlight tour of Gold Mole"
               className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-sage-100 p-1.5 text-xs font-extrabold text-sage-700 hover:bg-sage-300/60 sm:px-2.5 sm:py-1.5 short:px-2 short:py-1 short:text-[11px]"
             >
               <Compass className="h-3.5 w-3.5" />

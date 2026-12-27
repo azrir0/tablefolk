@@ -2,27 +2,72 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, Armchair, BookOpen, Coffee, Dices, HelpCircle, UserRound, Users, X } from "lucide-react";
+import {
+  ArrowRight,
+  Armchair,
+  BookOpen,
+  Coffee,
+  Dices,
+  HelpCircle,
+  Trophy,
+  UserCircle2,
+  UserRound,
+  Users,
+  X,
+} from "lucide-react";
 import { Dialog } from "./Dialog";
 
 export function SiteHeader({ page, onLogin }: {
-  page: "home" | "games" | "privacy";
+  page: "home" | "games" | "leaderboard" | "profile" | "privacy";
   onLogin?: () => void;
 }) {
   const [help, setHelp] = useState(false);
 
   return (
     <header className="site-header">
+      <style>{`
+        @media (max-width: 800px) {
+          .site-header nav > * { width: 40px; }
+        }
+        @media (max-width: 480px) {
+          .site-header nav { gap: 0; }
+          .site-header nav > * { width: 34px; }
+        }
+        @media (max-width: 370px) {
+          .site-header nav > * { width: 31px; }
+        }
+      `}</style>
       <div className="site-width">
         <Link href="/" className="wordmark"><span aria-hidden="true" />TableFolk</Link>
         <nav aria-label="Main">
           <Link href="/" aria-current={page === "home" ? "page" : undefined} className="nav-home">
             <Coffee /> Café
           </Link>
-          <Link href="/games" aria-current={page === "games" ? "page" : undefined} aria-label="Game library">
+          <Link
+            href="/games"
+            aria-current={page === "games" ? "page" : undefined}
+            aria-label="Game library"
+          >
             <Dices /> <span>Game library</span>
           </Link>
-          <button onClick={() => setHelp(true)} aria-label="How to play">
+          <Link
+            href="/leaderboard"
+            aria-current={page === "leaderboard" ? "page" : undefined}
+            aria-label="Leaderboard"
+          >
+            <Trophy /> <span>Leaderboard</span>
+          </Link>
+          <Link
+            href="/profile"
+            aria-current={page === "profile" ? "page" : undefined}
+            aria-label="Profile"
+          >
+            <UserCircle2 /> <span>Profile</span>
+          </Link>
+          <button
+            onClick={() => setHelp(true)}
+            aria-label="How to play"
+          >
             <HelpCircle /> <span>How to play</span>
           </button>
         </nav>

@@ -1,10 +1,12 @@
 import {
   boolean,
+  index,
   integer,
   jsonb,
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { AvatarConfig } from "@tablefolk/shared";
 
@@ -125,3 +127,26 @@ export const playerReports = pgTable("player_reports", {
   contextJson: jsonb("context_json").$type<Record<string, unknown>>().notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
+
+export const friendships = pgTable(
+  "friendships",
+  {
+    id: text("id").primaryKey(),
+    requesterId: text("requester_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    addresseeId: text("addressee_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("PENDING"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("friendships_requester_addressee_idx").on(
+      table.requesterId,
+      table.addresseeId
+    ),
+    index("friendships_addressee_idx").on(table.addresseeId),
+  ]
+);

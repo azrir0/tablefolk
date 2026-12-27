@@ -17,24 +17,27 @@ import {
   Gamepad2,
   LogOut,
   MessageCircle,
+  Palette,
   RefreshCw,
   Send,
   Share2,
   Smile,
   Sparkles,
+  Trophy,
   UserCheck,
+  UserCircle2,
   Users,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
 import {
   DEFAULT_AVATAR_CONFIG,
   EMOTE_LIST,
   QUICK_CHAT_MESSAGES,
+  getGameDisplayName,
   type AvatarConfig,
   type ChatMessageDTO,
   type Direction,
+  type FriendPresenceDTO,
   type InteractableDefinition,
   type UserProfileDTO,
 } from "@tablefolk/shared";
@@ -48,6 +51,7 @@ import {
   ApiError,
   WS_BASE_URL,
   clearStoredToken,
+  fetchFriends,
   fetchMyActiveGame,
   fetchMyProfile,
   getStoredToken,
@@ -57,10 +61,20 @@ import {
   upgradeGuestAccount,
   type ActiveGameRef,
 } from "@/lib/api";
+import { bgmEngine } from "@/lib/bgm";
 import { soundEngine } from "@/lib/sound";
 import { TableFolkVoiceEngine, type VoiceStateSnapshot } from "@/lib/voiceEngine";
+import { AudioControlsPopover } from "./AudioControlsPopover";
 import { Dialog } from "./Dialog";
+import { FriendsModal } from "./FriendsModal";
 import { games } from "./GameShelf";
+import { LeaderboardModal } from "./LeaderboardModal";
+import {
+  MobileShortcutModal,
+  markJustRegistered,
+  shouldShowMobileShortcutPrompt,
+} from "./MobileShortcutModal";
+import { ProfileStatsModal } from "./ProfileStatsModal";
 import { Welcome } from "./Welcome";
 import { AvatarCustomizerModal } from "./AvatarCustomizerModal";
 import { CafeLobbySwitcherModal } from "./CafeLobbySwitcherModal";
@@ -198,12 +212,17 @@ export function CafeExperience() {
   } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [muted, setMuted] = useState(false);
   const [showJoystick, setShowJoystick] = useState(false);
 
   // Modals & Drawers
   const [showMenu, setShowMenu] = useState(false);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
+  const [showFriendsModal, setShowFriendsModal] = useState(false);
+  const [showLeaderboardModal, setShowLeaderboardModal] = useState(false);
+  const [profileModalUserId, setProfileModalUserId] = useState<string | null>(null);
+  const [pendingFriendRequests, setPendingFriendRequests] = useState(0);
+  const [showMobileShortcut, setShowMobileShortcut] = useState(false);
+  const [chatBlockedNotice, setChatBlockedNotice] = useState<string | null>(null);
   const [showWardrobeModal, setShowWardrobeModal] = useState(false);
   const [showCashierModal, setShowCashierModal] = useState(false);
   const [tutorialGameSlug, setTutorialGameSlug] = useState<string>("treasure-trails");
@@ -734,6 +753,16 @@ export function CafeExperience() {
           }
         });
 
+        room.onMessage("chat.blocked", (p?: { reason?: string }) => {
+          const msg =
+            p?.reason || "Message blocked by family-friendly chat filter.";
+          showToast(msg);
+          setChatBlockedNotice(msg);
+          setTimeout(() => {
+            setChatBlockedNotice((curr) => (curr === msg ? null : curr));
+          }, 5000);
+        });
+
         room.onMessage("cafe.error", (p: { message: string }) => {
           showToast(p.message);
         });
@@ -1050,6 +1079,102 @@ export function CafeExperience() {
     return () => cancelAnimationFrame(raf);
   }, [chatOpen, chatScope, visibleChat.length, activeGame]);
 
+  // Background Music (BGM): switch between lobby and active game track seamlessly
+  useEffect(() => {
+    if (!profile?.userId) return;
+    bgmEngine.setTrack(activeGame?.gameSlug ?? "lobby");
+  }, [profile?.userId, activeGame?.gameSlug]);
+
+  // Stop BGM cleanly if leaving the café view entirely
+  useEffect(() => {
+    return () => {
+      bgmEngine.setTrack(null);
+    };
+  }, []);
+
+  // Duck BGM gently while connected to voice chat
+  useEffect(() => {
+    bgmEngine.setVoiceDucking(voiceSnap.joined);
+  }, [voiceSnap.joined]);
+
+  // Unlock BGM on first pointer or keyboard interaction
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onFirstGesture = () => {
+      bgmEngine.unlock();
+    };
+    window.addEventListener("pointerdown", onFirstGesture, { once: true, passive: true });
+    window.addEventListener("keydown", onFirstGesture, { once: true, passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", onFirstGesture);
+      window.removeEventListener("keydown", onFirstGesture);
+    };
+  }, []);
+
+  // Poll pending friend requests badge for registered players
+  useEffect(() => {
+    if (!profile || profile.isGuest) {
+      setPendingFriendRequests(0);
+      return;
+    }
+    let cancelled = false;
+    const refreshPending = () => {
+      fetchFriends()
+        .then((res) => {
+          if (!cancelled) setPendingFriendRequests(res.incoming.length);
+        })
+        .catch(() => {});
+    };
+    refreshPending();
+    const timer = setInterval(refreshPending, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [profile]);
+
+  // One-time Mobile Home Screen Shortcut tutorial ONLY for newly registered users
+  useEffect(() => {
+    if (!profile || profile.isGuest) return;
+    if (!shouldShowMobileShortcutPrompt(profile)) return;
+    const timer = setTimeout(() => {
+      setShowMobileShortcut(true);
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [profile]);
+
+  const handleJoinFriendCafe = useCallback(
+    (presence: FriendPresenceDTO) => {
+      if (presence.cafeRoomId && presence.cafeRoomId === roomMeta.roomId) {
+        showToast("You're already in the same café!");
+        return;
+      }
+      if (presence.isPrivateCafe && presence.accessCode) {
+        showToast(`Joining ${presence.cafeName || "friend's private café"}...`);
+        void connectToCafe({
+          roomId: presence.cafeRoomId || undefined,
+          accessCode: presence.accessCode,
+        });
+      } else if (presence.cafeRoomId) {
+        showToast(`Joining ${presence.cafeName || "friend's café"}...`);
+        void connectToCafe({ roomId: presence.cafeRoomId });
+      }
+    },
+    [connectToCafe, roomMeta.roomId, showToast]
+  );
+
+  const cafeVisitorPreviews = useMemo(
+    () =>
+      players.map((p) => ({
+        userId: p.userId,
+        displayName: p.displayName,
+        avatarConfig: p.avatarConfig,
+        inGameSessionId: p.inGameSessionId,
+        seatedTableId: p.seatedTableId,
+      })),
+    [players]
+  );
+
   if (!authChecked) {
     return <div className="grid min-h-dvh place-items-center font-display text-lg" role="status">Opening the café…</div>;
   }
@@ -1149,23 +1274,56 @@ export function CafeExperience() {
             )}
         </div>
 
-        <div className="cafe-shortcuts">
-          <button type="button" className="wide-shortcut" onClick={() => setShowWardrobeModal(true)}>
-            <LibraryBig /> Games
-          </button>
-          <button type="button" className="wide-shortcut" onClick={() => setShowNoticeBoard(true)}>
-            <Armchair /> Tables
-          </button>
-          <button type="button" className="wide-shortcut" onClick={() => setShowCashierModal(true)}>
-            <BookOpen /> Rules
-          </button>
-          <button type="button" onClick={() => setShowAvatarModal(true)} title="Customize character" aria-label={`Customize ${profile.displayName}`}>
-            <AvatarSvg config={profile.avatarConfig} size={36} />
-            <span className="max-w-28 truncate">{profile.displayName}</span>
-          </button>
-          <button type="button" onClick={() => setShowMenu(true)} aria-label="Café menu" aria-haspopup="dialog">
-            <Menu />
-          </button>
+        <div className="flex items-center gap-2">
+          <AudioControlsPopover
+            compact
+            className="rounded-2xl shadow-cozy"
+          />
+          <div className="cafe-shortcuts">
+            <button type="button" className="wide-shortcut" onClick={() => setShowWardrobeModal(true)}>
+              <LibraryBig /> Games
+            </button>
+            <button type="button" className="wide-shortcut" onClick={() => setShowNoticeBoard(true)}>
+              <Armchair /> Tables
+            </button>
+            <button type="button" className="wide-shortcut" onClick={() => setShowCashierModal(true)}>
+              <BookOpen /> Rules
+            </button>
+            <button type="button" className="wide-shortcut" onClick={() => setShowLeaderboardModal(true)}>
+              <Trophy /> Leaderboard
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowFriendsModal(true)}
+              title="Friends"
+              aria-label={
+                pendingFriendRequests > 0
+                  ? `Friends (${pendingFriendRequests} pending requests)`
+                  : "Friends"
+              }
+              className="relative"
+            >
+              <Users />
+              <span>Friends</span>
+              {pendingFriendRequests > 0 && (
+                <em className="not-italic absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-terracotta-500 px-1 text-[10px] font-extrabold leading-none text-white shadow-sm">
+                  {pendingFriendRequests}
+                </em>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfileModalUserId(profile.userId)}
+              title="My Profile & Stats"
+              aria-label={`Open profile and stats for ${profile.displayName}`}
+            >
+              <AvatarSvg config={profile.avatarConfig} size={36} />
+              <span className="max-w-28 truncate">{profile.displayName}</span>
+            </button>
+            <button type="button" onClick={() => setShowMenu(true)} aria-label="Café menu" aria-haspopup="dialog">
+              <Menu />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1177,15 +1335,32 @@ export function CafeExperience() {
               <button aria-label="Close menu" onClick={() => setShowMenu(false)}><X /></button>
             </div>
             <div className="menu-grid">
+              <button onClick={() => { setShowMenu(false); setProfileModalUserId(profile.userId); }}>
+                <UserCircle2 /> My profile
+              </button>
+              <button onClick={() => { setShowMenu(false); setShowAvatarModal(true); }}>
+                <Palette /> Customize
+              </button>
+              <button
+                className="relative"
+                onClick={() => { setShowMenu(false); setShowFriendsModal(true); }}
+              >
+                <Users /> Friends
+                {pendingFriendRequests > 0 && (
+                  <span className="ml-1 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-terracotta-500 px-1.5 text-[10px] font-extrabold text-white">
+                    {pendingFriendRequests}
+                  </span>
+                )}
+              </button>
+              <button onClick={() => { setShowMenu(false); setShowLeaderboardModal(true); }}>
+                <Trophy /> Leaderboard
+              </button>
               <button onClick={() => { setShowMenu(false); setShowWardrobeModal(true); }}><LibraryBig /> Games</button>
               <button onClick={() => { setShowMenu(false); setShowNoticeBoard(true); }}><Armchair /> Tables</button>
               <button onClick={() => { setShowMenu(false); setTutorialInitialTab("tour"); setShowCashierModal(true); }}><Sparkles /> Quick tour</button>
               <button onClick={() => { setShowMenu(false); setTutorialInitialTab("rules"); setShowCashierModal(true); }}><BookOpen /> Rules</button>
               <button aria-pressed={showJoystick} onClick={() => setShowJoystick(v => !v)}>
                 <Gamepad2 /> Joystick {showJoystick ? "on" : "off"}
-              </button>
-              <button aria-pressed={!muted} onClick={() => { soundEngine.setMuted(!muted); setMuted(!muted); }}>
-                {muted ? <VolumeX /> : <Volume2 />} Sound {muted ? "off" : "on"}
               </button>
               {profile.isGuest && (
                 <button onClick={() => { setShowMenu(false); setShowUpgradeModal(true); }}>
@@ -1201,7 +1376,11 @@ export function CafeExperience() {
                 <LogOut /> Leave café
               </button>
             </div>
-            <p className="mt-4 text-sm text-espresso-soft">
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-[#f4ebdd] px-3.5 py-2">
+              <span className="text-xs font-extrabold text-espresso">Music &amp; Sound</span>
+              <AudioControlsPopover />
+            </div>
+            <p className="mt-3 text-sm text-espresso-soft">
               Tap the floor or use the arrow keys to move. Walk up to a table and select a glowing chair to sit.
             </p>
           </div>
@@ -1225,7 +1404,7 @@ export function CafeExperience() {
                 className="h-4 w-4 shrink-0"
               />
               <span className="truncate">
-                Active {games.find(g => g.slug === effectiveRejoinGame.gameSlug)?.title} match
+                Active {getGameDisplayName(effectiveRejoinGame.gameSlug)} match
               </span>
             </div>
             <div className="truncate text-[10px] font-semibold text-espresso-muted">
@@ -1419,10 +1598,16 @@ export function CafeExperience() {
                 className="group flex items-start justify-between gap-1 rounded-xl bg-oat-100/90 px-2.5 py-1.5"
               >
                 <div>
-                  <span className="font-bold text-sage-700">
+                  <button
+                    type="button"
+                    onClick={() => setProfileModalUserId(m.senderUserId)}
+                    title={`View ${m.senderName}'s profile`}
+                    className="!min-h-0 font-bold text-sage-700 hover:underline"
+                  >
                     {m.senderName}
-                    {m.scope === "table" ? " [Table]" : ""}:{" "}
-                  </span>
+                    {m.scope === "table" ? " [Table]" : ""}
+                  </button>
+                  <span className="font-bold text-sage-700">: </span>
                   <span className="text-espresso">{m.message}</span>
                 </div>
                 {m.senderUserId !== profile?.userId && (
@@ -1443,6 +1628,15 @@ export function CafeExperience() {
               </div>
             ))}
           </div>
+
+          {chatBlockedNotice && (
+            <div
+              role="alert"
+              className="mx-2 mb-1 rounded-xl border border-terracotta-500/30 bg-terracotta-100 px-2.5 py-1.5 text-[11px] font-bold text-terracotta-700"
+            >
+              {chatBlockedNotice}
+            </div>
+          )}
 
           {/* Quick Chat Strip */}
           <div className="flex gap-1 overflow-x-auto border-t border-oat-200 bg-oat-100/70 px-2 py-1.5">
@@ -1667,23 +1861,36 @@ export function CafeExperience() {
                               name={gameSlugToIconName(t.selectedGameSlug)}
                               className="h-4 w-4 shrink-0"
                             />
-                            <span>
-                              {(() => {
-                                const info = games.find((g) => g.slug === t.selectedGameSlug);
-                                return info
-                                  ? `${info.title} (${info.min}–${info.max}p)`
-                                  : "Treasure Trails (3–8p)";
-                              })()}
-                            </span>
+                             <span>
+                               {(() => {
+                                 const info = games.find((g) => g.slug === t.selectedGameSlug);
+                                 const title = getGameDisplayName(
+                                   t.selectedGameSlug || "treasure-trails",
+                                   info?.title
+                                 );
+                                 return info
+                                   ? `${title} (${info.min}–${info.max}p)`
+                                   : `${title} (3–8p)`;
+                               })()}
+                             </span>
                           </>
                         ) : (
                           <span>Casual Chat Table</span>
                         )}
                       </div>
                       {hostSeat && (
-                        <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold text-amberwarm-600">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!hostSeat.isBot && hostSeat.occupantUserId) {
+                              setShowNoticeBoard(false);
+                              setProfileModalUserId(hostSeat.occupantUserId);
+                            }
+                          }}
+                          className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold text-amberwarm-600 hover:underline"
+                        >
                           <Crown className="h-3 w-3" /> {hostSeat.occupantName} (Host)
-                        </div>
+                        </button>
                       )}
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
@@ -1714,6 +1921,58 @@ export function CafeExperience() {
                 );
               })}
             </div>
+
+            {/* Live Café Visitors — Click any player to open Profile / Add Friend */}
+            {players.length > 0 && (
+              <div className="mt-5 border-t border-oat-200 pt-4">
+                <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-espresso-muted">
+                  <Users className="h-3.5 w-3.5 text-sage-700" />
+                  Visitors in this Café ({players.length})
+                </h3>
+                <div className="space-y-1.5">
+                  {players.map((p) => {
+                    const isSelf = p.userId === profile.userId;
+                    return (
+                      <button
+                        key={p.sessionId}
+                        type="button"
+                        onClick={() => {
+                          setShowNoticeBoard(false);
+                          setProfileModalUserId(p.userId);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-2xl border border-oat-200 bg-white px-3 py-2 text-left transition hover:border-sage-300 hover:bg-sage-100/40"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-oat-100">
+                            <AvatarSvg config={p.avatarConfig} size={30} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="truncate font-display text-xs font-bold text-espresso">
+                              {p.displayName}
+                              {isSelf && (
+                                <span className="ml-1 text-[10px] font-extrabold text-sage-700">
+                                  (You)
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] font-semibold text-espresso-muted">
+                              {p.inGameSessionId
+                                ? "Playing a match"
+                                : p.seatedTableId
+                                  ? "Seated at a table"
+                                  : "Strolling the café"}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded-lg bg-oat-100 px-2 py-1 text-[10px] font-extrabold text-sage-700">
+                          {isSelf ? "My Profile" : "Profile"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </Dialog>
       )}
@@ -1745,6 +2004,7 @@ export function CafeExperience() {
                 setUpgradeError(null);
                 try {
                   const res = await upgradeGuestAccount(upgradeEmail, upgradePassword);
+                  markJustRegistered(res.profile.userId);
                   setProfile(res.profile);
                   setShowUpgradeModal(false);
                   showToast("Account saved! Welcome to TableFolk.");
@@ -1849,6 +2109,62 @@ export function CafeExperience() {
           </div>
         </Dialog>
       )}
+
+      {showFriendsModal && profile && (
+        <FriendsModal
+          profile={profile}
+          currentCafeRoomId={roomMeta.roomId}
+          cafeVisitors={cafeVisitorPreviews}
+          onJoinFriendCafe={handleJoinFriendCafe}
+          onOpenProfile={(uid) => setProfileModalUserId(uid)}
+          onOpenUpgradeModal={() => setShowUpgradeModal(true)}
+          onPendingCountChange={setPendingFriendRequests}
+          onClose={() => setShowFriendsModal(false)}
+        />
+      )}
+
+      {showLeaderboardModal && (
+        <LeaderboardModal
+          viewer={profile}
+          onSelectPlayer={(uid) => setProfileModalUserId(uid)}
+          onOpenUpgradeModal={
+            profile?.isGuest ? () => setShowUpgradeModal(true) : undefined
+          }
+          onClose={() => setShowLeaderboardModal(false)}
+        />
+      )}
+
+      {profileModalUserId && (
+        <ProfileStatsModal
+          userId={profileModalUserId}
+          viewer={profile}
+          currentCafeRoomId={roomMeta.roomId}
+          onProfileUpdated={(updated) => {
+            setProfile(updated);
+            cafeRoomRef.current?.send("player.refreshProfile");
+            showToast("Profile updated!");
+          }}
+          onCustomizeAvatar={
+            profile && profileModalUserId === profile.userId
+              ? () => {
+                  setProfileModalUserId(null);
+                  setShowAvatarModal(true);
+                }
+              : undefined
+          }
+          onJoinFriendCafe={handleJoinFriendCafe}
+          onOpenUpgradeModal={
+            profile?.isGuest ? () => setShowUpgradeModal(true) : undefined
+          }
+          onClose={() => setProfileModalUserId(null)}
+        />
+      )}
+
+      <MobileShortcutModal
+        open={showMobileShortcut}
+        onClose={() => setShowMobileShortcut(false)}
+        userId={profile.userId}
+      />
 
       {/* ACTIVE BOARD GAME OVERLAY (All 13 Games + Guided Bot Tutorials) */}
       {activeGame && profile && (() => {

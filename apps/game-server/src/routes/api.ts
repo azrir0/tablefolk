@@ -15,12 +15,17 @@ import {
 } from "@tablefolk/db";
 import {
   AvatarConfigSchema,
+  FriendRequestCreatePayloadSchema,
   ProfileUpdateAvatarPayloadSchema,
+  ProfileUpdatePayloadSchema,
+  validateDisplayName,
+  validateSafeText,
   type CafeInstanceSummaryDTO,
   type GameCatalogueItemDTO,
   type GameTutorialDTO,
 } from "@tablefolk/shared";
 import {
+  AuthValidationError,
   createGuestAccount,
   getUserProfile,
   loginAccount,
@@ -33,6 +38,17 @@ import {
   getActiveGameForUser,
   lookupPrivateCafeRoom,
 } from "../services/roomRegistry.js";
+import {
+  SocialServiceError,
+  acceptFriendRequest,
+  declineFriendRequest,
+  getFriendsOverview,
+  getLeaderboard,
+  getPlayerProfileStats,
+  removeFriend,
+  searchRegisteredUsers,
+  sendFriendRequest,
+} from "../services/social.js";
 import { createRateLimiter } from "../middleware/rateLimit.js";
 
 const authLimiter = createRateLimiter({
@@ -50,6 +66,12 @@ const privateCafeLimiter = createRateLimiter({
 const reportLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   maxRequests: 10,
+});
+
+const socialWriteLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 60,
+  message: "Too many friend actions recently. Please wait a moment.",
 });
 
 const GuestAuthSchema = z.object({
@@ -101,6 +123,18 @@ async function requireAuth(req: Request, res: Response): Promise<string | null> 
   }
 }
 
+async function getOptionalAuth(req: Request): Promise<string | null> {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (!token) return null;
+  try {
+    const payload = await verifyAuthToken(token);
+    return payload.sub;
+  } catch {
+    return null;
+  }
+}
+
 const DB_UNAVAILABLE_MSG =
   "The café database is temporarily unavailable (it may be waking up or paused). Please try again in a moment.";
 
@@ -126,6 +160,10 @@ function isDbConnectivityError(err: unknown): boolean {
 }
 
 function sendRouteError(res: Response, err: unknown, fallbackStatus = 400): void {
+  if (err instanceof SocialServiceError || err instanceof AuthValidationError) {
+    res.status(err.status).json({ error: err.message });
+    return;
+  }
   if (isDbConnectivityError(err)) {
     res.status(503).json({ error: DB_UNAVAILABLE_MSG });
     return;
@@ -182,8 +220,13 @@ export function createApiRouter(): Router {
       res.status(400).json({ error: "Please enter a nickname (2–24 characters)." });
       return;
     }
+    const nameCheck = validateDisplayName(parsed.data.displayName);
+    if (!nameCheck.ok) {
+      res.status(400).json({ error: nameCheck.reason || "Please choose a family-friendly nickname." });
+      return;
+    }
     try {
-      const result = await createGuestAccount(parsed.data.displayName, parsed.data.avatarConfig);
+      const result = await createGuestAccount(nameCheck.cleaned, parsed.data.avatarConfig);
       res.json(result);
     } catch (err) {
       sendRouteError(res, err, 400);
@@ -196,11 +239,16 @@ export function createApiRouter(): Router {
       res.status(400).json({ error: "Provide a valid email, password (6+ chars), and nickname." });
       return;
     }
+    const nameCheck = validateDisplayName(parsed.data.displayName);
+    if (!nameCheck.ok) {
+      res.status(400).json({ error: nameCheck.reason || "Please choose a family-friendly nickname." });
+      return;
+    }
     try {
       const result = await registerAccount(
         parsed.data.email,
         parsed.data.password,
-        parsed.data.displayName,
+        nameCheck.cleaned,
         parsed.data.avatarConfig
       );
       res.json(result);
@@ -243,7 +291,7 @@ export function createApiRouter(): Router {
     }
   });
 
-  // --- Profile & Avatar ---
+  // --- Profile, Stats & Avatar ---
 
   router.get("/me", async (req, res) => {
     const userId = await requireAuth(req, res);
@@ -266,7 +314,7 @@ export function createApiRouter(): Router {
     res.json({ activeGame: getActiveGameForUser(userId) });
   });
 
-  router.patch("/me/avatar", async (req, res) => {
+  const handleAvatarUpdate = async (req: Request, res: Response) => {
     const userId = await requireAuth(req, res);
     if (!userId) return;
     const parsed = ProfileUpdateAvatarPayloadSchema.safeParse(req.body);
@@ -274,9 +322,169 @@ export function createApiRouter(): Router {
       res.status(400).json({ error: "Invalid avatar configuration." });
       return;
     }
+    if (parsed.data.displayName !== undefined) {
+      const nameCheck = validateDisplayName(parsed.data.displayName);
+      if (!nameCheck.ok) {
+        res.status(400).json({
+          error: nameCheck.reason || "Please choose a family-friendly display name.",
+        });
+        return;
+      }
+    }
     try {
       const profile = await updateUserProfileAndAvatar(userId, parsed.data);
       res.json({ profile });
+    } catch (err) {
+      sendRouteError(res, err, 500);
+    }
+  };
+
+  router.patch("/me/avatar", handleAvatarUpdate);
+  router.patch("/profile/avatar", handleAvatarUpdate);
+
+  router.patch("/profile", async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    const parsed = ProfileUpdatePayloadSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "Invalid profile update. Display name must be 2–24 chars and bio up to 180 chars.",
+      });
+      return;
+    }
+    if (parsed.data.displayName !== undefined) {
+      const nameCheck = validateDisplayName(parsed.data.displayName);
+      if (!nameCheck.ok) {
+        res.status(400).json({
+          error: nameCheck.reason || "Please choose a family-friendly display name.",
+        });
+        return;
+      }
+    }
+    if (parsed.data.bio !== undefined && parsed.data.bio.trim().length > 0) {
+      const bioCheck = validateSafeText(parsed.data.bio, "Bio");
+      if (!bioCheck.ok) {
+        res.status(400).json({
+          error: bioCheck.reason || "Please keep your bio family-friendly.",
+        });
+        return;
+      }
+    }
+    try {
+      const profile = await updateUserProfileAndAvatar(userId, parsed.data);
+      res.json({ profile });
+    } catch (err) {
+      sendRouteError(res, err, 500);
+    }
+  });
+
+  router.get("/profile/:userId", async (req, res) => {
+    const targetUserId = (req.params.userId || "").trim();
+    if (!targetUserId) {
+      res.status(400).json({ error: "User ID required." });
+      return;
+    }
+    const viewerUserId = await getOptionalAuth(req);
+    try {
+      const profile = await getPlayerProfileStats(targetUserId, viewerUserId);
+      res.json({ profile });
+    } catch (err) {
+      sendRouteError(res, err, 500);
+    }
+  });
+
+  // --- Friendlist & Player Search ---
+
+  router.get("/friends", async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    try {
+      const overview = await getFriendsOverview(userId);
+      res.json(overview);
+    } catch (err) {
+      sendRouteError(res, err, 500);
+    }
+  });
+
+  router.get("/users/search", async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    const q = typeof req.query.q === "string" ? req.query.q : "";
+    try {
+      const usersList = await searchRegisteredUsers(userId, q);
+      res.json({ users: usersList });
+    } catch (err) {
+      sendRouteError(res, err, 500);
+    }
+  });
+
+  router.post("/friends/request", socialWriteLimiter, async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    const parsed = FriendRequestCreatePayloadSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: "Please provide a valid targetUserId." });
+      return;
+    }
+    try {
+      const result = await sendFriendRequest(userId, parsed.data.targetUserId);
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 400);
+    }
+  });
+
+  router.post("/friends/:id/accept", socialWriteLimiter, async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    const friendshipId = String(req.params.id || "").trim();
+    try {
+      const friendship = await acceptFriendRequest(userId, friendshipId);
+      res.json({ friendship });
+    } catch (err) {
+      sendRouteError(res, err, 400);
+    }
+  });
+
+  router.post("/friends/:id/decline", socialWriteLimiter, async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    const friendshipId = String(req.params.id || "").trim();
+    try {
+      await declineFriendRequest(userId, friendshipId);
+      res.json({ ok: true });
+    } catch (err) {
+      sendRouteError(res, err, 400);
+    }
+  });
+
+  router.delete("/friends/:id", socialWriteLimiter, async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    const friendshipId = String(req.params.id || "").trim();
+    try {
+      await removeFriend(userId, friendshipId);
+      res.json({ ok: true });
+    } catch (err) {
+      sendRouteError(res, err, 400);
+    }
+  });
+
+  // --- Leaderboard (STRICTLY REGISTERED USERS ONLY) ---
+
+  router.get("/leaderboard", async (req, res) => {
+    const game = typeof req.query.game === "string" ? req.query.game : "all";
+    const limitParam =
+      typeof req.query.limit === "string" ? Number.parseInt(req.query.limit, 10) : 50;
+    const limit = Number.isFinite(limitParam) ? limitParam : 50;
+    const viewerUserId = await getOptionalAuth(req);
+    try {
+      const leaderboard = await getLeaderboard({
+        gameSlug: game,
+        limit,
+        viewerUserId,
+      });
+      res.json(leaderboard);
     } catch (err) {
       sendRouteError(res, err, 500);
     }
@@ -369,11 +577,20 @@ export function createApiRouter(): Router {
       return;
     }
 
+    const cafeNameCheck = validateSafeText(parsed.data.name, "Café name");
+    if (!cafeNameCheck.ok) {
+      res.status(400).json({
+        error: cafeNameCheck.reason || "Please choose a family-friendly café name.",
+      });
+      return;
+    }
+    const cleanCafeName = cafeNameCheck.cleaned.slice(0, 40) || "My Private Café";
+
     try {
       const accessCode = crypto.randomBytes(3).toString("hex").toUpperCase();
       const room = await matchMaker.createRoom("cafe", {
         isPrivate: true,
-        cafeName: parsed.data.name,
+        cafeName: cleanCafeName,
         accessCode,
         ownerUserId: userId,
         maxPlayers: parsed.data.maxPlayers,
@@ -383,7 +600,7 @@ export function createApiRouter(): Router {
       await db.insert(privateCafes).values({
         id: room.roomId,
         ownerUserId: userId,
-        name: parsed.data.name,
+        name: cleanCafeName,
         accessCode,
         maxPlayers: parsed.data.maxPlayers,
         status: "ACTIVE",
@@ -391,7 +608,7 @@ export function createApiRouter(): Router {
 
       res.json({
         roomId: room.roomId,
-        name: parsed.data.name,
+        name: cleanCafeName,
         accessCode,
       });
     } catch (err) {

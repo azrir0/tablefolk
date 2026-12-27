@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import colyseus, { type Client } from "colyseus";
 const { Room } = colyseus;
 import { eq, gamePlayers, gameSessions, getDb } from "@tablefolk/db";
+import { censorChatMessage } from "@tablefolk/shared";
 import {
   CHROMA_QUICK_LINES,
   ChromaActionSchema,
@@ -64,6 +65,7 @@ export class ChromaFlipRoom extends Room {
     turnSeconds: 30,
   };
   private turnSeconds = 30;
+  private isTutorial = false;
   private gameState!: ChromaState;
   private botUserIds = new Set<string>();
   private botControlledHumans = new Set<string>();
@@ -104,6 +106,11 @@ export class ChromaFlipRoom extends Room {
       targetScore,
       turnSeconds: this.turnSeconds,
     };
+    this.isTutorial = Boolean(
+      (options.config as { isTutorial?: boolean; tutorialMode?: boolean } | undefined)?.isTutorial ||
+        (options.config as { tutorialMode?: boolean } | undefined)?.tutorialMode ||
+        options.tableId?.startsWith("tutorial_")
+    );
 
     this.sessionId = `cf_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
@@ -162,7 +169,7 @@ export class ChromaFlipRoom extends Room {
 
   async onAuth(_client: Client, options: ChromaJoinOptions): Promise<ChromaAuthedClient> {
     if (!options?.token) {
-      throw new Error("Authentication required to join Chroma Flip.");
+      throw new Error("Authentication required to join One Card.");
     }
     const verified = await verifyAuthToken(options.token);
     const isParticipant = this.allowedUserIds.has(verified.sub);
@@ -214,7 +221,7 @@ export class ChromaFlipRoom extends Room {
       this.broadcast("game.chat", {
         id: `sys_${Date.now()}`,
         senderUserId: "system",
-        senderName: "Chroma Dealer",
+        senderName: "One Card Dealer",
         message: `${auth.displayName} rejoined and took back their cards from the Café Bot!`,
         createdAt: new Date().toISOString(),
       });
@@ -222,7 +229,7 @@ export class ChromaFlipRoom extends Room {
       this.broadcast("game.chat", {
         id: `sys_${Date.now()}`,
         senderUserId: "system",
-        senderName: "Chroma Dealer",
+        senderName: "One Card Dealer",
         message: `${auth.displayName} reconnected to the table!`,
         createdAt: new Date().toISOString(),
       });
@@ -260,7 +267,7 @@ export class ChromaFlipRoom extends Room {
         this.broadcast("game.chat", {
           id: `sys_${Date.now()}`,
           senderUserId: "system",
-          senderName: "Chroma Dealer",
+          senderName: "One Card Dealer",
           message: `Café Bot is playing ${auth.displayName}'s hand until they return.`,
           createdAt: new Date().toISOString(),
         });
@@ -288,7 +295,7 @@ export class ChromaFlipRoom extends Room {
 
       const parsed = ChromaActionSchema.safeParse(raw);
       if (!parsed.success) {
-        client.send("game.error", { message: "Invalid Chroma Flip action." });
+        client.send("game.error", { message: "Invalid One Card action." });
         return;
       }
 
@@ -310,12 +317,27 @@ export class ChromaFlipRoom extends Room {
       if (!auth) return;
 
       let text = "";
+      let isQuick = false;
       if (typeof raw?.quickIndex === "number") {
         text = CHROMA_QUICK_LINES[raw.quickIndex] ?? "";
+        isQuick = true;
       } else if (typeof raw?.message === "string") {
         text = raw.message.trim().slice(0, 220);
       }
       if (!text) return;
+
+      if (!isQuick) {
+        const mod = censorChatMessage(text);
+        if (mod.blocked) {
+          client.send("game.error", {
+            message: mod.reason ?? "Message blocked due to prohibited language.",
+          });
+          return;
+        }
+        if (mod.wasCensored) {
+          text = mod.censored;
+        }
+      }
 
       this.broadcast("game.chat", {
         id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -613,21 +635,25 @@ export class ChromaFlipRoom extends Room {
   private async persistInitialSession() {
     try {
       const db = await getDb();
-      await db.insert(gameSessions).values({
-        id: this.sessionId,
-        gameSlug: this.gameSlug,
-        cafeRoomId: this.cafeRoomId,
-        tableId: this.tableId,
-        status: "IN_PROGRESS",
-        configJson: {
-          mode: this.gameState.rules.mode,
-          stacking: this.gameState.rules.stacking,
-          sevenZero: this.gameState.rules.sevenZero,
-          targetScore: this.gameState.rules.targetScore,
-          turnSeconds: this.turnSeconds,
-        },
-        stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
-      });
+      await db
+        .insert(gameSessions)
+        .values({
+          id: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          tableId: this.tableId,
+          status: "IN_PROGRESS",
+          configJson: {
+            mode: this.gameState.rules.mode,
+            stacking: this.gameState.rules.stacking,
+            sevenZero: this.gameState.rules.sevenZero,
+            targetScore: this.gameState.rules.targetScore,
+            turnSeconds: this.turnSeconds,
+            isTutorial: this.isTutorial,
+          },
+          stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
+        })
+        .onConflictDoNothing();
     } catch (err) {
       console.error("[ChromaFlipRoom] persistInitialSession error:", err);
     }
@@ -654,7 +680,7 @@ export class ChromaFlipRoom extends Room {
       await db
         .update(gameSessions)
         .set({
-          status: "COMPLETED",
+          status: "FINISHED",
           stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
           endedAt: new Date(),
         })
@@ -664,16 +690,19 @@ export class ChromaFlipRoom extends Room {
         for (const p of results.players) {
           const seat =
             this.gameState.players.find((sp) => sp.userId === p.userId)?.seatIndex ?? 0;
-          await db.insert(gamePlayers).values({
-            id: `gp_${this.sessionId}_${p.userId}`,
-            sessionId: this.sessionId,
-            userId: p.userId,
-            displayName: p.displayName,
-            seatIndex: seat,
-            score: p.score,
-            isWinner: p.isWinner,
-            roleRevealed: p.roleLabel ?? null,
-          });
+          await db
+            .insert(gamePlayers)
+            .values({
+              id: `gp_${this.sessionId}_${p.userId}`,
+              sessionId: this.sessionId,
+              userId: p.userId,
+              displayName: p.displayName,
+              seatIndex: seat,
+              score: p.score,
+              isWinner: p.isWinner,
+              roleRevealed: p.roleLabel ?? null,
+            })
+            .onConflictDoNothing();
         }
       }
     } catch (err) {

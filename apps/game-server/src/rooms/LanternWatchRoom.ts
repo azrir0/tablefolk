@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import colyseus, { type Client } from "colyseus";
 const { Room } = colyseus;
 import { eq, gamePlayers, gameSessions, getDb } from "@tablefolk/db";
+import { censorChatMessage } from "@tablefolk/shared";
 import {
   LANTERN_QUICK_LINES,
   LanternActionSchema,
@@ -52,6 +53,7 @@ export class LanternWatchRoom extends Room {
   private initialPlayers: LanternWatchRoomCreateOptions["players"] = [];
   private initialMode: LanternMode = "oracle";
   private turnSeconds = 60;
+  private isTutorial = false;
   private gameState!: LanternState;
   private botUserIds = new Set<string>();
   private botControlledHumans = new Set<string>();
@@ -80,6 +82,11 @@ export class LanternWatchRoom extends Room {
         ? "classic"
         : "oracle";
     this.turnSeconds = options.config.turnSeconds ?? 60;
+    this.isTutorial = Boolean(
+      (options.config as { isTutorial?: boolean; tutorialMode?: boolean } | undefined)?.isTutorial ||
+        (options.config as { tutorialMode?: boolean } | undefined)?.tutorialMode ||
+        options.tableId?.startsWith("tutorial_")
+    );
     this.sessionId = `lw_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
     const humanUserIds: string[] = [];
@@ -137,7 +144,7 @@ export class LanternWatchRoom extends Room {
 
   async onAuth(_client: Client, options: LanternJoinOptions): Promise<LanternAuthedClient> {
     if (!options?.token) {
-      throw new Error("Authentication required to join Lantern Watch.");
+      throw new Error("Authentication required to join Spy Vote.");
     }
     const verified = await verifyAuthToken(options.token);
     const isParticipant = this.allowedUserIds.has(verified.sub);
@@ -261,7 +268,7 @@ export class LanternWatchRoom extends Room {
 
       const parsed = LanternActionSchema.safeParse(raw);
       if (!parsed.success) {
-        client.send("game.error", { message: "Invalid Lantern Watch action." });
+        client.send("game.error", { message: "Invalid Spy Vote action." });
         return;
       }
 
@@ -283,12 +290,27 @@ export class LanternWatchRoom extends Room {
       if (!auth) return;
 
       let text = "";
+      let isQuick = false;
       if (typeof raw?.quickIndex === "number") {
         text = LANTERN_QUICK_LINES[raw.quickIndex] ?? "";
+        isQuick = true;
       } else if (typeof raw?.message === "string") {
         text = raw.message.trim().slice(0, 220);
       }
       if (!text) return;
+
+      if (!isQuick) {
+        const mod = censorChatMessage(text);
+        if (mod.blocked) {
+          client.send("game.error", {
+            message: mod.reason ?? "Message blocked due to prohibited language.",
+          });
+          return;
+        }
+        if (mod.wasCensored) {
+          text = mod.censored;
+        }
+      }
 
       this.broadcast("game.chat", {
         id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -530,18 +552,22 @@ export class LanternWatchRoom extends Room {
   private async persistInitialSession() {
     try {
       const db = await getDb();
-      await db.insert(gameSessions).values({
-        id: this.sessionId,
-        gameSlug: this.gameSlug,
-        cafeRoomId: this.cafeRoomId,
-        tableId: this.tableId,
-        status: "IN_PROGRESS",
-        configJson: {
-          mode: this.gameState.mode,
-          turnSeconds: this.turnSeconds,
-        },
-        stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
-      });
+      await db
+        .insert(gameSessions)
+        .values({
+          id: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          tableId: this.tableId,
+          status: "IN_PROGRESS",
+          configJson: {
+            mode: this.gameState.mode,
+            turnSeconds: this.turnSeconds,
+            isTutorial: this.isTutorial,
+          },
+          stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
+        })
+        .onConflictDoNothing();
     } catch (err) {
       console.error("[LanternWatchRoom] persistInitialSession error:", err);
     }
@@ -568,7 +594,7 @@ export class LanternWatchRoom extends Room {
       await db
         .update(gameSessions)
         .set({
-          status: "COMPLETED",
+          status: "FINISHED",
           stateSnapshotJson: this.gameState as unknown as Record<string, unknown>,
           endedAt: new Date(),
         })
@@ -578,16 +604,19 @@ export class LanternWatchRoom extends Room {
         for (const p of results.players) {
           const seat =
             this.gameState.players.find((sp) => sp.userId === p.userId)?.seatIndex ?? 0;
-          await db.insert(gamePlayers).values({
-            id: `gp_${this.sessionId}_${p.userId}`,
-            sessionId: this.sessionId,
-            userId: p.userId,
-            displayName: p.displayName,
-            seatIndex: seat,
-            score: p.score,
-            isWinner: p.isWinner,
-            roleRevealed: p.roleLabel ?? null,
-          });
+          await db
+            .insert(gamePlayers)
+            .values({
+              id: `gp_${this.sessionId}_${p.userId}`,
+              sessionId: this.sessionId,
+              userId: p.userId,
+              displayName: p.displayName,
+              seatIndex: seat,
+              score: p.score,
+              isWinner: p.isWinner,
+              roleRevealed: p.roleLabel ?? null,
+            })
+            .onConflictDoNothing();
         }
       }
     } catch (err) {

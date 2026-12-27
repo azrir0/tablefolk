@@ -721,7 +721,7 @@ export function VelvetMasqueOverlay({
         if (isGone) {
           onExitGameRef.current({
             finished: true,
-            notice: "That Velvet Masque gala has already ended — welcome back to the café!",
+            notice: "That Mask Swap gala has already ended — welcome back to the café!",
           });
           return;
         }
@@ -729,7 +729,7 @@ export function VelvetMasqueOverlay({
           scheduleReconnect();
         } else {
           setConnState("error");
-          setErrorToast(msg || "Could not connect to Velvet Masque.");
+          setErrorToast(msg || "Could not connect to Mask Swap.");
         }
       }
     };
@@ -959,7 +959,7 @@ export function VelvetMasqueOverlay({
             {connState === "error"
               ? "Connection Interrupted"
               : connState === "reconnecting"
-                ? "Rejoining Velvet Masque..."
+                ? "Rejoining Mask Swap..."
                 : "Drawing the Velvet Curtains..."}
           </div>
           <p className="mt-1 text-xs text-espresso-muted">
@@ -1025,7 +1025,7 @@ export function VelvetMasqueOverlay({
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 short:gap-1.5">
             <div className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap font-display text-lg font-bold text-espresso sm:flex short:text-sm">
               <GameIcon name="game-masque" className="h-5 w-5 short:h-4 short:w-4" />
-              Velvet Masque
+              Mask Swap
             </div>
             <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-amberwarm-100 px-2 py-0.5 text-[10px] font-bold text-amberwarm-600 sm:px-2.5 sm:text-xs short:px-2 short:text-[10px]">
               <GameIcon name="trophy" className="h-3.5 w-3.5" />
@@ -1109,7 +1109,7 @@ export function VelvetMasqueOverlay({
               type="button"
               onClick={() => setShowQuickTour(true)}
               aria-label="Quick Tour"
-              title="Step-by-step spotlight tour of Velvet Masque"
+              title="Step-by-step spotlight tour of Mask Swap"
               className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-sage-100 p-1.5 text-xs font-extrabold text-sage-700 hover:bg-sage-300/60 sm:px-2.5 sm:py-1.5 short:px-2 short:py-1 short:text-[11px]"
             >
               <Compass className="h-3.5 w-3.5" />

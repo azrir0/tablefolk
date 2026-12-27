@@ -112,7 +112,7 @@ export interface GameQuickTourConfig {
 export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = {
   "treasure-trails": {
     slug: "treasure-trails",
-    title: "Treasure Trails",
+    title: "Gold Mole",
     subtitle: "6-step interactive walkthrough of hidden roles, paths & tools",
     estimatedSec: 45,
     icon: "game-trails",
@@ -254,7 +254,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
 
   hearthvale: {
     slug: "hearthvale",
-    title: "Hearthvale",
+    title: "Tile Town",
     subtitle: "6-step interactive walkthrough of tile-laying, Folk & scoring",
     estimatedSec: 45,
     icon: "game-hearthvale",
@@ -396,7 +396,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
 
   "velvet-masque": {
     slug: "velvet-masque",
-    title: "Velvet Masque",
+    title: "Mask Swap",
     subtitle: "6-step interactive walkthrough of Curtain Call, swaps & bluffs",
     estimatedSec: 45,
     icon: "game-masque",
@@ -538,7 +538,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
 
   "sunstone-guild": {
     slug: "sunstone-guild",
-    title: "Sunstone Guild",
+    title: "Gem Craft",
     subtitle: "6-step interactive tour of gems, Relic engines, Catalysts & Patrons",
     estimatedSec: 45,
     icon: "game-sunstone",
@@ -680,7 +680,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
 
   harborreach: {
     slug: "harborreach",
-    title: "Harborreach",
+    title: "Hex Island",
     subtitle: "6-step interactive tour of hex harvests, Compass charges, Harbors & Scrolls",
     estimatedSec: 45,
     icon: "game-harbor",
@@ -814,7 +814,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
             detail: "Claimed at 3+ played Ranger Scouts — rivals must strictly beat you to steal!",
           },
         ],
-        tryItHint: "You're ready to settle Harborreach — pick a rich corner and chart your coastline!",
+        tryItHint: "You're ready to settle Hex Island — pick a rich corner and chart your coastline!",
         visualId: "hr-awards",
       },
     ],
@@ -822,7 +822,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
 
   dawnspire: {
     slug: "dawnspire",
-    title: "Dawnspire",
+    title: "Wonder Draft",
     subtitle: "6-step interactive tour of simultaneous drafting, Wonders, auto-trade & 7-path scoring",
     estimatedSec: 45,
     icon: "game-dawnspire",
@@ -964,7 +964,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
 
   "lantern-watch": {
     slug: "lantern-watch",
-    title: "Lantern Watch",
+    title: "Spy Vote",
     subtitle: "6-step interactive guide to covert crews, public votes & secret roles",
     estimatedSec: 45,
     icon: "game-lantern",
@@ -1105,7 +1105,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
   },
   "grand-promenade": {
     slug: "grand-promenade",
-    title: "Grand Promenade",
+    title: "Rent King",
     subtitle: "6-step interactive tour of Sunlit Boulevard, auctions & hotels",
     estimatedSec: 45,
     icon: "game-promenade",
@@ -1210,7 +1210,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
   },
   "gilded-deeds": {
     slug: "gilded-deeds",
-    title: "Gilded Deeds",
+    title: "Deal Steal",
     subtitle: "6-step interactive tour of 3-play turns, Wilds & No Deal! chains",
     estimatedSec: 45,
     icon: "game-deeds",
@@ -1315,7 +1315,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
   },
   "chroma-flip": {
     slug: "chroma-flip",
-    title: "Chroma Flip",
+    title: "One Card",
     subtitle: "6-step interactive tour of symbols, +12 stacking & Wild +4 bluffs",
     estimatedSec: 40,
     icon: "game-chroma",
@@ -1420,7 +1420,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
   },
   "sketch-relay": {
     slug: "sketch-relay",
-    title: "Sketch Relay",
+    title: "Draw Chain",
     subtitle: "6-step interactive tour of 5 modes, Flood-Fill & Album Showcase",
     estimatedSec: 45,
     icon: "game-sketch",
@@ -1525,7 +1525,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
   },
   "bistro-pass": {
     slug: "bistro-pass",
-    title: "Bistro Pass",
+    title: "Chef Pass",
     subtitle: "6-step interactive tour of the circular kitchen & Michelin Stars",
     estimatedSec: 40,
     icon: "game-bistro",
@@ -1630,7 +1630,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
   },
   "skillet-rush": {
     slug: "skillet-rush",
-    title: "Skillet Rush",
+    title: "Cook Rush",
     subtitle: "6-step interactive tour of fair random kitchens, throwing, fires & Mirrored Versus",
     estimatedSec: 45,
     icon: "game-skillet",

@@ -358,7 +358,7 @@ export function exportBookToComicStripPng(book: SketchBook, modeName: string) {
   ctx.fillRect(0, 0, stripW, headerH);
   ctx.fillStyle = "#FDE68A";
   ctx.font = "bold 28px system-ui, -apple-system, sans-serif";
-  ctx.fillText(`Sketch Relay · ${book.ownerName}'s Album`, pad, 44);
+  ctx.fillText(`Draw Chain · ${book.ownerName}'s Album`, pad, 44);
   ctx.fillStyle = "#E4D1B5";
   ctx.font = "600 16px system-ui, -apple-system, sans-serif";
   ctx.fillText(`${modeName} · TableFolk Sunlit Oak Café`, pad, 72);
@@ -417,7 +417,7 @@ export function exportBookToComicStripPng(book: SketchBook, modeName: string) {
 
   ctx.fillStyle = "#755E51";
   ctx.font = "600 13px system-ui, -apple-system, sans-serif";
-  ctx.fillText("Created in TableFolk Sketch Relay", pad, totalH - 16);
+  ctx.fillText("Created in TableFolk Draw Chain", pad, totalH - 16);
 
   const link = document.createElement("a");
   const safeName = book.ownerName.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "album";
@@ -1198,7 +1198,7 @@ export function SketchRelayCanvas({
               onPointerUp={commitActiveOp}
               onPointerCancel={commitActiveOp}
               style={{ touchAction: "none" }}
-              aria-label="Sketch Relay drawing canvas"
+              aria-label="Draw Chain drawing canvas"
               className={`block aspect-[8/5] w-full select-none ${
                 disabled
                   ? "cursor-not-allowed opacity-90"

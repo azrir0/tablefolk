@@ -113,6 +113,30 @@ CREATE TABLE IF NOT EXISTS player_reports (
   context_json JSONB NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS friendships (
+  id TEXT PRIMARY KEY,
+  requester_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  addressee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS friendships_requester_addressee_idx
+  ON friendships (requester_id, addressee_id);
+
+CREATE INDEX IF NOT EXISTS friendships_addressee_idx
+  ON friendships (addressee_id);
+
+CREATE INDEX IF NOT EXISTS game_players_user_id_idx
+  ON game_players (user_id);
+
+CREATE INDEX IF NOT EXISTS game_players_session_id_idx
+  ON game_players (session_id);
+
+CREATE INDEX IF NOT EXISTS game_sessions_slug_status_idx
+  ON game_sessions (game_slug, status);
 `;
 
 export type DbConnectionStatus = "idle" | "connecting" | "ready" | "error";
@@ -150,6 +174,22 @@ export async function pingDb(): Promise<{
     lastDbError = message;
     return { ok: false, latencyMs: Date.now() - startedAt, error: message };
   }
+}
+
+export async function executeRawQuery<T extends Record<string, unknown>>(
+  sqlText: string,
+  params: unknown[] = []
+): Promise<T[]> {
+  await getDb();
+  if (rawPgPool) {
+    const res = await rawPgPool.query<T>(sqlText, params);
+    return res.rows;
+  }
+  if (rawPgliteClient) {
+    const res = await rawPgliteClient.query<T>(sqlText, params);
+    return res.rows;
+  }
+  throw new Error("Database client is not initialized.");
 }
 
 export async function getDb(): Promise<TableFolkDb> {
@@ -232,7 +272,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_treasure_trails",
       slug: "treasure-trails",
-      title: "Treasure Trails",
+      title: "Gold Mole",
       tagline: "Chart the sunlit ruins — and unmask the secret Impostors!",
       description:
         "A hidden-role path-building card game for 3–8 players. Explorers build a continuous trail from Base Camp to the hidden Treasure Chest while Impostors break tools, drop dead-ends, and bluff Peek Vault intel.",
@@ -248,7 +288,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_hearthvale",
       slug: "hearthvale",
-      title: "Hearthvale",
+      title: "Tile Town",
       tagline: "Build a sunlit valley of towns, lantern roads & hilltop windmills!",
       description:
         "A cozy tile-laying strategy game for 2–5 architects. Always hold a 2-tile hand, double completed road scores with Roadside Lanterns, surround Windmills for 9 points, and deploy your double-strength Mayor pawn to win big town majorities.",
@@ -264,7 +304,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_velvet_masque",
       slug: "velvet-masque",
-      title: "Velvet Masque",
+      title: "Mask Swap",
       tagline: "Swap masks under the curtain, bluff your role & race to 13 Gold!",
       description:
         "A chaotic social bluffing & memory party game for 3–8 guests. Memorize the masks at Curtain Call, secretly swap (or fake-swap!) cards under the Velvet Cloak, announce bold powers, and dare rivals to a simultaneous Showdown!",
@@ -280,7 +320,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_sunstone_guild",
       slug: "sunstone-guild",
-      title: "Sunstone Guild",
+      title: "Gem Craft",
       tagline: "Draft radiant gems, craft permanent Relic discounts & attract Royal Patrons!",
       description:
         "A cozy gem-drafting engine builder for 2–4 artisans inspired by Splendor. Collect Ruby, Sapphire, Emerald, Amethyst, Pearl, and Wild Sunstone Gold to forge Relic cards that permanently reduce future costs, spark Tier I Catalysts, build 2× Grand Masterworks, and race to 15 Prestige!",
@@ -296,7 +336,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_harborreach",
       slug: "harborreach",
-      title: "Harborreach",
+      title: "Hex Island",
       tagline: "Chart a sunlit hex island, trade at coastal harbors & build bustling Towns!",
       description:
         "A cozy resource-trading & island settlement strategy game for 2–4 pioneers inspired by Catan. Roll 2d6 to harvest Timber, Clay, Wool, Grain, and Ore, beat dry spells with the Harbor Compass, trade at 2:1 Harbors or with rivals, outfox the Bandit Fox, and race to 10 VP!",
@@ -312,7 +352,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_dawnspire",
       slug: "dawnspire",
-      title: "Dawnspire",
+      title: "Wonder Draft",
       tagline: "Draft three eras of sunlit wonders, trade with neighbors & score 7 paths — all at once!",
       description:
         "A zero-downtime simultaneous card-drafting civilization builder for 2–7 players inspired by 7 Wonders. Draft hands Left → Right → Left across 3 Eras, chain structures for free, borrow neighbor resources automatically, clash Shields each Era, and raise your Sunlit or Starlit Wonder!",
@@ -328,7 +368,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_lantern_watch",
       slug: "lantern-watch",
-      title: "Lantern Watch",
+      title: "Spy Vote",
       tagline: "Form covert courier teams, read the council ledger & light 3 coastal beacons!",
       description:
         "A cozy gaslamp-noir social deduction game for 4–8 players inspired by The Resistance & Avalon. Nominate courier teams, cast simultaneous public Approve/Reject votes, watch every voting pattern in the Council Ledger, peer through the Brass Spyglass, and protect the Oracle from the Nightblade!",
@@ -344,7 +384,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_grand_promenade",
       slug: "grand-promenade",
-      title: "Grand Promenade",
+      title: "Rent King",
       tagline: "Stroll Sunlit Boulevard, bid in sealed auctions & build Grand Hotels!",
       description:
         "A brisk, cozy Monopoly-inspired boulevard board game for 2–6 players on a compact 24-space loop. Buy colored districts or trigger instant simultaneous Sealed-Bid Auctions, build evenly up to 3 Shops + 1 Grand Hotel, propose 1-click trades, and race to the $2,500 or $4,000 Net Worth goal!",
@@ -360,7 +400,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_gilded_deeds",
       slug: "gilded-deeds",
-      title: "Gilded Deeds",
+      title: "Deal Steal",
       tagline: "Draw 2, play 3, counter with No Deal! & race to 3 complete property sets!",
       description:
         "A sharp, fast-paced Monopoly Deal-inspired action card game for 2–5 players. Draw 2 (or 5 if empty!), bank cash & spare actions, lay deeds & freely rearrange Wilds, launch Rent & Deal Breaker combos, counter attacks with No Deal! chains, and settle debts cleanly with Auto-Select Minimum!",
@@ -376,8 +416,8 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_chroma_flip",
       slug: "chroma-flip",
-      title: "Chroma Flip",
-      tagline: "Match vibrant symbols, stack +2/+4 up to +12, call bluffs & shout CHROMA!",
+      title: "One Card",
+      tagline: "Match vibrant symbols, stack +2/+4 up to +12, call bluffs & shout ONE CARD!",
       description:
         "An exhilarating colorblind-safe UNO-inspired card party game for 2–8 players. Match colors & corner shapes (◆ ● ▲ ★), stack +2/+4 capped cleanly at +12, challenge Wild +4 bluffs, toggle 7-0 Chaos hand swaps, use Smart Draw, and smash CHROMA! or CATCH (+2)!",
       category: "Card Party",
@@ -392,7 +432,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_sketch_relay",
       slug: "sketch-relay",
-      title: "Sketch Relay",
+      title: "Draw Chain",
       tagline: "Write wacky prompts, paint with Flood-Fill & laugh through the Album Showcase!",
       description:
         "A joyful Gartic Phone-inspired drawing & telephone party game for 2–8 players (and solo with hilarious Practice Bots!). Choose from 5 studio modes — Classic Telephone, Speed Knock-Off, Sandwich, Finish the Doodle & Flipbook Studio — with Flood-Fill, Onion-Skin, emoji reactions, and Comic Strip downloads!",
@@ -408,7 +448,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_bistro_pass",
       slug: "bistro-pass",
-      title: "Bistro Pass",
+      title: "Chef Pass",
       tagline: "Pass ingredients around the kitchen ring, prep & plate 3 waves for 3 Michelin Stars!",
       description:
         "A frantic, joyful Family Style-inspired cooperative circular-kitchen cooking party game for 2–8 chefs! Relay fragmented ingredients Left & Right around the table, 1-tap Chop/Sear Wave 2–3 dishes, keep your 6-slot Prep Counter clear, use the Supply Compass & Shout Pills, and protect your 5 Kitchen Hearts!",
@@ -424,7 +464,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_skillet_rush",
       slug: "skillet-rush",
-      title: "Skillet Rush",
+      title: "Cook Rush",
       tagline: "Procedurally randomized fair Overcooked kitchens — Co-op or Mirrored Versus!",
       description:
         "A real-time open-kitchen cooking game for 2–4 chefs (+ Solo with AI Sous-Chefs) where every match generates a BFS-verified random kitchen from 6 spatial archetypes, 4 cuisine packs (Burgers, Soups, Sushi, Pasta & Pizza), and a halfway Kitchen Twist — with path-normalized 1–3★ Co-op stars, identically mirrored 1v1/2v2 Versus kitchens, dirty plate washing, fire extinguishers, and raw ingredient throwing!",
@@ -440,7 +480,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_matcha_dominoes",
       slug: "matcha-dominoes",
-      title: "Matcha Tiles",
+      title: "Tea Tiles",
       tagline: "Cozy pattern-building café classic (Coming in Wave 2)",
       description:
         "Draft hand-painted ceramic tea tiles and arrange matching botanical sets around the table. Relaxed strategy for 2–4 players.",
@@ -456,7 +496,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     {
       id: "game_lantern_duel",
       slug: "lantern-duel",
-      title: "Lantern Duel",
+      title: "Bluff Duel",
       tagline: "Quick 2-player bluffing card duel (Coming in Wave 2)",
       description:
         "Outwit a single opponent across three quick rounds of hidden bids and lantern light tricks.",
@@ -476,10 +516,17 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
       .insert(schema.gameCatalogue)
       .values(g)
       .onConflictDoUpdate({
-        target: schema.gameCatalogue.id,
+        target: schema.gameCatalogue.slug,
         set: {
+          title: g.title,
           tagline: g.tagline,
           description: g.description,
+          category: g.category,
+          minPlayers: g.minPlayers,
+          maxPlayers: g.maxPlayers,
+          estimatedMinutes: g.estimatedMinutes,
+          difficulty: g.difficulty,
+          coverTheme: g.coverTheme,
           isAvailable: g.isAvailable,
           tutorialAvailable: g.tutorialAvailable,
         },
@@ -574,12 +621,13 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     .insert(schema.gameTutorials)
     .values(ttTutorial)
     .onConflictDoUpdate({
-      target: schema.gameTutorials.id,
+      target: schema.gameTutorials.gameSlug,
       set: {
         summary: ttTutorial.summary,
         rulesMarkdown: ttTutorial.rulesMarkdown,
         cardReferenceJson: ttTutorial.cardReferenceJson,
         faqJson: ttTutorial.faqJson,
+        updatedAt: new Date(),
       },
     });
 
@@ -672,12 +720,13 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     .insert(schema.gameTutorials)
     .values(hvTutorialValues)
     .onConflictDoUpdate({
-      target: schema.gameTutorials.id,
+      target: schema.gameTutorials.gameSlug,
       set: {
         summary: hvTutorialValues.summary,
         rulesMarkdown: hvTutorialValues.rulesMarkdown,
         cardReferenceJson: hvTutorialValues.cardReferenceJson,
         faqJson: hvTutorialValues.faqJson,
+        updatedAt: new Date(),
       },
     });
 
@@ -767,7 +816,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     faqJson: [
       {
         q: "Can I bluff a Mask even if I genuinely forgot what card I'm holding?",
-        a: "YES! That's the heart of Velvet Masque. If nobody challenges you, your card stays face-down and you trigger the power anyway — and sometimes you accidentally hold the exact Mask you claimed!",
+        a: "YES! That's the heart of Mask Swap. If nobody challenges you, your card stays face-down and you trigger the power anyway — and sometimes you accidentally hold the exact Mask you claimed!",
       },
       {
         q: "What happens if multiple players challenge the same announcement?",
@@ -789,12 +838,13 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     .insert(schema.gameTutorials)
     .values(vmTutorialValues)
     .onConflictDoUpdate({
-      target: schema.gameTutorials.id,
+      target: schema.gameTutorials.gameSlug,
       set: {
         summary: vmTutorialValues.summary,
         rulesMarkdown: vmTutorialValues.rulesMarkdown,
         cardReferenceJson: vmTutorialValues.cardReferenceJson,
         faqJson: vmTutorialValues.faqJson,
+        updatedAt: new Date(),
       },
     });
 
@@ -888,12 +938,13 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     .insert(schema.gameTutorials)
     .values(sgTutorialValues)
     .onConflictDoUpdate({
-      target: schema.gameTutorials.id,
+      target: schema.gameTutorials.gameSlug,
       set: {
         summary: sgTutorialValues.summary,
         rulesMarkdown: sgTutorialValues.rulesMarkdown,
         cardReferenceJson: sgTutorialValues.cardReferenceJson,
         faqJson: sgTutorialValues.faqJson,
+        updatedAt: new Date(),
       },
     });
 
@@ -988,12 +1039,13 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     .insert(schema.gameTutorials)
     .values(hrTutorialValues)
     .onConflictDoUpdate({
-      target: schema.gameTutorials.id,
+      target: schema.gameTutorials.gameSlug,
       set: {
         summary: hrTutorialValues.summary,
         rulesMarkdown: hrTutorialValues.rulesMarkdown,
         cardReferenceJson: hrTutorialValues.cardReferenceJson,
         faqJson: hrTutorialValues.faqJson,
+        updatedAt: new Date(),
       },
     });
 
@@ -1068,7 +1120,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
         a: "Certain Era II and Era III structures show a green FREE CHAIN badge if you already built their prerequisite (like Sunlit Altar → Sun Temple → Pantheon) — build them for 0 Gold and 0 resources!",
       },
       {
-        q: "How does 2-Player Dawnspire work?",
+        q: "How does 2-Player Wonder Draft work?",
         a: "In 2-player Caravan Duel mode, 3 hands rotate around the table and the neutral Caravan discards 1 card each turn so drafting stays full of fresh choices while you duel head-to-head!",
       },
       {
@@ -1083,12 +1135,13 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     .insert(schema.gameTutorials)
     .values(dsTutorialValues)
     .onConflictDoUpdate({
-      target: schema.gameTutorials.id,
+      target: schema.gameTutorials.gameSlug,
       set: {
         summary: dsTutorialValues.summary,
         rulesMarkdown: dsTutorialValues.rulesMarkdown,
         cardReferenceJson: dsTutorialValues.cardReferenceJson,
         faqJson: dsTutorialValues.faqJson,
+        updatedAt: new Date(),
       },
     });
 
@@ -1156,7 +1209,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     ],
     faqJson: [
       {
-        q: "Does anyone ever get eliminated during Lantern Watch?",
+        q: "Does anyone ever get eliminated during Spy Vote?",
         a: "Never! Every player stays active in every council proposal, debate, and public vote from Beacon 1 to the dramatic finale.",
       },
       {
@@ -1179,12 +1232,13 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
     .insert(schema.gameTutorials)
     .values(lwTutorialValues)
     .onConflictDoUpdate({
-      target: schema.gameTutorials.id,
+      target: schema.gameTutorials.gameSlug,
       set: {
         summary: lwTutorialValues.summary,
         rulesMarkdown: lwTutorialValues.rulesMarkdown,
         cardReferenceJson: lwTutorialValues.cardReferenceJson,
         faqJson: lwTutorialValues.faqJson,
+        updatedAt: new Date(),
       },
     });
 
@@ -1250,7 +1304,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
       ],
       faqJson: [
         {
-          q: "Why does Grand Promenade finish in 8–15 minutes instead of 3 hours?",
+          q: "Why does Rent King finish in 8–15 minutes instead of 3 hours?",
           a: "The compact 24-space loop, mandatory simultaneous Sealed-Bid Auctions, Net Worth victory targets ($2,500 / $4,000), and a 20-Round cap eliminate slow endgames while keeping every trade and hotel thrilling!",
         },
         {
@@ -1502,7 +1556,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
       ],
       faqJson: [
         {
-          q: "Can I play Sketch Relay solo or with just 1 friend?",
+          q: "Can I play Draw Chain solo or with just 1 friend?",
           a: "Yes! Add Café Practice Bots at any table (or launch Guided Practice) — bots write prompts, draw charming doodles, guess your drawings, and react in the Album Showcase!",
         },
         {
@@ -1586,7 +1640,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
       faqJson: [
         {
           q: "Why does my pantry keep dropping ingredients I don't need?",
-          a: "That's the joyful core of Bistro Pass! Each chef's chute deliberately drops ingredients needed by OTHER chefs around the ring so the team must relay them Left and Right!",
+          a: "That's the joyful core of Chef Pass! Each chef's chute deliberately drops ingredients needed by OTHER chefs around the ring so the team must relay them Left and Right!",
         },
         {
           q: "What happens when a neighbor's counter says FULL (6/6)?",
@@ -1683,7 +1737,7 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
         },
         {
           q: "What happens if we play Mirrored Versus with 3 players?",
-          a: "Skillet Rush automatically adds an AI Sous-Chef Bot to balance the 1-player side so both kitchens have equal 2v2 headcount!",
+          a: "Cook Rush automatically adds an AI Sous-Chef Bot to balance the 1-player side so both kitchens have equal 2v2 headcount!",
         },
       ],
       videoUrl: null,
@@ -1695,12 +1749,13 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
       .insert(schema.gameTutorials)
       .values(tut)
       .onConflictDoUpdate({
-        target: schema.gameTutorials.id,
+        target: schema.gameTutorials.gameSlug,
         set: {
           summary: tut.summary,
           rulesMarkdown: tut.rulesMarkdown,
           cardReferenceJson: tut.cardReferenceJson,
           faqJson: tut.faqJson,
+          updatedAt: new Date(),
         },
       });
   }

@@ -260,7 +260,7 @@ export function LanternWatchOverlay({
       })
       .catch((err) => {
         if (active) {
-          setConnectError((err as Error).message || "Unable to connect to Lantern Watch.");
+          setConnectError((err as Error).message || "Unable to connect to Spy Vote.");
         }
       });
 
@@ -457,7 +457,7 @@ export function LanternWatchOverlay({
           <div className="flex items-center gap-1.5">
             <GameIcon name="game-lantern" className="h-6 w-6 shrink-0 short:h-5 short:w-5" />
             <span className="whitespace-nowrap font-display text-sm font-bold tracking-tight text-[#FDE68A] sm:text-base short:text-xs">
-              Lantern Watch
+              Spy Vote
             </span>
           </div>
           <span className="hidden whitespace-nowrap rounded-full border border-[#F2B749]/40 bg-[#F2B749]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#FDE68A] md:inline-flex short:hidden">

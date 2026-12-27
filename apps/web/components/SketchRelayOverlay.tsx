@@ -325,7 +325,7 @@ export function SketchRelayOverlay({
       })
       .catch((err) => {
         if (active) {
-          setConnectError((err as Error).message || "Unable to connect to Sketch Relay.");
+          setConnectError((err as Error).message || "Unable to connect to Draw Chain.");
         }
       });
 
@@ -551,7 +551,7 @@ export function SketchRelayOverlay({
               <Palette className="h-4 w-4 short:h-3.5 short:w-3.5" />
             </span>
             <span className="whitespace-nowrap font-display text-sm font-bold tracking-tight text-[#FDE68A] sm:text-base short:text-xs">
-              Sketch Relay
+              Draw Chain
             </span>
           </div>
           <span className="hidden items-center gap-1 whitespace-nowrap rounded-full border border-amberwarm-400/50 bg-amberwarm-400/15 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#FDE68A] sm:inline-flex short:hidden">
@@ -694,7 +694,7 @@ export function SketchRelayOverlay({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-display text-lg font-bold text-espresso sm:text-xl short:text-base">
-                      Choose Your Sketch Relay Preset
+                      Choose Your Draw Chain Preset
                     </h2>
                     <p className="text-xs font-semibold text-espresso-soft">
                       Every mode shows its flow &amp; estimated playtime upfront — tap to preview!
