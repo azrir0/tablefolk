@@ -194,6 +194,18 @@ export interface UserProfileDTO {
   avatarConfig: z.infer<typeof AvatarConfigSchema>;
   bio?: string;
   createdAt?: string;
+  hasPassword?: boolean;
+  hasGoogle?: boolean;
+}
+
+export interface AuthProvidersDTO {
+  google: {
+    enabled: boolean;
+    clientId: string | null;
+  };
+  passwordReset: {
+    emailDeliveryEnabled: boolean;
+  };
 }
 
 export interface GameCatalogueItemDTO {

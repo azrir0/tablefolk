@@ -10,14 +10,23 @@ import {
   type UserProfileDTO,
 } from "@tablefolk/shared";
 import { AvatarSvg } from "@tablefolk/ui";
-import { getStoredToken, loginAccount, loginAsGuest, registerAccount, warmUpGameServer } from "@/lib/api";
+import {
+  getStoredToken,
+  loginAccount,
+  loginAsGuest,
+  registerAccount,
+  requestPasswordReset,
+  signInWithGoogle,
+  warmUpGameServer,
+} from "@/lib/api";
 import { games, GameShelf } from "./GameShelf";
+import { GoogleSignInButton } from "./GoogleSignInButton";
 import { markJustRegistered } from "./MobileShortcutModal";
 import { SiteFooter, SiteHeader } from "./SiteHeader";
 
 const AvatarCustomizer = dynamic(() => import("./AvatarCustomizerModal").then(m => m.AvatarCustomizerModal));
 
-type Mode = "guest" | "login" | "register";
+type Mode = "guest" | "login" | "register" | "forgot";
 type WelcomeProps = {
   onAuthenticated?: (profile: UserProfileDTO) => void;
   inviteCode?: string;
@@ -38,6 +47,8 @@ export function Welcome({ onAuthenticated, inviteCode, roomId, tutorial, initial
   const [avatar, setAvatar] = useState(() => generateRandomAvatarConfig(2026));
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState(initialError);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [devResetUrl, setDevResetUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [waking, setWaking] = useState(false);
   const [returning, setReturning] = useState(false);
@@ -54,6 +65,8 @@ export function Welcome({ onAuthenticated, inviteCode, roomId, tutorial, initial
     if (busy) return;
     setMode(next);
     setError(null);
+    setNotice(null);
+    setDevResetUrl(null);
     setVisible(false);
     setPassword("");
     requestAnimationFrame(() => {
@@ -62,9 +75,55 @@ export function Welcome({ onAuthenticated, inviteCode, roomId, tutorial, initial
     });
   }
 
+  function finishAuth(profile: UserProfileDTO, isNewRegistration: boolean) {
+    if (isNewRegistration) {
+      markJustRegistered(profile.userId);
+    }
+    if (onAuthenticated) {
+      onAuthenticated(profile);
+    } else {
+      const target = showCode ? code.trim() : "";
+      router.push(target ? `/cafe?code=${encodeURIComponent(target)}` : "/cafe");
+    }
+  }
+
+  async function handleGoogleCredential(credential: string) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const timer = setTimeout(() => setWaking(true), 3500);
+    try {
+      const { profile, isNewUser } = await signInWithGoogle(credential, avatar);
+      finishAuth(profile, isNewUser);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    } finally {
+      clearTimeout(timer);
+      setWaking(false);
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
+    if (mode === "forgot") {
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      setDevResetUrl(null);
+      try {
+        const res = await requestPasswordReset(email.trim());
+        setNotice(res.message);
+        if (res.devResetUrl) setDevResetUrl(res.devResetUrl);
+      } catch (err) {
+        setError((err as Error).message);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const name = nickname.trim();
     if (mode !== "login") {
       if (name.length < 2) {
@@ -91,15 +150,7 @@ export function Welcome({ onAuthenticated, inviteCode, roomId, tutorial, initial
         : mode === "login"
           ? await loginAccount(email.trim(), password)
           : await registerAccount(email.trim(), password, name, avatar);
-      if (mode === "register") {
-        markJustRegistered(profile.userId);
-      }
-      if (onAuthenticated) {
-        onAuthenticated(profile);
-      } else {
-        const target = showCode ? code.trim() : "";
-        router.push(target ? `/cafe?code=${encodeURIComponent(target)}` : "/cafe");
-      }
+      finishAuth(profile, mode === "register");
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -124,15 +175,21 @@ export function Welcome({ onAuthenticated, inviteCode, roomId, tutorial, initial
 
             <form ref={form} className="entry-card" onSubmit={submit} aria-labelledby="entry-heading" aria-busy={busy}>
               <h2 id="entry-heading">
-                {mode === "guest" ? "Join the café" : mode === "login" ? "Welcome back" : "Create an account"}
+                {mode === "guest"
+                  ? "Join the café"
+                  : mode === "login"
+                    ? "Welcome back"
+                    : mode === "forgot"
+                      ? "Reset password"
+                      : "Create an account"}
               </h2>
-              {(practice || inviteCode || roomId) && (
+              {(practice || inviteCode || roomId) && mode !== "forgot" && (
                 <p className="entry-destination">
                   {practice ? `Guided practice · ${practice.title}` : inviteCode ? `Private café · ${inviteCode}` : "You’ve been invited to a café"}
                 </p>
               )}
               <fieldset disabled={busy}>
-                {mode !== "login" && (
+                {(mode === "guest" || mode === "register") && (
                   <>
                     <div className="avatar-picker">
                       <button type="button" className="icon-action" title="Shuffle avatar" aria-label="Shuffle avatar"
@@ -156,7 +213,22 @@ export function Welcome({ onAuthenticated, inviteCode, roomId, tutorial, initial
                     <label htmlFor="email">Email</label>
                     <input type="email" name="email" id="email" value={email} autoComplete="email" required
                       placeholder="you@example.com" onChange={e => setEmail(e.target.value)} />
-                    <label htmlFor="password">Password</label>
+                  </>
+                )}
+                {(mode === "login" || mode === "register") && (
+                  <>
+                    <div className="password-label-row">
+                      <label htmlFor="password">Password</label>
+                      {mode === "login" && (
+                        <button
+                          type="button"
+                          className="forgot-link"
+                          onClick={() => switchMode("forgot")}
+                        >
+                          Forgot password?
+                        </button>
+                      )}
+                    </div>
                     <div className="entry-input password-field">
                       <input type={visible ? "text" : "password"} id="password" name="password" required
                         autoComplete={mode === "login" ? "current-password" : "new-password"}
@@ -168,24 +240,48 @@ export function Welcome({ onAuthenticated, inviteCode, roomId, tutorial, initial
                     </div>
                   </>
                 )}
-                {!onAuthenticated && (
+                {!onAuthenticated && mode !== "forgot" && (
                   <button type="button" className="code-toggle" aria-expanded={showCode} onClick={() => setShowCode(!showCode)}>
                     <Ticket /> Have an invite code? <ChevronDown />
                   </button>
                 )}
-                {showCode && <input autoFocus aria-label="Private café code" pattern=".*\S.*" autoComplete="off" placeholder="Private café code"
+                {showCode && mode !== "forgot" && <input autoFocus aria-label="Private café code" pattern=".*\S.*" autoComplete="off" placeholder="Private café code"
                   value={code} maxLength={10} onChange={e => setCode(e.target.value.toUpperCase())} required />}
                 {error && <p className="entry-error" role="alert">{error}</p>}
+                {notice && (
+                  <div className="entry-success" role="status">
+                    <p>{notice}</p>
+                    {devResetUrl && (
+                      <a href={devResetUrl} className="mt-1.5 inline-block font-extrabold underline">
+                        Open local dev reset link →
+                      </a>
+                    )}
+                  </div>
+                )}
                 {waking && <p role="status" className="mb-3 text-sm">Waking up the café. This can take up to 50 seconds.</p>}
                 <button type="submit" className="primary-action">
-                  {busy ? <>Opening the café <LoaderCircle className="animate-spin" /></> :
-                    <>{mode === "register" ? "Create account & enter" : mode === "login" ? "Sign in & enter" : practice ? "Start practice" : "Enter café"} <ArrowRight /></>}
+                  {busy ? <>{mode === "forgot" ? "Sending link" : "Opening the café"} <LoaderCircle className="animate-spin" /></> :
+                    <>{mode === "forgot" ? "Send reset link" : mode === "register" ? "Create account & enter" : mode === "login" ? "Sign in & enter" : practice ? "Start practice" : "Enter café"} <ArrowRight /></>}
                 </button>
               </fieldset>
+              {(mode === "login" || mode === "register") && (
+                <GoogleSignInButton
+                  mode={mode === "register" ? "signup" : "signin"}
+                  disabled={busy}
+                  onCredential={handleGoogleCredential}
+                  onError={(msg) => setError(msg)}
+                />
+              )}
               <div className="entry-options">
                 {mode === "guest" ? (
                   <>
                     {returning ? <button type="button" onClick={() => switchMode("login")}>Sign in</button> : "Playing as a guest"}
+                    <span>·</span>
+                    <button type="button" onClick={() => switchMode("register")}>Create account</button>
+                  </>
+                ) : mode === "forgot" ? (
+                  <>
+                    <button type="button" onClick={() => switchMode("login")}>Back to sign in</button>
                     <span>·</span>
                     <button type="button" onClick={() => switchMode("register")}>Create account</button>
                   </>

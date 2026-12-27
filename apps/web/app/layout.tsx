@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { PwaServiceWorkerRegistrar } from "@/components/PwaServiceWorkerRegistrar";
 import "./globals.css";
 import "./site.css";
 import "./interface.css";
@@ -54,6 +55,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-oat-100 text-espresso antialiased selection:bg-sage-300/40">
+        <PwaServiceWorkerRegistrar />
         {children}
       </body>
     </html>

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   Award,
   Check,
   Clock,
@@ -11,10 +12,13 @@ import {
   Edit3,
   Flame,
   Gamepad2,
+  KeyRound,
   LoaderCircle,
+  LogOut,
   Palette,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Trophy,
   UserCheck,
   UserPlus,
@@ -31,10 +35,14 @@ import {
 import { AvatarSvg } from "@tablefolk/ui";
 import {
   acceptFriendRequest,
+  changeAccountPassword,
+  clearStoredToken,
+  deleteMyAccount,
   fetchMyProfile,
   fetchPlayerProfileStats,
   getStoredToken,
   removeFriend,
+  revokeAllSessions,
   saveMyAvatar,
   sendFriendRequest,
   updateMyProfile,
@@ -106,6 +114,8 @@ export interface ProfileStatsViewProps {
   onCustomizeAvatar?: () => void;
   onJoinFriendCafe?: (presence: FriendPresenceDTO) => void;
   onOpenUpgradeModal?: () => void;
+  onAccountSignedOut?: () => void;
+  onAccountDeleted?: () => void;
   onClose?: () => void;
   standalone?: boolean;
 }
@@ -118,6 +128,8 @@ export function ProfileStatsView({
   onCustomizeAvatar,
   onJoinFriendCafe,
   onOpenUpgradeModal,
+  onAccountSignedOut,
+  onAccountDeleted,
   onClose,
   standalone = false,
 }: ProfileStatsViewProps) {
@@ -131,6 +143,16 @@ export function ProfileStatsView({
   const [saving, setSaving] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Account & Security states (own profile only)
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [securityBusy, setSecurityBusy] = useState(false);
+  const [securityError, setSecurityError] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -266,6 +288,71 @@ export function ProfileStatsView({
       setError((err as Error).message);
     } finally {
       setActionBusy(false);
+    }
+  }
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setSecurityError(null);
+    if (newPassword.length < 6) {
+      setSecurityError("New password must be at least 6 characters.");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setSecurityError("New passwords do not match.");
+      return;
+    }
+    setSecurityBusy(true);
+    try {
+      const res = await changeAccountPassword(
+        newPassword,
+        viewer?.hasPassword ? currentPassword : undefined
+      );
+      onProfileUpdated?.(res.profile);
+      setShowPasswordForm(false);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      showTempNotice("Password updated and all other sessions signed out.");
+    } catch (err) {
+      setSecurityError((err as Error).message);
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleRevokeSessions() {
+    setSecurityError(null);
+    setSecurityBusy(true);
+    try {
+      const res = await revokeAllSessions();
+      onProfileUpdated?.(res.profile);
+      showTempNotice("Signed out on all other browsers and devices.");
+    } catch (err) {
+      setSecurityError((err as Error).message);
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleDeleteAccount(e: React.FormEvent) {
+    e.preventDefault();
+    setSecurityError(null);
+    if (deleteConfirmText.trim().toUpperCase() !== "DELETE") {
+      setSecurityError('Please type "DELETE" to permanently remove your account.');
+      return;
+    }
+    setSecurityBusy(true);
+    try {
+      await deleteMyAccount(
+        deleteConfirmText.trim(),
+        !data?.isGuest && viewer?.hasPassword ? deletePassword : undefined
+      );
+      onClose?.();
+      onAccountDeleted?.();
+    } catch (err) {
+      setSecurityError((err as Error).message);
+      setSecurityBusy(false);
     }
   }
 
@@ -726,6 +813,251 @@ export function ProfileStatsView({
           </div>
         )}
       </section>
+
+      {/* Account & Security (Own Profile Only) */}
+      {isOwnProfile && (
+        <section className="rounded-3xl border border-oat-300 bg-white p-4 shadow-sm sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+              <KeyRound className="h-4 w-4 text-sage-700" /> Account &amp; Security
+            </h3>
+            <span className="text-[11px] font-bold text-espresso-muted">
+              {data.isGuest
+                ? "Guest session"
+                : viewer?.hasGoogle && viewer?.hasPassword
+                  ? "Email & Google linked"
+                  : viewer?.hasGoogle
+                    ? "Google account"
+                    : "Email & Password"}
+            </span>
+          </div>
+
+          {viewer?.email && (
+            <p className="mb-3 text-xs font-semibold text-espresso-soft">
+              Signed in as <strong className="text-espresso">{viewer.email}</strong>
+            </p>
+          )}
+
+          {securityError && (
+            <p
+              role="alert"
+              className="mb-3 rounded-xl bg-terracotta-100 px-3 py-2 text-xs font-extrabold text-terracotta-700"
+            >
+              {securityError}
+            </p>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {!data.isGuest && (
+              <button
+                type="button"
+                disabled={securityBusy}
+                onClick={() => {
+                  setSecurityError(null);
+                  setShowDeleteConfirm(false);
+                  setShowPasswordForm((v) => !v);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-oat-200 px-3.5 py-2 text-xs font-extrabold text-espresso hover:bg-oat-300 disabled:opacity-50"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                {viewer?.hasPassword ? "Change Password" : "Set a Password"}
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={securityBusy}
+              onClick={() => void handleRevokeSessions()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-oat-200 px-3.5 py-2 text-xs font-extrabold text-espresso hover:bg-oat-300 disabled:opacity-50"
+            >
+              <LogOut className="h-3.5 w-3.5" /> Sign Out Other Devices
+            </button>
+
+            {onAccountSignedOut && (
+              <button
+                type="button"
+                disabled={securityBusy}
+                onClick={() => {
+                  clearStoredToken();
+                  onClose?.();
+                  onAccountSignedOut();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-oat-300 bg-oat-50 px-3.5 py-2 text-xs font-extrabold text-espresso-soft hover:bg-oat-200 disabled:opacity-50"
+              >
+                <LogOut className="h-3.5 w-3.5" /> Sign Out
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={securityBusy}
+              onClick={() => {
+                setSecurityError(null);
+                setShowPasswordForm(false);
+                setShowDeleteConfirm((v) => !v);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-100 px-3.5 py-2 text-xs font-extrabold text-terracotta-700 hover:bg-terracotta-500 hover:text-white disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete Account
+            </button>
+          </div>
+
+          {showPasswordForm && !data.isGuest && (
+            <form
+              onSubmit={handleChangePassword}
+              className="mt-4 space-y-2.5 rounded-2xl border border-oat-200 bg-oat-50 p-3.5"
+            >
+              {viewer?.hasPassword && (
+                <div>
+                  <label
+                    htmlFor="sec-cur-pass"
+                    className="mb-1 block text-xs font-extrabold text-espresso-muted"
+                  >
+                    Current Password
+                  </label>
+                  <input
+                    id="sec-cur-pass"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="w-full rounded-xl border border-oat-300 bg-white px-3 py-2 text-sm font-semibold text-espresso outline-none focus:border-sage-500"
+                  />
+                </div>
+              )}
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="sec-new-pass"
+                    className="mb-1 block text-xs font-extrabold text-espresso-muted"
+                  >
+                    New Password (6+ chars)
+                  </label>
+                  <input
+                    id="sec-new-pass"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={6}
+                    maxLength={100}
+                    required
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full rounded-xl border border-oat-300 bg-white px-3 py-2 text-sm font-semibold text-espresso outline-none focus:border-sage-500"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="sec-confirm-pass"
+                    className="mb-1 block text-xs font-extrabold text-espresso-muted"
+                  >
+                    Confirm New Password
+                  </label>
+                  <input
+                    id="sec-confirm-pass"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={6}
+                    maxLength={100}
+                    required
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    className="w-full rounded-xl border border-oat-300 bg-white px-3 py-2 text-sm font-semibold text-espresso outline-none focus:border-sage-500"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowPasswordForm(false)}
+                  className="rounded-xl px-3 py-1.5 text-xs font-bold text-espresso-soft hover:bg-oat-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={securityBusy}
+                  className="rounded-xl bg-sage-500 px-4 py-1.5 text-xs font-extrabold text-white hover:bg-sage-700 disabled:opacity-50"
+                >
+                  {securityBusy ? "Updating..." : "Update Password"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {showDeleteConfirm && (
+            <form
+              onSubmit={handleDeleteAccount}
+              className="mt-4 space-y-2.5 rounded-2xl border border-terracotta-500/40 bg-terracotta-100/70 p-3.5"
+            >
+              <div className="flex items-start gap-2 text-xs font-bold text-terracotta-700">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  This permanently deletes your profile, avatar, friends list, and private cafés.
+                  Past match logs will be anonymized. This cannot be undone.
+                </span>
+              </div>
+              {!data.isGuest && viewer?.hasPassword && (
+                <div>
+                  <label
+                    htmlFor="sec-del-pass"
+                    className="mb-1 block text-xs font-extrabold text-terracotta-700"
+                  >
+                    Enter your password
+                  </label>
+                  <input
+                    id="sec-del-pass"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={deletePassword}
+                    onChange={(e) => setDeletePassword(e.target.value)}
+                    className="w-full rounded-xl border border-terracotta-500/40 bg-white px-3 py-2 text-sm font-semibold text-espresso outline-none focus:border-terracotta-700"
+                  />
+                </div>
+              )}
+              <div>
+                <label
+                  htmlFor="sec-del-confirm"
+                  className="mb-1 block text-xs font-extrabold text-terracotta-700"
+                >
+                  Type DELETE to confirm
+                </label>
+                <input
+                  id="sec-del-confirm"
+                  type="text"
+                  autoComplete="off"
+                  placeholder="DELETE"
+                  required
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  className="w-full rounded-xl border border-terracotta-500/40 bg-white px-3 py-2 text-sm font-bold text-espresso outline-none focus:border-terracotta-700"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDeleteConfirm(false);
+                    setDeleteConfirmText("");
+                    setDeletePassword("");
+                  }}
+                  className="rounded-xl px-3 py-1.5 text-xs font-bold text-espresso-soft hover:bg-oat-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={securityBusy || deleteConfirmText.trim().toUpperCase() !== "DELETE"}
+                  className="rounded-xl bg-terracotta-500 px-4 py-1.5 text-xs font-extrabold text-white hover:bg-terracotta-700 disabled:opacity-50"
+                >
+                  {securityBusy ? "Deleting..." : "Permanently Delete Account"}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
     </div>
   );
 }
@@ -738,6 +1070,8 @@ export interface ProfileStatsModalProps {
   onCustomizeAvatar?: () => void;
   onJoinFriendCafe?: (presence: FriendPresenceDTO) => void;
   onOpenUpgradeModal?: () => void;
+  onAccountSignedOut?: () => void;
+  onAccountDeleted?: () => void;
   onClose: () => void;
 }
 
@@ -749,6 +1083,8 @@ export function ProfileStatsModal({
   onCustomizeAvatar,
   onJoinFriendCafe,
   onOpenUpgradeModal,
+  onAccountSignedOut,
+  onAccountDeleted,
   onClose,
 }: ProfileStatsModalProps) {
   return (
@@ -777,6 +1113,8 @@ export function ProfileStatsModal({
             onCustomizeAvatar={onCustomizeAvatar}
             onJoinFriendCafe={onJoinFriendCafe}
             onOpenUpgradeModal={onOpenUpgradeModal}
+            onAccountSignedOut={onAccountSignedOut}
+            onAccountDeleted={onAccountDeleted}
             onClose={onClose}
           />
         </div>
@@ -894,6 +1232,14 @@ export function ProfilePageClient() {
         }
         onJoinFriendCafe={handleJoinCafe}
         onOpenUpgradeModal={() => router.push("/cafe")}
+        onAccountSignedOut={() => {
+          setViewer(null);
+          router.push("/");
+        }}
+        onAccountDeleted={() => {
+          setViewer(null);
+          router.push("/");
+        }}
       />
 
       {showAvatarModal && viewer && (

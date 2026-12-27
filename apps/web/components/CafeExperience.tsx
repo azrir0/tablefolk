@@ -59,6 +59,7 @@ import {
   saveMyAvatar,
   submitPlayerReport,
   upgradeGuestAccount,
+  upgradeGuestWithGoogle,
   type ActiveGameRef,
 } from "@/lib/api";
 import { bgmEngine } from "@/lib/bgm";
@@ -68,6 +69,7 @@ import { AudioControlsPopover } from "./AudioControlsPopover";
 import { Dialog } from "./Dialog";
 import { FriendsModal } from "./FriendsModal";
 import { games } from "./GameShelf";
+import { GoogleSignInButton } from "./GoogleSignInButton";
 import { LeaderboardModal } from "./LeaderboardModal";
 import {
   MobileShortcutModal,
@@ -2045,6 +2047,22 @@ export function CafeExperience() {
                 Save Account
               </button>
             </form>
+            <GoogleSignInButton
+              mode="continue"
+              onCredential={async (credential) => {
+                setUpgradeError(null);
+                try {
+                  const res = await upgradeGuestWithGoogle(credential);
+                  markJustRegistered(res.profile.userId);
+                  setProfile(res.profile);
+                  setShowUpgradeModal(false);
+                  showToast("Account linked with Google! Welcome to TableFolk.");
+                } catch (err) {
+                  setUpgradeError((err as Error).message);
+                }
+              }}
+              onError={(msg) => setUpgradeError(msg)}
+            />
           </div>
         </Dialog>
       )}
@@ -2156,6 +2174,22 @@ export function CafeExperience() {
           onOpenUpgradeModal={
             profile?.isGuest ? () => setShowUpgradeModal(true) : undefined
           }
+          onAccountSignedOut={() => {
+            intentionalLeaveRef.current = true;
+            clearReconnectTimers();
+            void cafeRoomRef.current?.leave();
+            clearStoredToken();
+            setProfileModalUserId(null);
+            router.push("/");
+          }}
+          onAccountDeleted={() => {
+            intentionalLeaveRef.current = true;
+            clearReconnectTimers();
+            void cafeRoomRef.current?.leave();
+            clearStoredToken();
+            setProfileModalUserId(null);
+            router.push("/");
+          }}
           onClose={() => setProfileModalUserId(null)}
         />
       )}

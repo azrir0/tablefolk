@@ -194,6 +194,52 @@
 .primary-action:disabled { opacity: .75; }
 .entry-card :is(input,.entry-input) + .primary-action { margin-top: 18px; }
 .entry-error { color: #94351d; font-size: 14px; margin-block: 10px; overflow-wrap: anywhere; }
+.entry-success {
+  color: #1c503c;
+  background: #e6f4ec;
+  border: 1px solid #b5dcc4;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  margin-block: 10px;
+  overflow-wrap: anywhere;
+}
+.password-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+  margin-bottom: 6px;
+}
+.password-label-row label { margin: 0; }
+.forgot-link {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--pine);
+  background: transparent;
+  padding: 2px 0;
+}
+.forgot-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.oauth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 10px;
+  color: #846f59;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.oauth-divider::before,
+.oauth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #dfd4c0;
+}
 .entry-options { font-size: 14px; margin-top: 12px; color: #766455; flex-wrap: wrap; }
 .entry-options button { min-height: 42px; color: var(--pine); font-weight: 800; }
 .entry-options button:hover, .code-toggle:hover, .shelf-heading a:hover, .site-footer a:hover { text-decoration: underline; text-underline-offset: 3px; }

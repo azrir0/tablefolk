@@ -26,12 +26,20 @@ import {
 } from "@tablefolk/shared";
 import {
   AuthValidationError,
+  changeAccountPassword,
+  completePasswordReset,
   createGuestAccount,
+  deleteUserAccount,
+  getAuthProvidersConfig,
   getUserProfile,
   loginAccount,
   registerAccount,
+  requestPasswordReset,
+  revokeAllSessions,
+  signInWithGoogle,
   updateUserProfileAndAvatar,
   upgradeGuestToAccount,
+  upgradeGuestWithGoogle,
   verifyAuthToken,
 } from "../services/auth.js";
 import {
@@ -55,6 +63,12 @@ const authLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   maxRequests: 25,
   message: "Too many sign-in attempts. Please wait a few minutes.",
+});
+
+const passwordResetLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 8,
+  message: "Too many password reset requests. Please wait a few minutes.",
 });
 
 const privateCafeLimiter = createRateLimiter({
@@ -94,6 +108,30 @@ const LoginSchema = z.object({
 const UpgradeSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6).max(100),
+});
+
+const ForgotPasswordSchema = z.object({
+  email: z.string().email(),
+});
+
+const ResetPasswordSchema = z.object({
+  token: z.string().trim().min(16).max(256),
+  newPassword: z.string().min(6).max(100),
+});
+
+const ChangePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(100).optional(),
+  newPassword: z.string().min(6).max(100),
+});
+
+const DeleteAccountSchema = z.object({
+  confirmText: z.string().trim().min(1).max(20),
+  password: z.string().min(1).max(100).optional(),
+});
+
+const GoogleAuthSchema = z.object({
+  credential: z.string().trim().min(20).max(4096),
+  avatarConfig: AvatarConfigSchema.optional(),
 });
 
 const PrivateCafeCreateSchema = z.object({
@@ -210,6 +248,11 @@ export function createApiRouter(): Router {
 
   // --- Authentication ---
 
+  // Public provider capabilities (placed before strict authLimiter so page loads don't consume login quota)
+  router.get("/auth/providers", (_req, res) => {
+    res.json(getAuthProvidersConfig());
+  });
+
   router.use("/auth", authLimiter);
   router.use("/cafes/private", privateCafeLimiter);
   router.use("/reports", reportLimiter);
@@ -286,6 +329,126 @@ export function createApiRouter(): Router {
         parsed.data.password
       );
       res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 400);
+    }
+  });
+
+  router.post("/auth/google", async (req, res) => {
+    const parsed = GoogleAuthSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Missing Google sign-in credential." });
+      return;
+    }
+    try {
+      const result = await signInWithGoogle(
+        parsed.data.credential,
+        parsed.data.avatarConfig
+      );
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 401);
+    }
+  });
+
+  router.post("/auth/upgrade/google", async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    const parsed = GoogleAuthSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Missing Google sign-in credential." });
+      return;
+    }
+    try {
+      const result = await upgradeGuestWithGoogle(userId, parsed.data.credential);
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 400);
+    }
+  });
+
+  router.post("/auth/forgot-password", passwordResetLimiter, async (req, res) => {
+    const parsed = ForgotPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Please enter a valid email address." });
+      return;
+    }
+    try {
+      const result = await requestPasswordReset(parsed.data.email);
+      res.json({
+        ok: true,
+        emailDeliveryEnabled: result.emailDeliveryEnabled,
+        message: result.emailDeliveryEnabled
+          ? "If an account matches that email, a password reset link is on its way (valid for 30 minutes)."
+          : "Reset request recorded. Email delivery is not configured on this server yet (set RESEND_API_KEY on Render to send reset emails).",
+        ...(result.devResetUrl ? { devResetUrl: result.devResetUrl } : {}),
+      });
+    } catch (err) {
+      sendRouteError(res, err, 500);
+    }
+  });
+
+  router.post("/auth/reset-password", async (req, res) => {
+    const parsed = ResetPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "Provide a valid reset token and a new password (6+ characters).",
+      });
+      return;
+    }
+    try {
+      const result = await completePasswordReset(
+        parsed.data.token,
+        parsed.data.newPassword
+      );
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 400);
+    }
+  });
+
+  router.post("/auth/change-password", async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    const parsed = ChangePasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "New password must be at least 6 characters." });
+      return;
+    }
+    try {
+      const result = await changeAccountPassword(
+        userId,
+        parsed.data.newPassword,
+        parsed.data.currentPassword
+      );
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 400);
+    }
+  });
+
+  router.post("/auth/revoke-sessions", async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    try {
+      const result = await revokeAllSessions(userId);
+      res.json(result);
+    } catch (err) {
+      sendRouteError(res, err, 400);
+    }
+  });
+
+  router.delete("/auth/account", async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    const parsed = DeleteAccountSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Type "DELETE" to confirm account deletion.' });
+      return;
+    }
+    try {
+      await deleteUserAccount(userId, parsed.data.confirmText, parsed.data.password);
+      res.json({ ok: true });
     } catch (err) {
       sendRouteError(res, err, 400);
     }

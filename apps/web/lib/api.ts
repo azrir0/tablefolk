@@ -1,4 +1,5 @@
 import type {
+  AuthProvidersDTO,
   AvatarConfig,
   CafeInstanceSummaryDTO,
   FriendItemDTO,
@@ -171,6 +172,138 @@ export async function upgradeGuestAccount(
   );
   setStoredToken(res.token);
   return res;
+}
+
+let cachedAuthProviders: AuthProvidersDTO | null = null;
+
+export async function fetchAuthProviders(): Promise<AuthProvidersDTO> {
+  if (cachedAuthProviders) return cachedAuthProviders;
+  try {
+    const res = await apiFetch<AuthProvidersDTO>("/api/auth/providers");
+    cachedAuthProviders = res;
+    return res;
+  } catch {
+    const fallbackClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || null;
+    return {
+      google: {
+        enabled: Boolean(fallbackClientId),
+        clientId: fallbackClientId,
+      },
+      passwordReset: {
+        emailDeliveryEnabled: false,
+      },
+    };
+  }
+}
+
+export async function signInWithGoogle(
+  credential: string,
+  avatarConfig?: AvatarConfig
+): Promise<{ token: string; profile: UserProfileDTO; isNewUser: boolean }> {
+  const res = await apiFetch<{
+    token: string;
+    profile: UserProfileDTO;
+    isNewUser: boolean;
+  }>("/api/auth/google", {
+    method: "POST",
+    body: JSON.stringify({ credential, avatarConfig }),
+  });
+  setStoredToken(res.token);
+  return res;
+}
+
+export async function upgradeGuestWithGoogle(
+  credential: string
+): Promise<{ token: string; profile: UserProfileDTO }> {
+  const res = await apiFetch<{ token: string; profile: UserProfileDTO }>(
+    "/api/auth/upgrade/google",
+    {
+      method: "POST",
+      body: JSON.stringify({ credential }),
+    },
+    true
+  );
+  setStoredToken(res.token);
+  return res;
+}
+
+export async function requestPasswordReset(email: string): Promise<{
+  ok: boolean;
+  emailDeliveryEnabled: boolean;
+  message: string;
+  devResetUrl?: string;
+}> {
+  return apiFetch("/api/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function completePasswordReset(
+  token: string,
+  newPassword: string
+): Promise<{ token: string; profile: UserProfileDTO }> {
+  const res = await apiFetch<{ token: string; profile: UserProfileDTO }>(
+    "/api/auth/reset-password",
+    {
+      method: "POST",
+      body: JSON.stringify({ token, newPassword }),
+    }
+  );
+  setStoredToken(res.token);
+  return res;
+}
+
+export async function changeAccountPassword(
+  newPassword: string,
+  currentPassword?: string
+): Promise<{ token: string; profile: UserProfileDTO }> {
+  const res = await apiFetch<{ token: string; profile: UserProfileDTO }>(
+    "/api/auth/change-password",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        newPassword,
+        ...(currentPassword ? { currentPassword } : {}),
+      }),
+    },
+    true
+  );
+  setStoredToken(res.token);
+  return res;
+}
+
+export async function revokeAllSessions(): Promise<{
+  token: string;
+  profile: UserProfileDTO;
+}> {
+  const res = await apiFetch<{ token: string; profile: UserProfileDTO }>(
+    "/api/auth/revoke-sessions",
+    {
+      method: "POST",
+    },
+    true
+  );
+  setStoredToken(res.token);
+  return res;
+}
+
+export async function deleteMyAccount(
+  confirmText: string,
+  password?: string
+): Promise<void> {
+  await apiFetch<{ ok: boolean }>(
+    "/api/auth/account",
+    {
+      method: "DELETE",
+      body: JSON.stringify({
+        confirmText,
+        ...(password ? { password } : {}),
+      }),
+    },
+    true
+  );
+  clearStoredToken();
 }
 
 export async function fetchMyProfile(): Promise<UserProfileDTO> {

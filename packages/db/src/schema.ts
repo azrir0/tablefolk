@@ -15,6 +15,8 @@ export const users = pgTable("users", {
   email: text("email").unique(),
   passwordHash: text("password_hash"),
   supabaseUid: text("supabase_uid").unique(),
+  googleSub: text("google_sub").unique(),
+  tokenVersion: integer("token_version").notNull().default(1),
   isGuest: boolean("is_guest").notNull().default(true),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
@@ -149,4 +151,19 @@ export const friendships = pgTable(
     ),
     index("friendships_addressee_idx").on(table.addresseeId),
   ]
+);
+
+export const passwordResetTokens = pgTable(
+  "password_reset_tokens",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at").notNull(),
+    usedAt: timestamp("used_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("password_reset_tokens_user_id_idx").on(table.userId)]
 );
