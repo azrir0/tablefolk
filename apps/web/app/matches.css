@@ -433,6 +433,7 @@ button[aria-label="Send chat message"], button[aria-label="Close chat"] {
 }
 .match-toolbar[data-game="lantern-watch"].text-oat-50 { background: #202e43; }
 .match-toolbar[data-game="bistro-pass"].text-oat-50 { background: #213f38; }
+.match-toolbar[data-game="crowd-hunt"].text-oat-50 { background: #23394d; }
 .match-toolbar[data-game="chroma-flip"].text-oat-50 { background: #31263e; }
 .match-toolbar[data-game="grand-promenade"].text-oat-50 { background: #263d39; }
 .match-toolbar[data-game="sketch-relay"].text-oat-50 { background: #3c3043; }

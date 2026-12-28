@@ -1,0 +1,1019 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Client as ColyseusClient, type Room } from "colyseus.js";
+import {
+  ArrowLeft,
+  BookOpen,
+  Coffee,
+  Eye,
+  Heart,
+  Lock,
+  MessageCircle,
+  Search,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Trophy,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from "lucide-react";
+import type { GameResultSummary } from "@tablefolk/game-engine";
+import {
+  CROWD_QUICK_LINES,
+  type BlendActivity,
+  type CrowdClientAction,
+  type CrowdEvent,
+  type CrowdPrivateState,
+  type CrowdPublicState,
+} from "@tablefolk/game-crowd-hunt";
+import { WS_BASE_URL, getStoredToken } from "@/lib/api";
+import type { SupportedGameSlug } from "@/lib/gameTutorials";
+import { buildCrowdHuntGuide } from "@/lib/guides/crowd-hunt";
+import { soundEngine } from "@/lib/sound";
+import { CrowdHuntCanvas, type CrowdBurstFx } from "./CrowdHuntCanvas";
+import { GameStamp } from "./GameStamp";
+import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
+import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
+import { VoiceChatDock } from "./VoiceChatDock";
+
+interface CrowdHuntOverlayProps {
+  gameRoomId: string;
+  myUserId: string;
+  tutorialMode?: boolean;
+  onExitGame: (info?: { finished?: boolean; notice?: string }) => void;
+  onOpenTutorial: () => void;
+}
+
+interface GameChatEntry {
+  id: string;
+  senderUserId: string;
+  senderName: string;
+  message: string;
+  createdAt: string;
+}
+
+function formatSec(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m > 0 ? `${m}:${String(r).padStart(2, "0")}` : `${r}s`;
+}
+
+export function CrowdHuntOverlay({
+  gameRoomId,
+  myUserId,
+  tutorialMode = false,
+  onExitGame,
+  onOpenTutorial,
+}: CrowdHuntOverlayProps) {
+  const [disconnected, setDisconnected] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [publicState, setPublicState] = useState<CrowdPublicState | null>(null);
+  const [privateState, setPrivateState] = useState<CrowdPrivateState | null>(null);
+  const [isSpectator, setIsSpectator] = useState(false);
+  const [results, setResults] = useState<GameResultSummary | null>(null);
+  const [rematchStatus, setRematchStatus] = useState<{ votes: string[]; needed: number }>({
+    votes: [],
+    needed: 1,
+  });
+  const [showVictoryModal, setShowVictoryModal] = useState(true);
+  const [cameraMode, setCameraMode] = useState<"self" | "seeker" | "overview">("self");
+  const [toast, setToast] = useState<{ text: string; tone: "good" | "warn" | "info" } | null>(
+    null
+  );
+  const [bursts, setBursts] = useState<CrowdBurstFx[]>([]);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMessages, setChatMessages] = useState<GameChatEntry[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [unreadChat, setUnreadChat] = useState(0);
+  const [sprintHeldTouch, setSprintHeldTouch] = useState(false);
+
+  // Virtual touch joystick state
+  const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const joyVecRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  const joyOriginRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const keysRef = useRef<Set<string>>(new Set());
+  const sprintTouchRef = useRef(false);
+  const lastSentMoveRef = useRef<{ dx: number; dy: number; sprint: boolean }>({
+    dx: 0,
+    dy: 0,
+    sprint: false,
+  });
+
+  const roomRef = useRef<Room | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatOpenRef = useRef(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevPhaseRef = useRef<string>("");
+  const prevRoundRef = useRef<number>(1);
+  const burstIdRef = useRef(1);
+
+  useEffect(() => {
+    sprintTouchRef.current = sprintHeldTouch;
+  }, [sprintHeldTouch]);
+
+  useEffect(() => {
+    chatOpenRef.current = chatOpen;
+    if (chatOpen) {
+      setUnreadChat(0);
+      chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [chatOpen, chatMessages.length]);
+
+  const showNotice = useCallback(
+    (text: string, tone: "good" | "warn" | "info" = "info") => {
+      setToast({ text, tone });
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setToast(null), 3200);
+    },
+    []
+  );
+
+  const sendAction = useCallback((action: CrowdClientAction) => {
+    roomRef.current?.send("game.action", action);
+  }, []);
+
+  // Connect to Colyseus CrowdHuntRoom
+  useEffect(() => {
+    let active = true;
+    let finished = false;
+    const token = getStoredToken();
+    if (!token) {
+      setConnectError("Missing auth token — please return to the café.");
+      return;
+    }
+
+    const client = new ColyseusClient(WS_BASE_URL);
+    void client
+      .joinById(gameRoomId, { token })
+      .then((room) => {
+        if (!active) {
+          void room.leave();
+          return;
+        }
+        roomRef.current = room;
+
+        room.onMessage(
+          "game.state",
+          (payload: {
+            publicState: CrowdPublicState;
+            privateState: CrowdPrivateState | null;
+            isSpectator: boolean;
+            results?: GameResultSummary | null;
+            events?: CrowdEvent[];
+          }) => {
+            finished = payload.publicState.phase === "FINISHED";
+            setPublicState(payload.publicState);
+            setPrivateState(payload.privateState);
+            setIsSpectator(Boolean(payload.isSpectator));
+            setResults(payload.results ?? null);
+
+            // Reset camera back to self on fresh round
+            if (payload.publicState.roundNumber !== prevRoundRef.current) {
+              prevRoundRef.current = payload.publicState.roundNumber;
+              setCameraMode("self");
+            }
+            if (payload.publicState.phase === "FINISHED" && prevPhaseRef.current !== "FINISHED") {
+              setShowVictoryModal(true);
+            }
+            if (prevPhaseRef.current === "FINISHED" && payload.publicState.phase !== "FINISHED") {
+              setShowVictoryModal(false);
+              setRematchStatus({ votes: [], needed: 1 });
+              setCameraMode("self");
+            }
+            prevPhaseRef.current = payload.publicState.phase;
+
+            for (const ev of payload.events ?? []) {
+              if (ev.type === "HUNT_STARTED") {
+                soundEngine.playCountdownGo();
+                showNotice("Guard Post OPEN — Seekers are on the prowl!", "info");
+              } else if (ev.type === "HIDER_CAPTURED") {
+                soundEngine.playRepair();
+                const id = burstIdRef.current++;
+                setBursts((prev) => [
+                  ...prev.slice(-6),
+                  { id, x: ev.x, y: ev.y, tone: "capture", createdAt: performance.now() },
+                ]);
+                showNotice(`${ev.seekerName} jailed ${ev.hiderName}!`, "good");
+              } else if (ev.type === "FALSE_ARREST") {
+                soundEngine.playHazard();
+                const id = burstIdRef.current++;
+                setBursts((prev) => [
+                  ...prev.slice(-6),
+                  { id, x: ev.x, y: ev.y, tone: "miss", createdAt: performance.now() },
+                ]);
+                showNotice(
+                  `${ev.seekerName} grabbed an innocent guest! (${ev.strikesRemaining} Strikes left)`,
+                  "warn"
+                );
+              } else if (ev.type === "ROUND_ENDED") {
+                soundEngine.playTurnChime();
+              } else if (ev.type === "MATCH_FINISHED") {
+                soundEngine.playVictory();
+              }
+            }
+          }
+        );
+
+        room.onMessage("game.error", (err: { message: string }) => {
+          showNotice(err.message, "warn");
+        });
+
+        room.onMessage("game.chat", (entry: GameChatEntry) => {
+          setChatMessages((prev) => [...prev.slice(-60), entry]);
+          if (!chatOpenRef.current && entry.senderUserId !== myUserId) {
+            setUnreadChat((n) => n + 1);
+            soundEngine.playEmotePop();
+          }
+        });
+
+        room.onMessage("game.rematchUpdate", (rem: { votes: string[]; needed: number }) => {
+          setRematchStatus(rem);
+        });
+
+        room.onLeave(() => {
+          if (active) {
+            roomRef.current = null;
+            if (!finished) setDisconnected(true);
+          }
+        });
+      })
+      .catch((err) => {
+        if (active) {
+          setConnectError((err as Error).message || "Unable to connect to Crowd Hunt.");
+        }
+      });
+
+    return () => {
+      active = false;
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      void roomRef.current?.leave();
+      roomRef.current = null;
+    };
+  }, [retryCount, gameRoomId, myUserId, showNotice]);
+
+  // Real-time WASD / Arrow Keys + Blend (E) + Capture (Space) + Sprint (Shift)
+  const flushMovement = useCallback(() => {
+    if (isSpectator || !roomRef.current) return;
+    const keys = keysRef.current;
+    let dx = joyVecRef.current.dx;
+    let dy = joyVecRef.current.dy;
+
+    if (Math.hypot(dx, dy) < 0.1) {
+      dx = 0;
+      dy = 0;
+      if (keys.has("KeyW") || keys.has("ArrowUp")) dy -= 1;
+      if (keys.has("KeyS") || keys.has("ArrowDown")) dy += 1;
+      if (keys.has("KeyA") || keys.has("ArrowLeft")) dx -= 1;
+      if (keys.has("KeyD") || keys.has("ArrowRight")) dx += 1;
+      const m = Math.hypot(dx, dy);
+      if (m > 1) {
+        dx /= m;
+        dy /= m;
+      }
+    }
+
+    const sprint =
+      sprintTouchRef.current || keys.has("ShiftLeft") || keys.has("ShiftRight");
+
+    const prev = lastSentMoveRef.current;
+    if (
+      Math.abs(prev.dx - dx) > 0.04 ||
+      Math.abs(prev.dy - dy) > 0.04 ||
+      prev.sprint !== sprint
+    ) {
+      lastSentMoveRef.current = { dx, dy, sprint };
+      roomRef.current.send("game.action", {
+        type: "MOVE_INPUT",
+        dx: Math.round(dx * 100) / 100,
+        dy: Math.round(dy * 100) / 100,
+        sprint,
+      });
+    }
+  }, [isSpectator]);
+
+  useEffect(() => {
+    if (isSpectator) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.target as HTMLElement | null)?.closest?.(
+          "input,textarea,select,[contenteditable=true]"
+        )
+      ) {
+        return;
+      }
+      if (
+        [
+          "KeyW",
+          "KeyA",
+          "KeyS",
+          "KeyD",
+          "ArrowUp",
+          "ArrowDown",
+          "ArrowLeft",
+          "ArrowRight",
+          "ShiftLeft",
+          "ShiftRight",
+        ].includes(e.code)
+      ) {
+        e.preventDefault();
+        keysRef.current.add(e.code);
+        flushMovement();
+        return;
+      }
+      if (!e.repeat && e.code === "Space") {
+        e.preventDefault();
+        if (privateState?.myRole === "seeker") {
+          sendAction({ type: "CAPTURE" });
+        } else if (privateState?.myRole === "hider" && !privateState.myJailed) {
+          sendAction({ type: "BLEND_ACTION", activity: "auto" });
+        }
+      } else if (!e.repeat && e.code === "KeyE") {
+        e.preventDefault();
+        if (privateState?.myRole === "hider" && !privateState.myJailed) {
+          sendAction({ type: "BLEND_ACTION", activity: "auto" });
+        } else if (privateState?.myRole === "seeker") {
+          sendAction({ type: "CAPTURE" });
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (keysRef.current.delete(e.code)) {
+        flushMovement();
+      }
+    };
+
+    const onBlur = () => {
+      keysRef.current.clear();
+      joyVecRef.current = { dx: 0, dy: 0 };
+      setJoyKnob({ x: 0, y: 0 });
+      flushMovement();
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [flushMovement, isSpectator, privateState?.myJailed, privateState?.myRole, sendAction]);
+
+  // Periodic sync while holding sprint button on touch
+  useEffect(() => {
+    flushMovement();
+  }, [sprintHeldTouch, flushMovement]);
+
+  // Virtual touch joystick handlers
+  const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    joyOriginRef.current = { x: cx, y: cy, pointerId: e.pointerId };
+    updateJoy(e.clientX, e.clientY);
+  };
+
+  const updateJoy = (clientX: number, clientY: number) => {
+    const origin = joyOriginRef.current;
+    if (!origin) return;
+    const maxR = 34;
+    let dx = clientX - origin.x;
+    let dy = clientY - origin.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
+    setJoyKnob({ x: dx, y: dy });
+    joyVecRef.current = { dx: dx / maxR, dy: dy / maxR };
+    flushMovement();
+  };
+
+  const handleJoyMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!joyOriginRef.current || joyOriginRef.current.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    updateJoy(e.clientX, e.clientY);
+  };
+
+  const handleJoyUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!joyOriginRef.current || joyOriginRef.current.pointerId !== e.pointerId) return;
+    joyOriginRef.current = null;
+    setJoyKnob({ x: 0, y: 0 });
+    joyVecRef.current = { dx: 0, dy: 0 };
+    flushMovement();
+  };
+
+  const toggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    soundEngine.setMuted(!next);
+  };
+
+  const handleSendChat = (text: string, isQuickChat = false) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    roomRef.current?.send("game.chat", { message: trimmed, isQuickChat });
+    if (!isQuickChat) setChatInput("");
+  };
+
+  const guideModel = useMemo(() => {
+    if (!publicState || !privateState) return null;
+    return buildCrowdHuntGuide({
+      phase: publicState.phase,
+      roundNumber: publicState.roundNumber,
+      totalRounds: publicState.totalRounds,
+      venueName: publicState.venueName,
+      myRole: privateState.myRole,
+      myJailed: privateState.myJailed,
+      myActivity: privateState.myActivity,
+      strikesRemaining: publicState.strikesRemaining,
+      maxStrikes: publicState.maxStrikes,
+      hidersJailed: publicState.hidersJailed,
+      hidersTotal: publicState.hidersTotal,
+    });
+  }, [publicState, privateState]);
+
+  if (connectError) {
+    return (
+      <div className="fixed inset-0 z-40 flex items-center justify-center bg-espresso/75 p-4 backdrop-blur-sm">
+        <div className="w-full max-w-md rounded-3xl border-2 border-oat-300 bg-oat-50 p-6 text-center shadow-cozy">
+          <Search className="mx-auto h-10 w-10 text-terracotta-500" />
+          <h2 className="mt-3 font-display text-xl font-bold text-espresso">
+            Crowd Hunt Connection Lost
+          </h2>
+          <p className="mt-1 text-sm text-espresso-soft">{connectError}</p>
+          <button
+            type="button"
+            onClick={() => onExitGame({ finished: false })}
+            className="mt-4 rounded-2xl bg-espresso px-5 py-2.5 text-sm font-bold text-oat-50 shadow-sm hover:brightness-110"
+          >
+            Return to Sunlit Oak Café
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!publicState) {
+    return (
+      <div className="fixed inset-0 z-40 flex items-center justify-center bg-espresso/75 p-4 backdrop-blur-sm">
+        <div className="flex items-center gap-3 rounded-3xl border-2 border-amberwarm-400/70 bg-oat-50 px-6 py-4 text-espresso shadow-cozy">
+          <Search className="h-6 w-6 animate-bounce text-terracotta-500" />
+          <span className="font-display text-sm font-bold">
+            Setting up the crowd and disguises...
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  const isFinished = publicState.phase === "FINISHED";
+  const myRole = privateState?.myRole ?? "hider";
+  const myJailed = Boolean(privateState?.myJailed);
+  const canControl =
+    !isSpectator && (publicState.phase === "HEAD_START" || publicState.phase === "HUNTING");
+
+  const blendLabel =
+    privateState?.nearbyActivityKind === "sit"
+      ? "Sit"
+      : privateState?.nearbyActivityKind === "sip"
+        ? "Sip"
+        : privateState?.nearbyActivityKind === "browse"
+          ? "Browse"
+          : privateState?.nearbyActivityKind === "wave"
+            ? "Wave"
+            : privateState?.myActivity && privateState.myActivity !== "none"
+              ? "Stand Up"
+              : "Blend";
+
+  const cycleCamera = () => {
+    setCameraMode((cur) =>
+      cur === "self" ? "seeker" : cur === "seeker" ? "overview" : "self"
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-oat-100 text-espresso">
+      {disconnected && (
+        <ConnectionLost
+          retry={() => {
+            setDisconnected(false);
+            setPublicState(null);
+            setRetryCount((c) => c + 1);
+          }}
+          leave={() => onExitGame({ finished: false })}
+        />
+      )}
+
+      {/* ================= TOP CROWD HUNT HUD ================= */}
+      <header
+        data-game="crowd-hunt"
+        data-tour="ch-hud"
+        className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-amberwarm-400/50 bg-gradient-to-r from-[#23394D] via-[#2F4C66] to-[#23394D] px-3 py-2 text-oat-50 shadow-md short:flex-nowrap short:px-2.5 short:py-1"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <GameStamp slug="crowd-hunt" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="whitespace-nowrap font-display text-sm font-bold text-amberwarm-100 sm:text-base short:text-xs">
+                Crowd Hunt
+              </span>
+              <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-oat-50">
+                R{publicState.roundNumber}/{publicState.totalRounds} · {publicState.venueName}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Center Status: Timer + Strikes + Jailed */}
+        <div className="flex flex-wrap items-center gap-2 short:flex-nowrap short:gap-1.5">
+          {/* Phase Countdown */}
+          <div
+            className={`rounded-xl border px-2.5 py-1 font-mono text-xs font-black short:px-2 short:py-0.5 short:text-[10.5px] ${
+              publicState.phase === "HEAD_START"
+                ? "animate-pulse border-amberwarm-400 bg-amberwarm-400/25 text-amberwarm-100"
+                : publicState.phase === "HUNTING" && publicState.phaseRemainingMs <= 15_000
+                  ? "animate-pulse border-rose-400 bg-rose-600/40 text-white"
+                  : "border-white/15 bg-black/25 text-white"
+            }`}
+          >
+            {publicState.phase === "HEAD_START"
+              ? `Hide! ${formatSec(publicState.phaseRemainingMs)}`
+              : publicState.phase === "HUNTING"
+                ? `Hunt · ${formatSec(publicState.phaseRemainingMs)}`
+                : publicState.phase === "ROUND_END"
+                  ? `Next · ${formatSec(publicState.phaseRemainingMs)}`
+                  : "Finished"}
+          </div>
+
+          {/* 5 Shared Seeker Strikes */}
+          <div
+            data-tour="ch-strikes"
+            title={`Seeker Strikes Left: ${publicState.strikesRemaining}/${publicState.maxStrikes}`}
+            className={`flex items-center gap-0.5 rounded-xl border px-2 py-1 short:px-1.5 short:py-0.5 ${
+              publicState.strikesRemaining <= 2
+                ? "animate-pulse border-rose-400/80 bg-rose-700/45"
+                : "border-white/15 bg-black/25"
+            }`}
+          >
+            <span className="mr-1 hidden text-[9.5px] font-extrabold uppercase tracking-wider text-oat-200 sm:inline">
+              Strikes
+            </span>
+            {Array.from({ length: publicState.maxStrikes }, (_, i) => {
+              const alive = i < publicState.strikesRemaining;
+              return (
+                <Heart
+                  key={i}
+                  className={`h-3.5 w-3.5 short:h-3 short:w-3 ${
+                    alive ? "fill-rose-400 text-rose-300" : "fill-transparent text-white/25"
+                  }`}
+                />
+              );
+            })}
+          </div>
+
+          {/* Jailed Counter */}
+          <div className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-black/25 px-2 py-1 text-[11px] font-extrabold text-oat-50 short:px-1.5 short:py-0.5 short:text-[10px]">
+            <Lock className="h-3 w-3 text-amberwarm-400" />
+            Jailed {publicState.hidersJailed}/{publicState.hidersTotal}
+          </div>
+        </div>
+
+        {/* Right Controls */}
+        <div className="flex shrink-0 items-center gap-1.5 short:gap-1">
+          <button
+            type="button"
+            onClick={onOpenTutorial}
+            title="Crowd Hunt Rules"
+            className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 hover:bg-white/20"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-amberwarm-400" />
+            <span className="hidden md:inline short:hidden">Rules</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleSound}
+            title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
+            className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20"
+          >
+            {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5 text-rose-300" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setChatOpen((v) => !v)}
+            title="Venue Chat"
+            className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20"
+          >
+            <MessageCircle className="h-3.5 w-3.5" />
+            {unreadChat > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
+                {unreadChat}
+              </span>
+            )}
+          </button>
+
+          <VoiceChatDock />
+
+          <LeaveMatchButton
+            type="button"
+            active={!isSpectator && !isFinished}
+            practice={tutorialMode}
+            onLeave={() => onExitGame({ finished: isFinished })}
+            className="inline-flex items-center gap-1 rounded-xl bg-oat-100/15 px-2 py-1 text-[11px] font-bold text-oat-50 hover:bg-terracotta-500"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline short:hidden">Café</span>
+          </LeaveMatchButton>
+        </div>
+      </header>
+
+      {/* Floating Event Toast */}
+      {toast && (
+        <div
+          className={`pointer-events-none fixed left-1/2 top-16 z-50 -translate-x-1/2 rounded-2xl border px-4 py-2 text-xs font-extrabold shadow-cozy ${
+            toast.tone === "good"
+              ? "border-sage-300 bg-sage-700 text-white"
+              : toast.tone === "warn"
+                ? "border-rose-300 bg-terracotta-700 text-white"
+                : "border-amberwarm-400 bg-espresso text-amberwarm-100"
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
+
+      {/* ================= MAIN TOP-DOWN CROWD ARENA ================= */}
+      <main className="relative flex min-h-0 flex-1 flex-col gap-2 bg-gradient-to-b from-[#2A1F1A] to-[#1F1714] p-2 sm:p-2.5 short:gap-1 short:p-1.5">
+        <div className="relative min-h-0 flex-1">
+          <CrowdHuntCanvas
+            publicState={publicState}
+            privateState={privateState}
+            isSpectator={isSpectator}
+            cameraMode={cameraMode}
+            bursts={bursts}
+            onClickCaptureTarget={(actorId) =>
+              sendAction({ type: "CAPTURE", targetActorId: actorId })
+            }
+          />
+
+          {/* Top-Left Compact Role Pill Overlay */}
+          {!isSpectator && privateState && (
+            <div className="pointer-events-none absolute left-2.5 top-2.5 z-20 flex flex-wrap items-center gap-1.5">
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-extrabold shadow-md ${
+                  myRole === "seeker"
+                    ? "border-amberwarm-400 bg-[#23394D]/95 text-amberwarm-100"
+                    : myJailed
+                      ? "border-terracotta-500 bg-terracotta-700/95 text-white"
+                      : "border-sage-300 bg-sage-700/95 text-white"
+                }`}
+              >
+                {myRole === "seeker" ? (
+                  <>
+                    <ShieldAlert className="h-3.5 w-3.5 text-amberwarm-400" />
+                    SEEKER · Spot real guests &amp; Capture!
+                  </>
+                ) : myJailed ? (
+                  <>
+                    <Lock className="h-3.5 w-3.5" />
+                    JAILED · Locked until round ends
+                  </>
+                ) : (
+                  <>
+                    <Coffee className="h-3.5 w-3.5 text-amberwarm-100" />
+                    HIDER · Act like an NPC to survive!
+                  </>
+                )}
+              </div>
+
+              {myJailed && (
+                <button
+                  type="button"
+                  onClick={cycleCamera}
+                  className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-amberwarm-400 bg-oat-50/95 px-2.5 py-1 text-[11px] font-black text-espresso shadow-md hover:bg-amberwarm-100"
+                >
+                  <Eye className="h-3.5 w-3.5 text-terracotta-700" />
+                  Cam: {cameraMode === "self" ? "My Cell" : cameraMode === "seeker" ? "Seeker" : "Full Map"}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Round-End Identity Reveal Banner */}
+          {publicState.phase === "ROUND_END" && publicState.lastRoundSummary && (
+            <div className="pointer-events-none absolute inset-x-3 top-14 z-30 mx-auto max-w-lg rounded-3xl border-2 border-amberwarm-400 bg-oat-50/95 p-3.5 text-center shadow-cozy">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-espresso px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-amberwarm-100">
+                <Sparkles className="h-3 w-3 text-amberwarm-400" />
+                Round {publicState.lastRoundSummary.roundNumber} Reveal
+              </div>
+              <h2 className="mt-1 font-display text-lg font-extrabold text-espresso">
+                {publicState.lastRoundSummary.winner === "seekers"
+                  ? "Seekers Cleared the Crowd!"
+                  : publicState.lastRoundSummary.reason === "out_of_strikes"
+                    ? "Seekers Out of Strikes — Hiders Win!"
+                    : "Time Up — Hiders Escaped!"}
+              </h2>
+              <p className="mt-0.5 text-xs font-semibold text-espresso-soft">
+                All disguised Hiders are revealed on the map!{" "}
+                {publicState.roundNumber < publicState.totalRounds
+                  ? `Next venue & rotated Seekers in ${formatSec(publicState.phaseRemainingMs)}...`
+                  : "Calculating final standings..."}
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* ================= BOTTOM CONTROLS DOCK (JOYSTICK + ACTIONS) ================= */}
+        {!isSpectator && privateState && (
+          <div
+            data-tour="ch-controls"
+            className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-oat-300/35 bg-oat-50/95 px-3 py-2 shadow-cozy short:py-1"
+          >
+            {/* Left: Touch Virtual Joystick + Desktop Hint */}
+            <div className="flex items-center gap-3">
+              <div
+                onPointerDown={handleJoyDown}
+                onPointerMove={handleJoyMove}
+                onPointerUp={handleJoyUp}
+                onPointerCancel={handleJoyUp}
+                style={{ touchAction: "none" }}
+                aria-label="Move joystick"
+                className="relative flex h-16 w-16 shrink-0 touch-none items-center justify-center rounded-full border-2 border-oat-300 bg-oat-200/90 shadow-inner sm:h-14 sm:w-14 short:h-12 short:w-12"
+              >
+                <div
+                  className="h-7 w-7 rounded-full border-2 border-espresso/30 bg-espresso text-oat-50 shadow-md"
+                  style={{
+                    transform: `translate3d(${joyKnob.x}px, ${joyKnob.y}px, 0)`,
+                  }}
+                />
+              </div>
+              <div className="hidden sm:block">
+                <div className="text-[11px] font-black text-espresso">
+                  Move: WASD / Arrows
+                </div>
+                <div className="text-[10px] font-semibold text-espresso-muted">
+                  {myRole === "seeker"
+                    ? "Space or click guest to Capture · Shift to Sprint"
+                    : myJailed
+                      ? "Stroll inside Jail or switch Watch Cam!"
+                      : "E / Space to Blend · Shift to Sprint"}
+                </div>
+              </div>
+            </div>
+
+            {/* Center: Mini Scoreboard Strip (Desktop) */}
+            <div className="hidden items-center gap-1.5 lg:flex">
+              {publicState.scoreboard.slice(0, 6).map((row) => (
+                <div
+                  key={row.userId}
+                  className={`rounded-xl border px-2 py-1 text-[10.5px] font-extrabold ${
+                    row.userId === myUserId
+                      ? "border-amberwarm-400 bg-amberwarm-100 text-espresso"
+                      : "border-oat-300 bg-white text-espresso-soft"
+                  }`}
+                >
+                  <span className="truncate">{row.displayName.split(" ")[0]}</span>
+                  <span className="ml-1 font-mono text-espresso">{row.score}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Right: Tactile Action Buttons */}
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              {!myJailed && (
+                <button
+                  type="button"
+                  disabled={!canControl}
+                  onPointerDown={() => setSprintHeldTouch(true)}
+                  onPointerUp={() => setSprintHeldTouch(false)}
+                  onPointerLeave={() => setSprintHeldTouch(false)}
+                  onPointerCancel={() => setSprintHeldTouch(false)}
+                  className={`flex flex-col items-center justify-center rounded-2xl border-2 px-3 py-1.5 text-xs font-black transition active:scale-95 ${
+                    sprintHeldTouch
+                      ? "border-amberwarm-400 bg-amberwarm-400 text-espresso shadow-inner"
+                      : "border-oat-300 bg-white text-espresso hover:bg-amberwarm-100"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <Zap className="h-3.5 w-3.5 text-amberwarm-600" /> Sprint
+                  </span>
+                  <div className="mt-1 h-1.5 w-12 overflow-hidden rounded-full bg-oat-200">
+                    <div
+                      className="h-full rounded-full bg-amberwarm-400 transition-all"
+                      style={{ width: `${privateState.mySprintEnergy}%` }}
+                    />
+                  </div>
+                </button>
+              )}
+
+              {myRole === "seeker" ? (
+                <button
+                  type="button"
+                  disabled={
+                    publicState.phase !== "HUNTING" || privateState.myCaptureCooldownMs > 0
+                  }
+                  onClick={() => sendAction({ type: "CAPTURE" })}
+                  className="inline-flex items-center gap-1.5 rounded-2xl bg-terracotta-500 px-4 py-3 font-display text-sm font-black text-white shadow-md transition hover:bg-terracotta-700 active:scale-95 disabled:opacity-45 short:px-3 short:py-2 short:text-xs"
+                >
+                  <Search className="h-4 w-4" />
+                  {publicState.phase === "HEAD_START"
+                    ? `Wait ${formatSec(publicState.phaseRemainingMs)}`
+                    : privateState.myCaptureCooldownMs > 0
+                      ? "Recover..."
+                      : "Capture (Space)"}
+                </button>
+              ) : myJailed ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={cycleCamera}
+                    className="inline-flex items-center gap-1 rounded-2xl bg-espresso px-3.5 py-2.5 text-xs font-extrabold text-amberwarm-100 shadow-sm hover:brightness-110"
+                  >
+                    <Eye className="h-3.5 w-3.5" /> Watch Cam
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => sendAction({ type: "EMOTE_BUBBLE", text: "Let me out! 🔒" })}
+                    className="rounded-2xl border border-oat-300 bg-white px-3 py-2.5 text-xs font-extrabold text-espresso hover:bg-oat-200"
+                  >
+                    Emote
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!canControl}
+                    onClick={() => sendAction({ type: "BLEND_ACTION", activity: "auto" })}
+                    className={`inline-flex items-center gap-1.5 rounded-2xl px-4 py-3 font-display text-sm font-black text-white shadow-md transition active:scale-95 short:px-3 short:py-2 short:text-xs ${
+                      privateState.myActivity !== "none"
+                        ? "bg-amberwarm-600 hover:brightness-110"
+                        : "bg-sage-500 hover:bg-sage-700"
+                    }`}
+                  >
+                    <Coffee className="h-4 w-4" />
+                    {blendLabel} (E)
+                  </button>
+                  <div className="hidden items-center gap-1 md:flex">
+                    {(["sit", "sip", "browse", "wave"] as const).map((act) => (
+                      <button
+                        key={act}
+                        type="button"
+                        disabled={!canControl}
+                        onClick={() =>
+                          sendAction({
+                            type: "BLEND_ACTION",
+                            activity: act as Exclude<BlendActivity, "none">,
+                          })
+                        }
+                        className={`rounded-xl border px-2 py-1.5 text-[10.5px] font-extrabold capitalize transition ${
+                          privateState.myActivity === act
+                            ? "border-sage-500 bg-sage-100 text-sage-700"
+                            : "border-oat-300 bg-white text-espresso hover:bg-oat-200"
+                        }`}
+                      >
+                        {act}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* ================= CHAT DRAWER ================= */}
+      {chatOpen && (
+        <div className="fixed bottom-3 right-3 z-50 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-espresso/25 bg-oat-50 shadow-cozy">
+          <div className="flex items-center justify-between border-b border-oat-200 bg-espresso px-3.5 py-2 text-oat-50">
+            <span className="font-display text-xs font-bold">Crowd Hunt Chat</span>
+            <button
+              type="button"
+              aria-label="Close chat"
+              onClick={() => setChatOpen(false)}
+              className="rounded-lg p-1 hover:bg-white/15"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex-1 space-y-1.5 overflow-y-auto p-3 text-xs">
+            {chatMessages.length === 0 ? (
+              <p className="text-center text-espresso-muted">
+                Drop a quick bluff or taunt below!
+              </p>
+            ) : (
+              chatMessages.map((m) => (
+                <div key={m.id} className="rounded-xl bg-oat-100 px-2.5 py-1.5">
+                  <span className="font-extrabold text-terracotta-700">{m.senderName}: </span>
+                  <span className="text-espresso">{m.message}</span>
+                </div>
+              ))
+            )}
+            <div ref={chatEndRef} />
+          </div>
+          <div className="flex gap-1 overflow-x-auto border-t border-oat-200 bg-oat-100/80 px-2 py-1.5">
+            {CROWD_QUICK_LINES.slice(0, 4).map((line) => (
+              <button
+                key={line}
+                type="button"
+                onClick={() => handleSendChat(line, true)}
+                className="shrink-0 rounded-lg bg-white px-2 py-1 text-[10px] font-bold text-espresso shadow-sm hover:bg-amberwarm-100"
+              >
+                {line}
+              </button>
+            ))}
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSendChat(chatInput, false);
+            }}
+            className="flex items-center gap-1.5 border-t border-oat-200 bg-white p-2"
+          >
+            <input
+              aria-label="Chat message"
+              type="text"
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder="Say something..."
+              maxLength={200}
+              className="min-w-0 flex-1 rounded-xl bg-oat-100 px-3 py-1.5 text-xs outline-none"
+            />
+            <button
+              type="submit"
+              aria-label="Send chat"
+              className="rounded-xl bg-espresso p-1.5 text-amberwarm-100 hover:brightness-110"
+            >
+              <Send className="h-3.5 w-3.5" />
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* ================= FINAL 3-ROUND RESULTS MODAL ================= */}
+      {isFinished && showVictoryModal && results && (
+        <MatchResults
+          slug={"crowd-hunt" as unknown as SupportedGameSlug}
+          title={results.winningTeam === "Shared Crown" ? "Shared Crown!" : `${results.winningTeam} Wins!`}
+          summary={results.headline}
+          inspectLabel="Inspect Venue"
+          onInspect={() => setShowVictoryModal(false)}
+          rows={results.players.map((p) => {
+            const row = publicState.scoreboard.find((s) => s.userId === p.userId);
+            return {
+              id: p.userId,
+              name: p.displayName,
+              winner: p.isWinner,
+              score: `${p.score} pts`,
+              detail: p.roleLabel ?? "",
+              breakdown: {
+                Captures: row?.captures ?? 0,
+                Escapes: row?.escapes ?? 0,
+                "Survival (s)": row?.survivalSec ?? 0,
+                "False Arrests": row?.falseArrests ?? 0,
+              },
+            };
+          })}
+          myUserId={myUserId}
+          isSpectator={isSpectator}
+          votes={rematchStatus.votes}
+          needed={rematchStatus.needed}
+          onRematch={() => roomRef.current?.send("game.rematch")}
+          onExit={() => onExitGame({ finished: true })}
+        />
+      )}
+
+      {/* ================= LIVE GUIDED TUTORIAL COACH ================= */}
+      {tutorialMode && !isSpectator && guideModel && (
+        <GuidedTutorialCoach
+          model={guideModel}
+          onOpenRules={onOpenTutorial}
+          onExitTutorial={() => onExitGame({ finished: isFinished })}
+        />
+      )}
+
+      {/* Reopen results button if inspecting */}
+      {isFinished && !showVictoryModal && results && (
+        <button
+          type="button"
+          onClick={() => setShowVictoryModal(true)}
+          className="fixed bottom-20 right-4 z-40 inline-flex items-center gap-1.5 rounded-2xl bg-espresso px-4 py-2.5 text-xs font-extrabold text-amberwarm-100 shadow-cozy hover:brightness-110"
+        >
+          <Trophy className="h-4 w-4 text-amberwarm-400" /> Show Final Results
+        </button>
+      )}
+    </div>
+  );
+}

@@ -46,6 +46,8 @@ interface TableLobbyDrawerProps {
     bistroMode: "cozy" | "chaos";
     skilletMode: "coop" | "versus";
     skilletShiftSeconds: 120 | 180;
+    crowdRounds?: 1 | 3;
+    crowdHuntSeconds?: 90 | 105 | 120;
   }) => void;
   onResumeGame?: (gameRoomId: string) => void;
   onShareInvite?: () => void;
@@ -90,6 +92,8 @@ export function TableLobbyDrawer({
   const [bistroMode, setBistroMode] = useState<"cozy" | "chaos">("cozy");
   const [skilletMode, setSkilletMode] = useState<"coop" | "versus">("coop");
   const [skilletShiftSeconds, setSkilletShiftSeconds] = useState<120 | 180>(120);
+  const [crowdRounds, setCrowdRounds] = useState<1 | 3>(3);
+  const [crowdHuntSeconds, setCrowdHuntSeconds] = useState<90 | 105 | 120>(105);
   const [turnSeconds, setTurnSeconds] = useState<30 | 45 | 60 | 90>(45);
   const [mysteryRoles, setMysteryRoles] = useState(false);
 
@@ -110,6 +114,7 @@ export function TableLobbyDrawer({
   const isSketchRelay = slug === "sketch-relay";
   const isBistroPass = slug === "bistro-pass";
   const isSkilletRush = slug === "skillet-rush";
+  const isCrowdHunt = slug === "crowd-hunt";
   const isLanternWatch = slug === "lantern-watch";
   const isDawnspire = slug === "dawnspire";
   const isHarborreach = slug === "harborreach";
@@ -254,7 +259,56 @@ export function TableLobbyDrawer({
 
             {/* Game-Specific Settings */}
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-              {isSkilletRush ? (
+              {isCrowdHunt ? (
+                <>
+                  <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                    {(
+                      [
+                        [3, "3-Round Rotation"],
+                        [1, "Quick 1 Rd"],
+                      ] as const
+                    ).map(([r, label]) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setCrowdRounds(r)}
+                        className={`rounded-md px-2.5 py-1 ${
+                          crowdRounds === r
+                            ? "bg-[#264E68] text-white"
+                            : "text-espresso-soft"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
+                    {(
+                      [
+                        [90, "90s"],
+                        [105, "105s"],
+                        [120, "120s"],
+                      ] as const
+                    ).map(([sec, label]) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setCrowdHuntSeconds(sec)}
+                        className={`rounded-md px-2 py-1 ${
+                          crowdHuntSeconds === sec
+                            ? "bg-amberwarm-600 text-white"
+                            : "text-espresso-soft"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="rounded-lg bg-oat-200/80 px-2 py-1 text-[10px] font-extrabold text-espresso">
+                    {occupied.length >= 6 ? "2 Seekers" : "1 Seeker"} · 5 Strikes
+                  </span>
+                </>
+              ) : isSkilletRush ? (
                 <>
                   <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
                     {(
@@ -575,7 +629,7 @@ export function TableLobbyDrawer({
                 </div>
               )}
 
-              {!isSkilletRush && !isBistroPass && !isSketchRelay && (
+              {!isCrowdHunt && !isSkilletRush && !isBistroPass && !isSketchRelay && (
                 <select
                   aria-label="Time per turn"
                   value={turnSeconds}
@@ -651,10 +705,14 @@ export function TableLobbyDrawer({
                     bistroMode,
                     skilletMode,
                     skilletShiftSeconds,
+                    crowdRounds,
+                    crowdHuntSeconds,
                   })
                 }
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-2.5 font-display text-sm font-bold text-white shadow-sm transition disabled:bg-oat-300 disabled:text-espresso-muted short:py-1.5 short:text-xs ${
-                  isSkilletRush
+                  isCrowdHunt
+                    ? "bg-[#264E68] hover:brightness-110"
+                    : isSkilletRush
                     ? "bg-[#D94826] hover:brightness-110"
                     : isBistroPass
                     ? "bg-[#C85A32] hover:brightness-110"

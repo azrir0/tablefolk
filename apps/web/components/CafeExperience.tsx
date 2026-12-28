@@ -89,6 +89,7 @@ import {
 } from "./GameIcons";
 import { BistroPassOverlay } from "./BistroPassOverlay";
 import { ChromaFlipOverlay } from "./ChromaFlipOverlay";
+import { CrowdHuntOverlay } from "./CrowdHuntOverlay";
 import { DawnspireOverlay } from "./DawnspireOverlay";
 import { GildedDeedsOverlay } from "./GildedDeedsOverlay";
 import { GrandPromenadeOverlay } from "./GrandPromenadeOverlay";
@@ -2346,6 +2347,14 @@ export function CafeExperience() {
               speakingUserIds={speakingUserIds}
               onVoiceChannelChange={setVoiceChannelOverride}
               onOpenTutorial={openRulesFor("skillet-rush")}
+            />
+          );
+        }
+        if (activeGame.gameSlug === "crowd-hunt") {
+          return (
+            <CrowdHuntOverlay
+              {...commonProps}
+              onOpenTutorial={openRulesFor("crowd-hunt")}
             />
           );
         }

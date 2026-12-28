@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
     "@tablefolk/cafe-engine",
     "@tablefolk/game-bistro-pass",
     "@tablefolk/game-chroma-flip",
+    "@tablefolk/game-crowd-hunt",
     "@tablefolk/game-dawnspire",
     "@tablefolk/game-engine",
     "@tablefolk/game-gilded-deeds",

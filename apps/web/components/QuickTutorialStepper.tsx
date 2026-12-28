@@ -1766,6 +1766,60 @@ function StepInteractiveStage({ visualId }: { visualId: QuickTourVisualId }) {
           </div>
         </div>
       );
+
+    /* ========================= CROWD HUNT ========================= */
+    case "ch-crowd":
+      return (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#264E68]/40 bg-gradient-to-r from-[#1D354A] to-[#2B5876] p-3.5 text-oat-50">
+          <div className="flex items-center gap-2.5">
+            <GameIcon name="game-crowd" className="h-9 w-9 shrink-0" />
+            <div className="text-left">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amberwarm-100">
+                7s Head Start · 35+ Lively NPCs
+              </div>
+              <div className="font-display text-sm font-black">
+                Random Shared Guest Disguises!
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+
+    case "ch-blend":
+      return (
+        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-oat-300 bg-oat-100 p-3 text-left">
+          <div className="rounded-xl bg-white p-2 shadow-sm">
+            <div className="text-[11px] font-extrabold text-sage-700">Hiders · Press E</div>
+            <div className="text-[10px] font-semibold text-espresso-soft">Sit, Sip, Browse, or Wave like NPCs!</div>
+          </div>
+          <div className="rounded-xl bg-white p-2 shadow-sm">
+            <div className="text-[11px] font-extrabold text-[#264E68]">Seekers · Pure Eye</div>
+            <div className="text-[10px] font-semibold text-espresso-soft">Spot weird turns &amp; sudden sprints!</div>
+          </div>
+        </div>
+      );
+
+    case "ch-jail":
+      return (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-terracotta-500/40 bg-terracotta-100/70 p-3 text-left">
+          <div>
+            <div className="text-xs font-black text-terracotta-700">5 Shared Strikes · Locked Jail Cell</div>
+            <div className="text-[10.5px] font-semibold text-espresso-soft">
+              Real Hiders warp straight to Jail (Watch Cam inside). Wrong NPC grabs cost 1 Strike!
+            </div>
+          </div>
+        </div>
+      );
+
+    case "ch-venues":
+      return (
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-oat-300 bg-oat-100 p-2.5 text-left text-[10.5px] font-extrabold text-espresso">
+          <div className="rounded-xl bg-white px-2.5 py-1.5 shadow-sm">Grand Bistro &amp; Patio</div>
+          <div className="rounded-xl bg-white px-2.5 py-1.5 shadow-sm">Sunlit Library</div>
+          <div className="rounded-xl bg-white px-2.5 py-1.5 shadow-sm">Night Market Plaza</div>
+          <div className="rounded-xl bg-white px-2.5 py-1.5 shadow-sm">Botanical Art Gallery</div>
+        </div>
+      );
   }
 }
 

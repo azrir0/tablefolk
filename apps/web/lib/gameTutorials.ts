@@ -14,7 +14,8 @@ export type SupportedGameSlug =
   | "chroma-flip"
   | "sketch-relay"
   | "bistro-pass"
-  | "skillet-rush";
+  | "skillet-rush"
+  | "crowd-hunt";
 
 export interface WalkthroughChapter {
   id: string;
@@ -3401,6 +3402,199 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
       videoUrl: null,
     },
   },
+  "crowd-hunt": {
+    slug: "crowd-hunt",
+    title: "Crowd Hunt",
+    icon: "game-crowd",
+    accentBg: "from-sky-100/90 via-teal-50 to-amber-100/80",
+    accentBorder: "border-[#264E68]/45",
+    atAGlance: {
+      players: "2–8 Players (1–2 Seekers)",
+      duration: "5–7 min",
+      category: "Hide & Seek Party",
+      difficulty: "Easy",
+      winGoal:
+        "Across 3 rotating rounds and venues, blend into 35+ NPCs as a Hider to survive the clock, or patrol as a Seeker with 5 shared Strikes and send every real Hider to Jail!",
+      signatureTwist:
+        "Top-down Café camera view with 4 multi-room partitioned venues, random shared guest disguises, zero-gadget pure observation, 5 shared Seeker Strikes, and locked Jail cells with Spectator Cam!",
+    },
+    turnSteps: [
+      {
+        step: 1,
+        title: "7s Head Start & Disguise",
+        icon: "game-masque",
+        accent: "sage",
+        summary:
+          "Hiders spawn scattered across rooms sharing random guest outfits with **34–38 NPCs** and get **7 seconds** to blend in while Seekers wait in the Guard Post!",
+      },
+      {
+        step: 2,
+        title: "Blend In or Patrol",
+        icon: "game-crowd",
+        accent: "amber",
+        summary:
+          "**Hiders** walk at exact NPC speed and press **E** to *Sit*, *Sip*, *Browse*, or *Wave*. **Seekers** watch behavior closely with zero gadgets and press **Space** (or click a guest) to Capture!",
+      },
+      {
+        step: 3,
+        title: "5 Strikes & Venue Jail",
+        icon: "bp-heart",
+        accent: "terracotta",
+        summary:
+          "Caught Hiders warp straight behind bars in the **Jail Cell** until round end! Grabbing an innocent NPC costs **1 of 5 shared Strikes** — hit 0 and Hiders win immediately!",
+      },
+    ],
+    scoringPillars: [
+      {
+        label: "Capture Bonus",
+        value: "+120 pts",
+        detail: "Seekers score +120 per jailed Hider, +100 Clean Sweep, and +20 per unused Strike!",
+        icon: "game-crowd",
+        tone: "terracotta",
+      },
+      {
+        label: "Hider Survival",
+        value: "+1/s + 150",
+        detail: "Hiders earn +1 pt per second free plus +150 Escape Bonus for surviving the round!",
+        icon: "game-masque",
+        tone: "sage",
+      },
+      {
+        label: "3 Rotating Venues",
+        value: "4 Maps",
+        detail: "Grand Bistro, Sunlit Library, Night Market Plaza & Botanical Art Gallery rotate every round!",
+        icon: "game-trails",
+        tone: "amber",
+      },
+    ],
+    firstMatchTips: [
+      {
+        kind: "do",
+        text: "Walk at normal speed and press **E (Blend)** near chairs, counters, bookshelves, or fountains to match NPC animations!",
+      },
+      {
+        kind: "do",
+        text: "As a Seeker, watch for unnatural turns, sudden stops, or anyone sprinting — **NPCs never sprint**!",
+      },
+      {
+        kind: "watch",
+        text: "Protect your **5 shared Strikes**! Every wrong grab on an innocent NPC burns a Strike and brings Hiders closer to an instant win.",
+      },
+      {
+        kind: "do",
+        text: "If you're sent to **Jail**, walk around inside the bars or click **Watch Cam** to follow Seekers and full-map action!",
+      },
+    ],
+    walkthroughDurationSec: 40,
+    walkthroughChapters: [
+      {
+        id: "ch-ch-1",
+        title: "Random Disguises & 7s Head Start",
+        badge: "DISGUISE",
+        startSec: 0,
+        endSec: 10,
+        caption: "Hiders share random guest outfits with 35+ NPCs and get 7 seconds to blend into rooms!",
+        narration:
+          "Welcome to Crowd Hunt! Every round disguises Hiders in random outfits shared by dozens of café NPCs. Take seven seconds to stroll into a room and blend in before the Guard Post opens.",
+      },
+      {
+        id: "ch-ch-2",
+        title: "Blend Actions vs Pure Observation",
+        badge: "BLEND",
+        startSec: 10,
+        endSec: 20,
+        caption: "Press E to Sit, Sip, Browse, or Wave like an NPC — hold Shift only for emergency Sprints!",
+        narration:
+          "Walk at normal speed and press E near seats, counters, or shelves to sit, sip, browse, or wave just like NPCs. Save Shift sprint for emergencies — NPCs never sprint!",
+      },
+      {
+        id: "ch-ch-3",
+        title: "5 Shared Strikes & Venue Jail",
+        badge: "JAIL",
+        startSec: 20,
+        endSec: 30,
+        caption: "Real Hiders warp straight to Jail! Wrong arrests on innocent NPCs burn 1 of 5 shared Strikes!",
+        narration:
+          "Seekers press Space or click a nearby guest to arrest them. Real Hiders warp straight behind bars in Jail, while grabbing an innocent NPC burns one of five shared strikes.",
+      },
+      {
+        id: "ch-ch-4",
+        title: "3 Rotating Rounds & 4 Venues",
+        badge: "ROTATE",
+        startSec: 30,
+        endSec: 40,
+        caption: "Rotate Seekers and switch maps across Grand Bistro, Library, Night Market & Art Gallery!",
+        narration:
+          "Play three rotating rounds across four multi-room partitioned venues — with two Seekers teaming up in six-to-eight player matches!",
+      },
+    ],
+    shortClips: [
+      {
+        id: "ch-ch-1",
+        title: "Shared Disguises & 7s Head Start",
+        durationSec: 10,
+        tag: "Hiders",
+        icon: "game-masque",
+        explanation: "Every Hider matches a random 8-outfit guest pool shared by 34–38 NPCs, keeping identities secret!",
+        proTip: "Only YOU see the subtle green ring at your feet — never lose yourself in the crowd!",
+      },
+      {
+        id: "ch-ch-3",
+        title: "5 Shared Strikes & Jail Cell",
+        durationSec: 10,
+        tag: "Seekers",
+        icon: "game-crowd",
+        explanation: "Observe carefully before arresting: 5 wrong grabs on NPCs hands the round straight to the Hiders!",
+        proTip: "Use room partitions and doorways to watch guests enter and exit naturally.",
+      },
+    ],
+    fallbackTutorial: {
+      gameSlug: "crowd-hunt",
+      title: "Crowd Hunt",
+      summary:
+        "Top-down hide & seek in 4 partitioned venues packed with 35+ NPCs! Blend in to survive or patrol with 5 Strikes to jail every real Hider across 3 rotating rounds.",
+      rulesMarkdown: `### Goal of the Game
+- **Hiders:** Blend into 35+ NPCs using matching walk speed & room activities (*Sit*, *Sip*, *Browse*, *Wave*). Win if at least one Hider survives the clock or Seekers hit 0 Strikes!
+- **Seekers (1 for 2–5p · 2 for 6–8p):** Spot real players by behavior alone and Capture them straight into the **Jail Cell** before running out of **5 shared Strikes**!`,
+      cardReference: [
+        {
+          name: "Shared Guest Pool",
+          category: "Disguise",
+          icon: "vm-mask",
+          description: "Random outfits shared across Hiders & 34–38 NPCs every round.",
+        },
+        {
+          name: "5 Shared Strikes",
+          category: "Seeker Stakes",
+          icon: "bp-heart",
+          description: "Wrong NPC arrests cost 1 Strike — 0 Strikes hands victory to Hiders!",
+        },
+        {
+          name: "Locked Jail Cell",
+          category: "Capture",
+          icon: "game-crowd",
+          description: "Jailed Hiders stay behind bars until round end and can use Watch Cam!",
+        },
+        {
+          name: "4 Multi-Room Venues",
+          category: "Maps",
+          icon: "tt-map",
+          description: "Grand Bistro, Sunlit Library, Night Market Plaza & Botanical Art Gallery.",
+        },
+      ],
+      faq: [
+        {
+          q: "How do Seekers scale with player count?",
+          a: "Matches with 2–5 players have 1 Seeker; matches with 6–8 players have 2 Seekers, rotating every round!",
+        },
+        {
+          q: "Can jailed Hiders still watch the game?",
+          a: "Yes! Jailed Hiders can walk inside the cell, drop emotes, or toggle Watch Cam to follow Seekers or the full map.",
+        },
+      ],
+      videoUrl: null,
+    },
+  },
 };
 
 export function getOnboardingCurriculum(slug: string): GameOnboardingCurriculum {
@@ -3416,5 +3610,6 @@ export function getOnboardingCurriculum(slug: string): GameOnboardingCurriculum 
   if (slug === "sketch-relay") return GAME_ONBOARDING["sketch-relay"];
   if (slug === "bistro-pass") return GAME_ONBOARDING["bistro-pass"];
   if (slug === "skillet-rush") return GAME_ONBOARDING["skillet-rush"];
+  if (slug === "crowd-hunt") return GAME_ONBOARDING["crowd-hunt"];
   return GAME_ONBOARDING["treasure-trails"];
 }

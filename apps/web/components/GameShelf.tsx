@@ -12,6 +12,9 @@ const Rulebook = dynamic(() => import("./CashierTutorialModal").then(m => m.Cash
 });
 
 export const games = [
+  { slug: "crowd-hunt", title: "Crowd Hunt", min: 2, max: 8, minutes: "5–7", genre: "Hide & seek",
+    cover: "/games/crowd-hunt.svg",
+    intro: "Blend into 35+ bustling NPCs across 4 multi-room venues, or patrol as a Seeker and lock fake guests in Jail." },
   { slug: "skillet-rush", title: "Cook Rush", min: 2, max: 4, minutes: "2–3", genre: "Kitchen race",
     cover: "/games/skillet-rush.webp",
     intro: "Work the same kitchen or split into rival teams. Get dinner out before the pans catch fire." },

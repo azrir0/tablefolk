@@ -212,6 +212,9 @@ importers:
       '@tablefolk/game-chroma-flip':
         specifier: workspace:*
         version: link:../../packages/games/chroma-flip
+      '@tablefolk/game-crowd-hunt':
+        specifier: workspace:*
+        version: link:../../packages/games/crowd-hunt
       '@tablefolk/game-dawnspire':
         specifier: workspace:*
         version: link:../../packages/games/dawnspire
@@ -294,6 +297,9 @@ importers:
       '@tablefolk/game-chroma-flip':
         specifier: workspace:*
         version: link:../../packages/games/chroma-flip
+      '@tablefolk/game-crowd-hunt':
+        specifier: workspace:*
+        version: link:../../packages/games/crowd-hunt
       '@tablefolk/game-dawnspire':
         specifier: workspace:*
         version: link:../../packages/games/dawnspire
@@ -444,6 +450,25 @@ importers:
         version: 3.2.7(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15)
 
   packages/games/chroma-flip:
+    dependencies:
+      '@tablefolk/game-engine':
+        specifier: workspace:*
+        version: link:../../game-engine
+      '@tablefolk/shared':
+        specifier: workspace:*
+        version: link:../../shared
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.6.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jiti@1.21.7)(tsx@4.23.15)
+
+  packages/games/crowd-hunt:
     dependencies:
       '@tablefolk/game-engine':
         specifier: workspace:*

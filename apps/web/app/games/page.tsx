@@ -7,7 +7,7 @@ import { GameShelf } from "@/components/GameShelf";
 export const metadata = {
   title: "Game Collection & Rules — TableFolk",
   description:
-    "Explore all 13 playable TableFolk board games — including Cook Rush, Chef Pass, Draw Chain, One Card, Deal Steal, Rent King, Spy Vote, Wonder Draft, Hex Island, Gem Craft, Mask Swap, Tile Town, and Gold Mole inside Sunlit Oak Café.",
+    "Explore all 14 playable TableFolk games — including Crowd Hunt, Cook Rush, Chef Pass, Draw Chain, One Card, Deal Steal, Rent King, Spy Vote, Wonder Draft, Hex Island, Gem Craft, Mask Swap, Tile Town, and Gold Mole inside Sunlit Oak Café.",
 };
 
 export default function GamesCataloguePage() {
@@ -16,6 +16,33 @@ export default function GamesCataloguePage() {
       <SiteHeader page="games" />
       <main>
         <GameShelf highlights={{
+          "crowd-hunt": (
+            <>
+            <div className="mt-3">
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-espresso">
+                <Compass className="h-5 w-5 text-[#264E68]" /> Top-Down Crowd Hide &amp; Seek
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
+                <li>
+                  <strong>4 Illustrated Partitioned Venues:</strong> Rotate across{" "}
+                  <em>Grand Bistro &amp; Patio</em>, <em>Sunlit Library</em>,{" "}
+                  <em>Night Market Plaza</em>, and <em>Botanical Art Gallery</em> — packed with{" "}
+                  <strong>34–38 lively NPCs</strong>!
+                </li>
+                <li>
+                  <strong>Random Shared Guest Pool &amp; Zero Gadgets:</strong> Hiders share outfits
+                  with dozens of NPCs and blend in by Sitting, Sipping, Browsing, and Waving — pure
+                  behavioral observation!
+                </li>
+                <li>
+                  <strong>5 Shared Strikes &amp; Venue Jail:</strong> 1 Seeker (2–5p) or 2 Seekers
+                  (6–8p) send caught Hiders straight behind bars until round end, while wrong NPC
+                  arrests burn a Strike!
+                </li>
+              </ul>
+            </div>
+            </>
+          ),
           "skillet-rush": (
             <>
             <div className="mt-3">

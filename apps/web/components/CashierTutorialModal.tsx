@@ -53,6 +53,7 @@ const AVAILABLE_RULEBOOKS: Array<{
   label: string;
   icon: GameIconName;
 }> = [
+  { slug: "crowd-hunt", label: "Crowd Hunt", icon: "game-crowd" },
   { slug: "skillet-rush", label: "Cook Rush", icon: "game-skillet" },
   { slug: "bistro-pass", label: "Chef Pass", icon: "game-bistro" },
   { slug: "sketch-relay", label: "Draw Chain", icon: "game-sketch" },
@@ -69,6 +70,7 @@ const AVAILABLE_RULEBOOKS: Array<{
 ];
 
 function normalizeSlug(slug?: string): SupportedGameSlug {
+  if (slug === "crowd-hunt") return "crowd-hunt";
   if (slug === "skillet-rush") return "skillet-rush";
   if (slug === "bistro-pass") return "bistro-pass";
   if (slug === "sketch-relay") return "sketch-relay";

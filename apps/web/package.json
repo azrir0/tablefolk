@@ -12,6 +12,7 @@
     "@tablefolk/cafe-engine": "workspace:*",
     "@tablefolk/game-bistro-pass": "workspace:*",
     "@tablefolk/game-chroma-flip": "workspace:*",
+    "@tablefolk/game-crowd-hunt": "workspace:*",
     "@tablefolk/game-dawnspire": "workspace:*",
     "@tablefolk/game-engine": "workspace:*",
     "@tablefolk/game-gilded-deeds": "workspace:*",

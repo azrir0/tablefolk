@@ -1,0 +1,582 @@
+import type {
+  ActivitySpot,
+  CrowdTileKind,
+  CrowdVenueId,
+  CrowdVenueMap,
+  RoomZoneLabel,
+} from "./types.js";
+import { CROWD_COLS, CROWD_ROWS, CROWD_TILE_SIZE } from "./types.js";
+
+/**
+ * Compact ASCII map builder for 28x18 top-down multi-room venues.
+ * Legend:
+ *  '#' = solid outer wall
+ *  '|' = interior partition wall (divides rooms & alcoves)
+ *  '.' = main walkable floor
+ *  ',' = carpet / rug walkable floor
+ *  ':' = patio / stone walkable floor
+ *  'F' = solid furniture (table, counter, bookshelf, pedestal, planter)
+ *  '~' = decorative water / koi fountain (solid)
+ *  'J' = jail interior floor (jailed hiders walk inside!)
+ *  'B' = iron jail bars (solid barrier separating jail from corridor)
+ *  'G' = guard post floor (seeker spawn during head start)
+ *  'D' = guard post gate (solid during HEAD_START, open walkable during HUNTING!)
+ */
+function parseGrid(rows: readonly string[]): CrowdTileKind[] {
+  if (rows.length !== CROWD_ROWS) {
+    throw new Error(`Crowd Hunt map must have ${CROWD_ROWS} rows, got ${rows.length}`);
+  }
+  const out: CrowdTileKind[] = [];
+  for (let y = 0; y < CROWD_ROWS; y++) {
+    const row = rows[y]!;
+    if (row.length !== CROWD_COLS) {
+      throw new Error(
+        `Crowd Hunt map row ${y} must have ${CROWD_COLS} cols, got ${row.length}`
+      );
+    }
+    for (let x = 0; x < CROWD_COLS; x++) {
+      const ch = row[x]!;
+      switch (ch) {
+        case "#":
+          out.push("wall");
+          break;
+        case "|":
+          out.push("partition");
+          break;
+        case ",":
+          out.push("carpet");
+          break;
+        case ":":
+          out.push("patio");
+          break;
+        case "F":
+          out.push("furniture");
+          break;
+        case "~":
+          out.push("water");
+          break;
+        case "J":
+          out.push("jail_floor");
+          break;
+        case "B":
+          out.push("jail_bar");
+          break;
+        case "G":
+          out.push("guard_floor");
+          break;
+        case "D":
+          out.push("guard_gate");
+          break;
+        case ".":
+        default:
+          out.push("floor");
+          break;
+      }
+    }
+  }
+  return out;
+}
+
+function collectTileCoords(
+  tiles: readonly CrowdTileKind[],
+  kind: CrowdTileKind
+): Array<{ x: number; y: number }> {
+  const out: Array<{ x: number; y: number }> = [];
+  for (let y = 0; y < CROWD_ROWS; y++) {
+    for (let x = 0; x < CROWD_COLS; x++) {
+      if (tiles[y * CROWD_COLS + x] === kind) {
+        out.push({ x: x + 0.5, y: y + 0.5 });
+      }
+    }
+  }
+  return out;
+}
+
+function makeVenue(spec: {
+  id: CrowdVenueId;
+  name: string;
+  subtitle: string;
+  palette: CrowdVenueMap["palette"];
+  ascii: readonly string[];
+  rooms: RoomZoneLabel[];
+  activitySpots: ActivitySpot[];
+  npcCount: number;
+}): CrowdVenueMap {
+  const tiles = parseGrid(spec.ascii);
+  return {
+    id: spec.id,
+    name: spec.name,
+    subtitle: spec.subtitle,
+    cols: CROWD_COLS,
+    rows: CROWD_ROWS,
+    tileSize: CROWD_TILE_SIZE,
+    palette: spec.palette,
+    tiles,
+    rooms: spec.rooms,
+    activitySpots: spec.activitySpots,
+    jailSpawns: collectTileCoords(tiles, "jail_floor"),
+    guardSpawns: collectTileCoords(tiles, "guard_floor"),
+    npcCount: spec.npcCount,
+  };
+}
+
+// ==================== 1. GRAND BISTRO & PATIO ====================
+const GRAND_BISTRO_ASCII = [
+  "############################",
+  "#..FFFF...|....|..GGG|JJJJJ#",
+  "#.........|....|..GGG|JJJJJ#",
+  "#..F..F...|.FF.|..GGG|JJJJJ#",
+  "#.........|....|..DDDBBBBBB#",
+  "###..#####|....|...........#",
+  "#.........|....|:::.FF.::::#",
+  "#..FF..FF......|:::::::::::#",
+  "#..............|::F::::F:::#",
+  "#..FF..FF......|:::::::::::#",
+  "#||||..||||..||#:::.FF.::::#",
+  "#..,,,....|....|:::::::::::#",
+  "#.F,,,F...|.,,.|::F::::F:::#",
+  "#..,,,....|.,,.|:::::::::::#",
+  "#.........|.,,.|:::.FF.::::#",
+  "#..F..F........::::::::::::#",
+  "#..............::::::::::::#",
+  "############################",
+] as const;
+
+const GRAND_BISTRO = makeVenue({
+  id: "grand-bistro",
+  name: "Grand Bistro & Patio",
+  subtitle: "Espresso bar, partitioned booths, sunlit patio & pantry jail",
+  palette: {
+    floorA: "#E7CFA8",
+    floorB: "#DFC49A",
+    carpet: "#C8735B",
+    patio: "#C8C2B3",
+    wallTop: "#5B3E31",
+    wallFace: "#3D2921",
+    partitionTop: "#8B5E3C",
+    partitionFace: "#654229",
+    furniture: "#9E6A43",
+    furnitureAccent: "#F6E7CF",
+    accent: "#B55335",
+  },
+  ascii: GRAND_BISTRO_ASCII,
+  rooms: [
+    { name: "Espresso Bar", x: 5, y: 2.5 },
+    { name: "Main Dining Hall", x: 7.5, y: 8 },
+    { name: "Private Booths", x: 5.5, y: 13 },
+    { name: "Garden Patio", x: 21.5, y: 11 },
+    { name: "Guard Post", x: 19, y: 2.5 },
+    { name: "Pantry Jail", x: 24, y: 2.5 },
+  ],
+  npcCount: 34,
+  activitySpots: [
+    { id: "gb_bar1", x: 3.5, y: 2.5, facing: "north", activity: "sip", roomName: "Espresso Bar" },
+    { id: "gb_bar2", x: 5.5, y: 2.5, facing: "north", activity: "sip", roomName: "Espresso Bar" },
+    { id: "gb_bar3", x: 7.5, y: 2.5, facing: "north", activity: "browse", roomName: "Espresso Bar" },
+    { id: "gb_bar4", x: 2.5, y: 4.5, facing: "east", activity: "sit", roomName: "Espresso Bar" },
+    { id: "gb_bar5", x: 8.5, y: 4.5, facing: "west", activity: "wave", roomName: "Espresso Bar" },
+    { id: "gb_mid1", x: 12.5, y: 2.5, facing: "south", activity: "sip", roomName: "Main Dining Hall" },
+    { id: "gb_mid2", x: 13.5, y: 4.5, facing: "north", activity: "sit", roomName: "Main Dining Hall" },
+    { id: "gb_hall1", x: 3.5, y: 6.5, facing: "south", activity: "sit", roomName: "Main Dining Hall" },
+    { id: "gb_hall2", x: 4.5, y: 8.5, facing: "north", activity: "sip", roomName: "Main Dining Hall" },
+    { id: "gb_hall3", x: 7.5, y: 6.5, facing: "south", activity: "sit", roomName: "Main Dining Hall" },
+    { id: "gb_hall4", x: 8.5, y: 8.5, facing: "north", activity: "wave", roomName: "Main Dining Hall" },
+    { id: "gb_hall5", x: 11.5, y: 8.5, facing: "west", activity: "wave", roomName: "Main Dining Hall" },
+    { id: "gb_hall6", x: 13.5, y: 8.5, facing: "east", activity: "sip", roomName: "Main Dining Hall" },
+    { id: "gb_booth1", x: 4.5, y: 12.5, facing: "west", activity: "sit", roomName: "Private Booths" },
+    { id: "gb_booth2", x: 5.5, y: 12.5, facing: "east", activity: "sip", roomName: "Private Booths" },
+    { id: "gb_booth3", x: 3.5, y: 14.5, facing: "south", activity: "browse", roomName: "Private Booths" },
+    { id: "gb_booth4", x: 8.5, y: 14.5, facing: "west", activity: "wave", roomName: "Private Booths" },
+    { id: "gb_booth5", x: 12.5, y: 13.5, facing: "east", activity: "sit", roomName: "Private Booths" },
+    { id: "gb_booth6", x: 13.5, y: 15.5, facing: "north", activity: "sip", roomName: "Private Booths" },
+    { id: "gb_patio1", x: 20.5, y: 7.5, facing: "north", activity: "sit", roomName: "Garden Patio" },
+    { id: "gb_patio2", x: 21.5, y: 7.5, facing: "north", activity: "sip", roomName: "Garden Patio" },
+    { id: "gb_patio3", x: 19.5, y: 8.5, facing: "west", activity: "browse", roomName: "Garden Patio" },
+    { id: "gb_patio4", x: 22.5, y: 8.5, facing: "east", activity: "wave", roomName: "Garden Patio" },
+    { id: "gb_patio5", x: 20.5, y: 11.5, facing: "north", activity: "sit", roomName: "Garden Patio" },
+    { id: "gb_patio6", x: 21.5, y: 13.5, facing: "south", activity: "sip", roomName: "Garden Patio" },
+    { id: "gb_patio7", x: 25.5, y: 9.5, facing: "west", activity: "browse", roomName: "Garden Patio" },
+    { id: "gb_patio8", x: 25.5, y: 13.5, facing: "west", activity: "wave", roomName: "Garden Patio" },
+    { id: "gb_patio9", x: 18.5, y: 15.5, facing: "north", activity: "sit", roomName: "Garden Patio" },
+    { id: "gb_patio10", x: 23.5, y: 15.5, facing: "north", activity: "sip", roomName: "Garden Patio" },
+  ],
+});
+
+// ==================== 2. SUNLIT LIBRARY ====================
+const SUNLIT_LIBRARY_ASCII = [
+  "############################",
+  "#..FF..|..FF..|..GGG|JJJJJJ#",
+  "#......|......|..GGG|JJJJJJ#",
+  "#..||..|..||..|..GGG|JJJJJJ#",
+  "#..||.....||..|..DDDBBBBBBB#",
+  "#.............|............#",
+  "#..FFFF..FFFF.|..,,,..,,,..#",
+  "#.............|..,F,..,F,..#",
+  "#||||....||||....,,,..,,,..#",
+  "#............|.............#",
+  "#.,F,..,,..F,|..||||..||||.#",
+  "#.,,,,.,,.,,,,.............#",
+  "#.,,,,,,,,,,.|..FF....FF...#",
+  "#..||....||..|.............#",
+  "#..||....||..|..,,,..,,,...#",
+  "#............|..,F,..,F,...#",
+  "#..FF....FF.....,,,..,,,...#",
+  "############################",
+] as const;
+
+const SUNLIT_LIBRARY = makeVenue({
+  id: "sunlit-library",
+  name: "Sunlit Library",
+  subtitle: "Bookshelf maze partitions, study alcoves, reading hall & detention cell",
+  palette: {
+    floorA: "#DFC397",
+    floorB: "#D6B786",
+    carpet: "#4E7861",
+    patio: "#D4C6B1",
+    wallTop: "#4B362A",
+    wallFace: "#32221A",
+    partitionTop: "#7B4F30",
+    partitionFace: "#593720",
+    furniture: "#8F5A34",
+    furnitureAccent: "#EDE0C8",
+    accent: "#337355",
+  },
+  ascii: SUNLIT_LIBRARY_ASCII,
+  rooms: [
+    { name: "North Stacks", x: 7.5, y: 2.5 },
+    { name: "Study Alcoves", x: 6.5, y: 12 },
+    { name: "Reading Atrium", x: 21, y: 7.5 },
+    { name: "South Gallery", x: 21, y: 14.5 },
+    { name: "Guard Desk", x: 18.5, y: 2.5 },
+    { name: "Detention Cell", x: 24, y: 2.5 },
+  ],
+  npcCount: 36,
+  activitySpots: [
+    { id: "sl_st1", x: 3.5, y: 2.5, facing: "north", activity: "browse", roomName: "North Stacks" },
+    { id: "sl_st2", x: 5.5, y: 2.5, facing: "west", activity: "browse", roomName: "North Stacks" },
+    { id: "sl_st3", x: 10.5, y: 2.5, facing: "north", activity: "browse", roomName: "North Stacks" },
+    { id: "sl_st4", x: 12.5, y: 2.5, facing: "west", activity: "browse", roomName: "North Stacks" },
+    { id: "sl_st5", x: 2.5, y: 5.5, facing: "south", activity: "browse", roomName: "North Stacks" },
+    { id: "sl_st6", x: 7.5, y: 5.5, facing: "south", activity: "wave", roomName: "North Stacks" },
+    { id: "sl_st7", x: 11.5, y: 5.5, facing: "south", activity: "browse", roomName: "North Stacks" },
+    { id: "sl_st8", x: 5.5, y: 7.5, facing: "north", activity: "sit", roomName: "North Stacks" },
+    { id: "sl_st9", x: 10.5, y: 7.5, facing: "north", activity: "sit", roomName: "North Stacks" },
+    { id: "sl_al1", x: 4.5, y: 10.5, facing: "west", activity: "sit", roomName: "Study Alcoves" },
+    { id: "sl_al2", x: 5.5, y: 11.5, facing: "north", activity: "browse", roomName: "Study Alcoves" },
+    { id: "sl_al3", x: 8.5, y: 11.5, facing: "north", activity: "sip", roomName: "Study Alcoves" },
+    { id: "sl_al4", x: 10.5, y: 10.5, facing: "east", activity: "sit", roomName: "Study Alcoves" },
+    { id: "sl_al5", x: 6.5, y: 14.5, facing: "north", activity: "wave", roomName: "Study Alcoves" },
+    { id: "sl_al6", x: 2.5, y: 15.5, facing: "south", activity: "browse", roomName: "Study Alcoves" },
+    { id: "sl_al7", x: 11.5, y: 15.5, facing: "south", activity: "browse", roomName: "Study Alcoves" },
+    { id: "sl_at1", x: 18.5, y: 6.5, facing: "south", activity: "sit", roomName: "Reading Atrium" },
+    { id: "sl_at2", x: 19.5, y: 8.5, facing: "north", activity: "browse", roomName: "Reading Atrium" },
+    { id: "sl_at3", x: 23.5, y: 6.5, facing: "south", activity: "sit", roomName: "Reading Atrium" },
+    { id: "sl_at4", x: 24.5, y: 8.5, facing: "north", activity: "sip", roomName: "Reading Atrium" },
+    { id: "sl_at5", x: 21.5, y: 9.5, facing: "west", activity: "wave", roomName: "Reading Atrium" },
+    { id: "sl_so1", x: 17.5, y: 11.5, facing: "south", activity: "browse", roomName: "South Gallery" },
+    { id: "sl_so2", x: 20.5, y: 12.5, facing: "west", activity: "sit", roomName: "South Gallery" },
+    { id: "sl_so3", x: 24.5, y: 12.5, facing: "west", activity: "sit", roomName: "South Gallery" },
+    { id: "sl_so4", x: 18.5, y: 14.5, facing: "south", activity: "browse", roomName: "South Gallery" },
+    { id: "sl_so5", x: 23.5, y: 14.5, facing: "south", activity: "sip", roomName: "South Gallery" },
+    { id: "sl_so6", x: 26.5, y: 12.5, facing: "west", activity: "wave", roomName: "South Gallery" },
+  ],
+});
+
+// ==================== 3. NIGHT MARKET PLAZA ====================
+const NIGHT_MARKET_ASCII = [
+  "############################",
+  "#:::FF::::|:::::|.GGG|JJJJJ#",
+  "#:::::::::|:::::|.GGG|JJJJJ#",
+  "#::F::F:::|::F::|.GGG|JJJJJ#",
+  "#:::::::::|:::::|.DDDBBBBBB#",
+  "#:::|||:::|:::::|::::::::::#",
+  "#::F:::F:::::::::::::::FF::#",
+  "#::::::::::~~~~~:::::::::::#",
+  "#::||::::::~~~~~::::::||:::#",
+  "#::||::::::~~~~~::::::||:::#",
+  "#:::::::::::::::|::::::::::#",
+  "#::FF:::::||::::|::,,,,,:::#",
+  "#:::::::::||::::|::,F,F,:::#",
+  "#::FF:::::::::::|::,,,,,:::#",
+  "#:::::::::||:::::::,,,,,:::#",
+  "#::F:::F::||::::|::,F,F,:::#",
+  "#:::::::::::::::|::::::::::#",
+  "############################",
+] as const;
+
+const NIGHT_MARKET = makeVenue({
+  id: "night-market",
+  name: "Night Market Plaza",
+  subtitle: "Lantern noodle alleys, koi fountain plaza, tea pavilion & guardhouse",
+  palette: {
+    floorA: "#B8A99A",
+    floorB: "#AEA090",
+    carpet: "#C68D54",
+    patio: "#A69B8F",
+    wallTop: "#523532",
+    wallFace: "#382220",
+    partitionTop: "#9B4938",
+    partitionFace: "#713024",
+    furniture: "#8B5836",
+    furnitureAccent: "#F9D689",
+    accent: "#C85A32",
+  },
+  ascii: NIGHT_MARKET_ASCII,
+  rooms: [
+    { name: "Busker Stage", x: 5.5, y: 2.5 },
+    { name: "Fountain Plaza", x: 13.5, y: 8.5 },
+    { name: "Noodle Alleys", x: 5.5, y: 13 },
+    { name: "Tea Pavilion", x: 21.5, y: 13.5 },
+    { name: "Guardhouse", x: 19, y: 2.5 },
+    { name: "Bamboo Jail", x: 24, y: 2.5 },
+  ],
+  npcCount: 38,
+  activitySpots: [
+    { id: "nm_st1", x: 4.5, y: 2.5, facing: "north", activity: "wave", roomName: "Busker Stage" },
+    { id: "nm_st2", x: 7.5, y: 2.5, facing: "west", activity: "wave", roomName: "Busker Stage" },
+    { id: "nm_st3", x: 4.5, y: 4.5, facing: "north", activity: "sit", roomName: "Busker Stage" },
+    { id: "nm_st4", x: 8.5, y: 4.5, facing: "west", activity: "sip", roomName: "Busker Stage" },
+    { id: "nm_st5", x: 12.5, y: 2.5, facing: "south", activity: "browse", roomName: "Fountain Plaza" },
+    { id: "nm_st6", x: 14.5, y: 4.5, facing: "north", activity: "sip", roomName: "Fountain Plaza" },
+    { id: "nm_fp1", x: 12.5, y: 6.5, facing: "south", activity: "wave", roomName: "Fountain Plaza" },
+    { id: "nm_fp2", x: 14.5, y: 6.5, facing: "south", activity: "browse", roomName: "Fountain Plaza" },
+    { id: "nm_fp3", x: 9.5, y: 8.5, facing: "east", activity: "sit", roomName: "Fountain Plaza" },
+    { id: "nm_fp4", x: 17.5, y: 8.5, facing: "west", activity: "sit", roomName: "Fountain Plaza" },
+    { id: "nm_fp5", x: 12.5, y: 10.5, facing: "north", activity: "sip", roomName: "Fountain Plaza" },
+    { id: "nm_fp6", x: 14.5, y: 10.5, facing: "north", activity: "wave", roomName: "Fountain Plaza" },
+    { id: "nm_fp7", x: 22.5, y: 7.5, facing: "north", activity: "browse", roomName: "Fountain Plaza" },
+    { id: "nm_fp8", x: 25.5, y: 7.5, facing: "west", activity: "sip", roomName: "Fountain Plaza" },
+    { id: "nm_na1", x: 5.5, y: 7.5, facing: "west", activity: "browse", roomName: "Noodle Alleys" },
+    { id: "nm_na2", x: 6.5, y: 9.5, facing: "south", activity: "sip", roomName: "Noodle Alleys" },
+    { id: "nm_na3", x: 3.5, y: 12.5, facing: "north", activity: "sip", roomName: "Noodle Alleys" },
+    { id: "nm_na4", x: 5.5, y: 12.5, facing: "north", activity: "browse", roomName: "Noodle Alleys" },
+    { id: "nm_na5", x: 3.5, y: 14.5, facing: "north", activity: "sit", roomName: "Noodle Alleys" },
+    { id: "nm_na6", x: 7.5, y: 14.5, facing: "west", activity: "wave", roomName: "Noodle Alleys" },
+    { id: "nm_na7", x: 12.5, y: 13.5, facing: "west", activity: "browse", roomName: "Noodle Alleys" },
+    { id: "nm_na8", x: 13.5, y: 15.5, facing: "north", activity: "sip", roomName: "Noodle Alleys" },
+    { id: "nm_tp1", x: 20.5, y: 11.5, facing: "south", activity: "sit", roomName: "Tea Pavilion" },
+    { id: "nm_tp2", x: 22.5, y: 11.5, facing: "south", activity: "sip", roomName: "Tea Pavilion" },
+    { id: "nm_tp3", x: 21.5, y: 13.5, facing: "north", activity: "sip", roomName: "Tea Pavilion" },
+    { id: "nm_tp4", x: 20.5, y: 14.5, facing: "south", activity: "sit", roomName: "Tea Pavilion" },
+    { id: "nm_tp5", x: 22.5, y: 14.5, facing: "south", activity: "wave", roomName: "Tea Pavilion" },
+    { id: "nm_tp6", x: 25.5, y: 12.5, facing: "west", activity: "browse", roomName: "Tea Pavilion" },
+    { id: "nm_tp7", x: 25.5, y: 15.5, facing: "west", activity: "sit", roomName: "Tea Pavilion" },
+  ],
+});
+
+// ==================== 4. BOTANICAL ART GALLERY ====================
+const ART_GALLERY_ASCII = [
+  "############################",
+  "#..FF....|....|...GGG|JJJJJ#",
+  "#........|....|...GGG|JJJJJ#",
+  "#..||||..|.FF.|...GGG|JJJJJ#",
+  "#........|....|...DDDBBBBBB#",
+  "#..FF....|....|............#",
+  "#.............|..||||..||..#",
+  "#..||....,,,.....F......F..#",
+  "#..||....,F,...............#",
+  "#........,,,..|..||||..||..#",
+  "#||||..||||...|............#",
+  "#:::::::::::::|::::::::::::#",
+  "#::F::::F:::::...::F::::F::#",
+  "#:::::::::::::|::::::::::::#",
+  "#::::FF:::::::|::::::FF::::#",
+  "#:::::::::::::::F::::::::::#",
+  "#::::::::::::::::::::::::::#",
+  "############################",
+] as const;
+
+const ART_GALLERY = makeVenue({
+  id: "art-gallery",
+  name: "Botanical Art Gallery",
+  subtitle: "Partitioned exhibit wings, sculpture rotunda, greenhouse & vault jail",
+  palette: {
+    floorA: "#EFE9DF",
+    floorB: "#E6DED2",
+    carpet: "#7F9B87",
+    patio: "#D7E2D4",
+    wallTop: "#4A4540",
+    wallFace: "#312D29",
+    partitionTop: "#6F8876",
+    partitionFace: "#4E6354",
+    furniture: "#A17F5A",
+    furnitureAccent: "#FAF5EC",
+    accent: "#3D6E5C",
+  },
+  ascii: ART_GALLERY_ASCII,
+  rooms: [
+    { name: "West Exhibit Wing", x: 5, y: 3.5 },
+    { name: "Sculpture Rotunda", x: 11, y: 8.5 },
+    { name: "East Exhibit Wing", x: 21, y: 8 },
+    { name: "Botanical Greenhouse", x: 14, y: 14 },
+    { name: "Security Desk", x: 19.5, y: 2.5 },
+    { name: "Vault Jail", x: 24, y: 2.5 },
+  ],
+  npcCount: 36,
+  activitySpots: [
+    { id: "ag_w1", x: 3.5, y: 2.5, facing: "north", activity: "browse", roomName: "West Exhibit Wing" },
+    { id: "ag_w2", x: 5.5, y: 2.5, facing: "south", activity: "browse", roomName: "West Exhibit Wing" },
+    { id: "ag_w3", x: 4.5, y: 4.5, facing: "north", activity: "browse", roomName: "West Exhibit Wing" },
+    { id: "ag_w4", x: 7.5, y: 4.5, facing: "west", activity: "wave", roomName: "West Exhibit Wing" },
+    { id: "ag_w5", x: 4.5, y: 6.5, facing: "north", activity: "sit", roomName: "West Exhibit Wing" },
+    { id: "ag_w6", x: 5.5, y: 8.5, facing: "west", activity: "browse", roomName: "West Exhibit Wing" },
+    { id: "ag_r1", x: 11.5, y: 2.5, facing: "south", activity: "browse", roomName: "Sculpture Rotunda" },
+    { id: "ag_r2", x: 12.5, y: 4.5, facing: "north", activity: "browse", roomName: "Sculpture Rotunda" },
+    { id: "ag_r3", x: 10.5, y: 7.5, facing: "south", activity: "browse", roomName: "Sculpture Rotunda" },
+    { id: "ag_r4", x: 10.5, y: 9.5, facing: "north", activity: "sit", roomName: "Sculpture Rotunda" },
+    { id: "ag_r5", x: 13.5, y: 8.5, facing: "west", activity: "wave", roomName: "Sculpture Rotunda" },
+    { id: "ag_e1", x: 19.5, y: 5.5, facing: "south", activity: "browse", roomName: "East Exhibit Wing" },
+    { id: "ag_e2", x: 23.5, y: 5.5, facing: "south", activity: "browse", roomName: "East Exhibit Wing" },
+    { id: "ag_e3", x: 18.5, y: 8.5, facing: "north", activity: "browse", roomName: "East Exhibit Wing" },
+    { id: "ag_e4", x: 21.5, y: 8.5, facing: "north", activity: "wave", roomName: "East Exhibit Wing" },
+    { id: "ag_e5", x: 24.5, y: 8.5, facing: "north", activity: "browse", roomName: "East Exhibit Wing" },
+    { id: "ag_e6", x: 20.5, y: 10.5, facing: "north", activity: "sit", roomName: "East Exhibit Wing" },
+    { id: "ag_g1", x: 3.5, y: 13.5, facing: "north", activity: "browse", roomName: "Botanical Greenhouse" },
+    { id: "ag_g2", x: 8.5, y: 13.5, facing: "north", activity: "sip", roomName: "Botanical Greenhouse" },
+    { id: "ag_g3", x: 5.5, y: 15.5, facing: "north", activity: "sit", roomName: "Botanical Greenhouse" },
+    { id: "ag_g4", x: 11.5, y: 14.5, facing: "west", activity: "wave", roomName: "Botanical Greenhouse" },
+    { id: "ag_g5", x: 16.5, y: 13.5, facing: "south", activity: "sip", roomName: "Botanical Greenhouse" },
+    { id: "ag_g6", x: 19.5, y: 13.5, facing: "north", activity: "browse", roomName: "Botanical Greenhouse" },
+    { id: "ag_g7", x: 24.5, y: 13.5, facing: "north", activity: "browse", roomName: "Botanical Greenhouse" },
+    { id: "ag_g8", x: 21.5, y: 15.5, facing: "north", activity: "sit", roomName: "Botanical Greenhouse" },
+    { id: "ag_g9", x: 25.5, y: 15.5, facing: "west", activity: "sip", roomName: "Botanical Greenhouse" },
+  ],
+});
+
+export const CROWD_VENUES: Record<CrowdVenueId, CrowdVenueMap> = {
+  "grand-bistro": GRAND_BISTRO,
+  "sunlit-library": SUNLIT_LIBRARY,
+  "night-market": NIGHT_MARKET,
+  "art-gallery": ART_GALLERY,
+};
+
+export const CROWD_VENUE_LIST: readonly CrowdVenueId[] = [
+  "grand-bistro",
+  "sunlit-library",
+  "night-market",
+  "art-gallery",
+];
+
+export function getCrowdVenue(id: CrowdVenueId): CrowdVenueMap {
+  return CROWD_VENUES[id] ?? GRAND_BISTRO;
+}
+
+export function getVenueTile(
+  venue: CrowdVenueMap,
+  tx: number,
+  ty: number
+): CrowdTileKind {
+  if (tx < 0 || ty < 0 || tx >= venue.cols || ty >= venue.rows) return "wall";
+  return venue.tiles[ty * venue.cols + tx] ?? "wall";
+}
+
+export function isVenueTileSolid(
+  kind: CrowdTileKind,
+  options: { allowGuardGate: boolean; insideJail: boolean }
+): boolean {
+  if (options.insideJail) {
+    // Jailed players stay cleanly inside the barred jail floor!
+    return kind !== "jail_floor";
+  }
+  switch (kind) {
+    case "wall":
+    case "partition":
+    case "furniture":
+    case "water":
+    case "jail_bar":
+    case "jail_floor":
+      return true;
+    case "guard_gate":
+      return !options.allowGuardGate;
+    case "floor":
+    case "carpet":
+    case "patio":
+    case "guard_floor":
+    default:
+      return false;
+  }
+}
+
+/**
+ * Computes a clean tile-to-tile BFS path between two world coordinates.
+ * Guarantees NPCs & AI bots navigate cleanly through doorways around every partition!
+ */
+export function findVenuePath(
+  venue: CrowdVenueMap,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  allowGuardGate = true
+): Array<{ x: number; y: number }> {
+  const sx = Math.max(0, Math.min(venue.cols - 1, Math.floor(fromX)));
+  const sy = Math.max(0, Math.min(venue.rows - 1, Math.floor(fromY)));
+  const gx = Math.max(0, Math.min(venue.cols - 1, Math.floor(toX)));
+  const gy = Math.max(0, Math.min(venue.rows - 1, Math.floor(toY)));
+
+  if (sx === gx && sy === gy) {
+    return [{ x: gx + 0.5, y: gy + 0.5 }];
+  }
+
+  const total = venue.cols * venue.rows;
+  const visited = new Uint8Array(total);
+  const parent = new Int16Array(total);
+  parent.fill(-1);
+
+  const startIdx = sy * venue.cols + sx;
+  const goalIdx = gy * venue.cols + gx;
+  const queue: number[] = [startIdx];
+  visited[startIdx] = 1;
+
+  const dirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const;
+
+  let head = 0;
+  let found = false;
+  while (head < queue.length) {
+    const cur = queue[head++]!;
+    if (cur === goalIdx) {
+      found = true;
+      break;
+    }
+    const cx = cur % venue.cols;
+    const cy = Math.floor(cur / venue.cols);
+
+    for (const [dx, dy] of dirs) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= venue.cols || ny >= venue.rows) continue;
+      const nIdx = ny * venue.cols + nx;
+      if (visited[nIdx]) continue;
+      const kind = venue.tiles[nIdx]!;
+      if (
+        isVenueTileSolid(kind, {
+          allowGuardGate,
+          insideJail: false,
+        })
+      ) {
+        continue;
+      }
+      visited[nIdx] = 1;
+      parent[nIdx] = cur;
+      queue.push(nIdx);
+    }
+  }
+
+  if (!found) return [];
+
+  const rev: Array<{ x: number; y: number }> = [];
+  let cur = goalIdx;
+  while (cur !== -1 && cur !== startIdx) {
+    const cx = cur % venue.cols;
+    const cy = Math.floor(cur / venue.cols);
+    rev.push({ x: cx + 0.5, y: cy + 0.5 });
+    cur = parent[cur]!;
+  }
+  rev.reverse();
+  return rev;
+}

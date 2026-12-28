@@ -44,6 +44,7 @@ export const LEADERBOARD_GAME_SLUGS = [
   "sketch-relay",
   "bistro-pass",
   "skillet-rush",
+  "crowd-hunt",
 ] as const;
 
 const PODIUM_META = [

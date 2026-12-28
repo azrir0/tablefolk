@@ -53,6 +53,7 @@ const PLAYABLE_GAME_LIMITS: Record<
   "sketch-relay": { title: "Draw Chain", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
   "bistro-pass": { title: "Chef Pass", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
   "skillet-rush": { title: "Cook Rush", minPlayers: 2, maxPlayers: 4, tutorialBots: 1 },
+  "crowd-hunt": { title: "Crowd Hunt", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
 };
 
 let publicInstanceCounter = 0;
@@ -833,6 +834,8 @@ export class CafeRoom extends Room<CafeRoomState> {
         bistroMode,
         skilletMode,
         skilletShiftSeconds,
+        crowdRounds,
+        crowdHuntSeconds,
       } = parsed.data;
       const table = this.state.tables.get(tableId);
       if (!table || table.status === "IN_PROGRESS") return;
@@ -1026,7 +1029,18 @@ export class CafeRoom extends Room<CafeRoomState> {
                                     },
                                     players: seatedPlayers,
                                   })
-                                : await matchMaker.createRoom("game", {
+                                : slug === "crowd-hunt"
+                                  ? await matchMaker.createRoom("crowd-hunt", {
+                                      cafeRoomId: this.roomId,
+                                      tableId: table.tableId,
+                                      gameSlug: "crowd-hunt",
+                                      config: {
+                                        totalRounds: crowdRounds,
+                                        huntSeconds: crowdHuntSeconds,
+                                      },
+                                      players: seatedPlayers,
+                                    })
+                                  : await matchMaker.createRoom("game", {
                                   cafeRoomId: this.roomId,
                                   tableId: table.tableId,
                                   gameSlug: "treasure-trails",
@@ -1239,7 +1253,19 @@ export class CafeRoom extends Room<CafeRoomState> {
                                     },
                                     players: tutorialPlayers,
                                   })
-                                : await matchMaker.createRoom("game", {
+                                : slug === "crowd-hunt"
+                                  ? await matchMaker.createRoom("crowd-hunt", {
+                                      cafeRoomId: this.roomId,
+                                      tableId: tutorialTableId,
+                                      gameSlug: "crowd-hunt",
+                                      config: {
+                                        totalRounds: 3,
+                                        huntSeconds: 90,
+                                        isTutorial: true,
+                                      },
+                                      players: tutorialPlayers,
+                                    })
+                                  : await matchMaker.createRoom("game", {
                                   cafeRoomId: this.roomId,
                                   tableId: tutorialTableId,
                                   gameSlug: "treasure-trails",

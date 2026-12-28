@@ -16,6 +16,7 @@ export const GAME_DISPLAY_NAMES: Record<string, string> = {
   "sketch-relay": "Draw Chain",
   "bistro-pass": "Chef Pass",
   "skillet-rush": "Cook Rush",
+  "crowd-hunt": "Crowd Hunt",
   "matcha-dominoes": "Tea Tiles",
   "lantern-duel": "Bluff Duel",
 };

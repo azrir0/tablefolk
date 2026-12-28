@@ -79,7 +79,11 @@ export type QuickTourVisualId =
   | "srush-cook"
   | "srush-throw"
   | "srush-fire"
-  | "srush-modes";
+  | "srush-modes"
+  | "ch-crowd"
+  | "ch-blend"
+  | "ch-jail"
+  | "ch-venues";
 
 export interface QuickTourFeatureBullet {
   label: string;
@@ -1733,6 +1737,79 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
       },
     ],
   },
+  "crowd-hunt": {
+    slug: "crowd-hunt",
+    title: "Crowd Hunt",
+    subtitle: "4-step tour of disguises, NPC blending, 5 Strikes & Jail across 4 venues",
+    estimatedSec: 35,
+    icon: "game-crowd",
+    steps: [
+      {
+        id: "ch-step-1",
+        targetId: "ch-hud",
+        badge: "SHARED DISGUISES",
+        title: "Random Disguise Pool & 7s Head Start",
+        icon: "game-masque",
+        accent: "sage",
+        summary:
+          "Every round disguises Hiders in random outfits shared by **34–38 lively NPCs** across partitioned rooms. Hiders get **7 seconds** to blend in before Seekers leave the Guard Post!",
+        features: [
+          { label: "Zero Nameplate Leaks", detail: "During the hunt, free Hiders look 100% identical to NPCs — only YOU see your private foot ring!" },
+          { label: "Open Café Camera", detail: "Top-down zoomed-in camera just like Sunlit Oak Café, with walls & partitions creating chase corridors." },
+        ],
+        tryItHint: "Stroll casually into a busy room during the 7-second Head Start!",
+        visualId: "ch-crowd",
+      },
+      {
+        id: "ch-step-2",
+        targetId: "ch-controls",
+        badge: "BLEND & SPRINT",
+        title: "Act Like an NPC — Zero Gadgets",
+        icon: "game-crowd",
+        accent: "amber",
+        summary:
+          "Walk at exact NPC pace and press **E (Blend)** near tables, bars, bookshelves, or fountains to *Sit*, *Sip*, *Browse*, or *Wave*! Hold **Shift** for an emergency Sprint burst.",
+        features: [
+          { label: "Pure Observation", detail: "No radar or gimmicks — Seekers read human movement, pauses, and risky sprints!" },
+          { label: "Mobile + Desktop", detail: "Smooth WASD/Arrows or Virtual Touch Joystick + 1-tap Blend, Sprint, and Capture buttons." },
+        ],
+        tryItHint: "NPCs never sprint — save your Shift stamina for close calls!",
+        visualId: "ch-blend",
+      },
+      {
+        id: "ch-step-3",
+        targetId: "ch-strikes",
+        badge: "5 STRIKES & JAIL",
+        title: "Arrest Real Hiders, Spare Innocent NPCs!",
+        icon: "bp-heart",
+        accent: "terracotta",
+        summary:
+          "Seekers press **Space** (or click a nearby guest) to **Capture** suspects! Real Hiders warp straight behind bars in the **Jail Cell** — wrong grabs burn **1 of 5 shared Strikes**!",
+        features: [
+          { label: "Locked Until Round End", detail: "Jailed Hiders walk inside the cell and can toggle Watch Cam to follow the remaining hunt!" },
+          { label: "Instant Strike Loss", detail: "If Seekers burn all 5 Strikes on innocent NPCs, Hiders win the round immediately!" },
+        ],
+        tryItHint: "Watch a guest for 2 seconds before striking — don't waste Strikes!",
+        visualId: "ch-jail",
+      },
+      {
+        id: "ch-step-4",
+        targetId: "ch-hud",
+        badge: "3 ROTATING ROUNDS",
+        title: "4 Illustrated Venues & Rotating Seekers",
+        icon: "trophy",
+        accent: "sage",
+        summary:
+          "Play **3 rotating rounds** across *Grand Bistro*, *Sunlit Library*, *Night Market Plaza*, and *Botanical Art Gallery*! **1 Seeker** for 2–5 players; **2 Seekers** for 6–8 players.",
+        features: [
+          { label: "Identity Reveal", detail: "After each round, every Hider's real name pops up over their disguise before rotating venues!" },
+          { label: "AI Bots Included", detail: "Practice solo or fill empty seats with blending Hider bots and patrolling Seeker bots!" },
+        ],
+        tryItHint: "Score points as both Hider and Seeker across all 3 rounds to take the crown!",
+        visualId: "ch-venues",
+      },
+    ],
+  },
 };
 
 export function getGameQuickTour(slug?: string): GameQuickTourConfig {
@@ -1748,6 +1825,7 @@ export function getGameQuickTour(slug?: string): GameQuickTourConfig {
   if (slug === "sketch-relay") return GAME_QUICK_TOURS["sketch-relay"];
   if (slug === "bistro-pass") return GAME_QUICK_TOURS["bistro-pass"];
   if (slug === "skillet-rush") return GAME_QUICK_TOURS["skillet-rush"];
+  if (slug === "crowd-hunt") return GAME_QUICK_TOURS["crowd-hunt"];
   return GAME_QUICK_TOURS["treasure-trails"];
 }
 

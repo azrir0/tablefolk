@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="640" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EBD3AC"/>
+      <stop offset="55%" stop-color="#DFC092"/>
+      <stop offset="100%" stop-color="#CFA976"/>
+    </linearGradient>
+    <radialGradient id="lens" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#FFFDF5" stop-opacity="0.72"/>
+      <stop offset="80%" stop-color="#FFE6A8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#264E68" stop-opacity="0.18"/>
+    </radialGradient>
+  </defs>
+  <!-- Top-down sunlit wood floor -->
+  <rect width="640" height="400" fill="url(#bg)"/>
+  <g stroke="#8E5F34" stroke-opacity="0.14" stroke-width="2">
+    <line x1="0" y1="64" x2="640" y2="64"/>
+    <line x1="0" y1="128" x2="640" y2="128"/>
+    <line x1="0" y1="192" x2="640" y2="192"/>
+    <line x1="0" y1="256" x2="640" y2="256"/>
+    <line x1="0" y1="320" x2="640" y2="320"/>
+  </g>
+  <!-- Warm room carpet & garden patio -->
+  <rect x="44" y="216" width="210" height="140" rx="18" fill="#C7765B" fill-opacity="0.55" stroke="#FAF2E4" stroke-opacity="0.5" stroke-width="3"/>
+  <rect x="410" y="180" width="194" height="184" rx="16" fill="#C8C1B1" fill-opacity="0.7"/>
+  <!-- Top-right Jail Cell behind iron bars -->
+  <rect x="454" y="28" width="152" height="114" rx="12" fill="#9AA8B5" stroke="#3B2B26" stroke-width="4"/>
+  <g stroke="#263544" stroke-width="6" stroke-linecap="round">
+    <line x1="472" y1="142" x2="472" y2="112"/>
+    <line x1="496" y1="142" x2="496" y2="112"/>
+    <line x1="520" y1="142" x2="520" y2="112"/>
+    <line x1="544" y1="142" x2="544" y2="112"/>
+    <line x1="568" y1="142" x2="568" y2="112"/>
+    <line x1="592" y1="142" x2="592" y2="112"/>
+  </g>
+  <rect x="454" y="136" width="152" height="10" fill="#2F4050"/>
+  <!-- Interior room partition walls -->
+  <rect x="34" y="168" width="170" height="22" rx="6" fill="#6D472B" stroke="#3B2B26" stroke-width="3"/>
+  <rect x="34" y="164" width="170" height="14" rx="5" fill="#966540"/>
+  <rect x="378" y="36" width="22" height="168" rx="6" fill="#6D472B" stroke="#3B2B26" stroke-width="3"/>
+  <rect x="380" y="36" width="14" height="168" rx="5" fill="#966540"/>
+  <!-- Bistro tables -->
+  <g fill="#9E6A43" stroke="#3B2B26" stroke-width="3">
+    <rect x="82" y="68" width="66" height="44" rx="12"/>
+    <rect x="116" y="264" width="66" height="44" rx="12"/>
+    <rect x="476" y="246" width="68" height="48" rx="12"/>
+  </g>
+  <g fill="#FFF9EC">
+    <circle cx="115" cy="90" r="8"/>
+    <circle cx="149" cy="286" r="8"/>
+    <circle cx="510" cy="270" r="8"/>
+  </g>
+  <!-- Crowd of cute top-down café guests -->
+  <g stroke="#382627" stroke-width="3">
+    <!-- Guest 1 -->
+    <ellipse cx="188" cy="112" rx="16" ry="7" fill="#382627" fill-opacity="0.22" stroke="none"/>
+    <circle cx="188" cy="96" r="14" fill="#8AB696"/>
+    <circle cx="188" cy="76" r="13" fill="#F6C9A6"/>
+    <path d="M175 74C175 60 201 60 201 74Z" fill="#4A312C"/>
+    <!-- Guest 2 -->
+    <ellipse cx="88" cy="252" rx="16" ry="7" fill="#382627" fill-opacity="0.22" stroke="none"/>
+    <circle cx="88" cy="236" r="14" fill="#D97C5E"/>
+    <circle cx="88" cy="216" r="13" fill="#E5AA7B"/>
+    <path d="M75 214C75 200 101 200 101 214Z" fill="#E4B865"/>
+    <!-- Guest 3 (inside Jail!) -->
+    <ellipse cx="530" cy="100" rx="16" ry="7" fill="#382627" fill-opacity="0.22" stroke="none"/>
+    <circle cx="530" cy="84" r="14" fill="#C86B85"/>
+    <circle cx="530" cy="64" r="13" fill="#FDE7D6"/>
+    <path d="M517 62C517 48 543 48 543 62Z" fill="#262835"/>
+    <!-- Guest 4 (Patio) -->
+    <ellipse cx="448" cy="296" rx="16" ry="7" fill="#382627" fill-opacity="0.22" stroke="none"/>
+    <circle cx="448" cy="280" r="14" fill="#8AB696"/>
+    <circle cx="448" cy="260" r="13" fill="#C88456"/>
+    <path d="M435 258C435 244 461 244 461 258Z" fill="#4A312C"/>
+    <!-- Guest 5 (Spotlight Hider under Magnifying Glass!) -->
+    <ellipse cx="308" cy="212" rx="20" ry="9" fill="#337355" fill-opacity="0.32" stroke="#337355" stroke-width="2.5"/>
+    <circle cx="308" cy="194" r="17" fill="#E5B454"/>
+    <circle cx="308" cy="170" r="16" fill="#F6C9A6"/>
+    <path d="M292 168C292 151 324 151 324 168Z" fill="#A84A32"/>
+    <circle cx="302" cy="172" r="2.2" fill="#382627" stroke="none"/>
+    <circle cx="314" cy="172" r="2.2" fill="#382627" stroke="none"/>
+    <!-- Seeker with Patrol Hat -->
+    <ellipse cx="242" cy="316" rx="18" ry="8" fill="#264E68" fill-opacity="0.3" stroke="#264E68" stroke-width="2.5"/>
+    <circle cx="242" cy="298" r="15" fill="#2A4A6F"/>
+    <circle cx="242" cy="276" r="14" fill="#EEC0AA"/>
+    <path d="M226 270L258 270L254 256Q242 248 230 256Z" fill="#1D3550"/>
+    <rect x="230" y="266" width="24" height="4" fill="#F4B942" stroke="none"/>
+    <circle cx="242" cy="260" r="3.5" fill="#FFE184" stroke="none"/>
+  </g>
+  <!-- Dramatic Detective Magnifying Glass framing the disguised Hider -->
+  <g>
+    <circle cx="308" cy="182" r="82" fill="url(#lens)" stroke="#23394D" stroke-width="11"/>
+    <circle cx="308" cy="182" r="76" stroke="#F4B942" stroke-width="3" stroke-dasharray="10 8"/>
+    <path d="M368 242L432 306" stroke="#3B2B26" stroke-width="20" stroke-linecap="round"/>
+    <path d="M370 244L430 304" stroke="#8F5A34" stroke-width="12" stroke-linecap="round"/>
+    <path d="M268 134A56 56 0 0 1 322 126" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-opacity="0.65"/>
+  </g>
+</svg>

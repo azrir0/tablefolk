@@ -45,6 +45,7 @@ import { GameCover, games } from "./GameShelf";
 import { QrCodeSvg } from "./QrCodeSvg";
 import { BistroPassOverlay } from "./BistroPassOverlay";
 import { ChromaFlipOverlay } from "./ChromaFlipOverlay";
+import { CrowdHuntOverlay } from "./CrowdHuntOverlay";
 import { DawnspireOverlay } from "./DawnspireOverlay";
 import { GildedDeedsOverlay } from "./GildedDeedsOverlay";
 import { GrandPromenadeOverlay } from "./GrandPromenadeOverlay";
@@ -492,6 +493,8 @@ export function TvScreenExperience() {
         return <BistroPassOverlay key={activeGame.gameRoomId} {...commonProps} />;
       case "skillet-rush":
         return <SkilletRushOverlay key={activeGame.gameRoomId} {...commonProps} />;
+      case "crowd-hunt":
+        return <CrowdHuntOverlay key={activeGame.gameRoomId} {...commonProps} />;
       default:
         return <TreasureTrailsOverlay key={activeGame.gameRoomId} {...commonProps} />;
     }

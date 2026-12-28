@@ -96,6 +96,11 @@ export const BGM_TRACKS: Record<string, BgmTrackInfo> = {
     url: "/audio/bgm/bgm-skillet-rush.mp3",
     label: "Cook Rush",
   },
+  "crowd-hunt": {
+    key: "crowd-hunt",
+    url: "/audio/bgm/bgm-velvet-masque.mp3",
+    label: "Crowd Hunt",
+  },
 };
 
 export interface BgmSnapshot {

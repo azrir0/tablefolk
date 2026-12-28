@@ -20,6 +20,7 @@ export type GameIconName =
   | "game-sketch"
   | "game-bistro"
   | "game-skillet"
+  | "game-crowd"
   // Treasure Trails Tools (1-to-1 shared between player gear slots & Break/Fix cards)
   | "tool-lantern"
   | "tool-compass"
@@ -198,6 +199,7 @@ export function gameSlugToIconName(slug: string): GameIconName {
   if (slug === "sketch-relay") return "game-sketch";
   if (slug === "bistro-pass") return "game-bistro";
   if (slug === "skillet-rush") return "game-skillet";
+  if (slug === "crowd-hunt") return "game-crowd";
   return "game-trails";
 }
 
@@ -1479,6 +1481,19 @@ export function renderIconArt(name: GameIconName): React.ReactNode {
         </g>
       );
 
+    /* ===================== CROWD HUNT (TOP-DOWN HIDE & SEEK) ===================== */
+    case "game-crowd":
+      return (
+        <g>
+          <rect x="3" y="3" width="26" height="26" rx="7" fill="#264E68" stroke={INK} strokeWidth="2" />
+          <circle cx="14.5" cy="14" r="6.8" fill="#FEF4DC" stroke={INK} strokeWidth="1.8" />
+          <circle cx="14.5" cy="12.5" r="2.2" fill="#3B2B26" />
+          <path d="M10.5 18C11.2 15.8 17.8 15.8 18.5 18" stroke="#337355" strokeWidth="2" strokeLinecap="round" />
+          <path d="M19.8 19.3L25 24.5" stroke="#F4B942" strokeWidth="3.2" strokeLinecap="round" />
+          <path d="M19.8 19.3L25 24.5" stroke={INK} strokeWidth="1.2" strokeLinecap="round" />
+        </g>
+      );
+
     /* ===================== SKILLET RUSH (PROCEDURAL KITCHEN) ===================== */
     case "game-skillet":
       return (
@@ -1864,6 +1879,9 @@ const TUTORIAL_ICON_MAP: Record<string, GameIconName> = {
   "bp-prep": "bp-prep",
   "bp-heart": "bp-heart",
   "game-skillet": "game-skillet",
+  "game-crowd": "game-crowd",
+  "vm-mask": "game-masque",
+  "tt-map": "game-trails",
   "srush-skillet": "srush-skillet",
   "srush-plate": "srush-plate",
   "srush-fire": "srush-fire",

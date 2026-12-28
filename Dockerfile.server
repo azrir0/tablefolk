@@ -16,6 +16,7 @@ COPY packages/db/package.json packages/db/
 COPY packages/game-engine/package.json packages/game-engine/
 COPY packages/games/bistro-pass/package.json packages/games/bistro-pass/
 COPY packages/games/chroma-flip/package.json packages/games/chroma-flip/
+COPY packages/games/crowd-hunt/package.json packages/games/crowd-hunt/
 COPY packages/games/dawnspire/package.json packages/games/dawnspire/
 COPY packages/games/gilded-deeds/package.json packages/games/gilded-deeds/
 COPY packages/games/grand-promenade/package.json packages/games/grand-promenade/
@@ -40,6 +41,7 @@ COPY packages/db packages/db
 COPY packages/game-engine packages/game-engine
 COPY packages/games/bistro-pass packages/games/bistro-pass
 COPY packages/games/chroma-flip packages/games/chroma-flip
+COPY packages/games/crowd-hunt packages/games/crowd-hunt
 COPY packages/games/dawnspire packages/games/dawnspire
 COPY packages/games/gilded-deeds packages/games/gilded-deeds
 COPY packages/games/grand-promenade packages/games/grand-promenade

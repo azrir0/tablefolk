@@ -497,6 +497,22 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
       tutorialAvailable: true,
     },
     {
+      id: "game_crowd_hunt",
+      slug: "crowd-hunt",
+      title: "Crowd Hunt",
+      tagline: "Top-down hide & seek in bustling NPC rooms — blend in or put fakes in Jail!",
+      description:
+        "Hide in plain sight across 4 multi-room partitioned venues packed with 34–38 lively NPCs! Every round assigns random shared guest disguises across 3 rotating rounds (1 Seeker for 2–5p, 2 Seekers for 6–8p). Hiders blend in by sitting, sipping, browsing, and strolling; Seekers patrol with 5 shared Strikes and send caught players straight to Jail!",
+      category: "Hide & Seek Party",
+      minPlayers: 2,
+      maxPlayers: 8,
+      estimatedMinutes: 6,
+      difficulty: "Easy",
+      coverTheme: "from-sky-200 via-teal-100 to-amber-100",
+      isAvailable: true,
+      tutorialAvailable: true,
+    },
+    {
       id: "game_matcha_dominoes",
       slug: "matcha-dominoes",
       title: "Tea Tiles",
@@ -1757,6 +1773,73 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
         {
           q: "What happens if we play Mirrored Versus with 3 players?",
           a: "Cook Rush automatically adds an AI Sous-Chef Bot to balance the 1-player side so both kitchens have equal 2v2 headcount!",
+        },
+      ],
+      videoUrl: null,
+    },
+    {
+      id: "tut_crowd_hunt_en",
+      gameSlug: "crowd-hunt",
+      locale: "en",
+      summary:
+        "Blend into 34–38 lively NPCs across 4 multi-room venues, or patrol as a Seeker with 5 shared Strikes and lock real Hiders in Jail across 3 rotating rounds!",
+      rulesMarkdown: `### Goal of the Game
+- **Hiders:** Blend seamlessly into the bustling NPC crowd using matching walk speed and room activities (*Sit*, *Sip*, *Browse*, *Wave*)! Win the round if at least one Hider stays free when the timer ends (or if Seekers run out of Strikes!).
+- **Seekers (1 for 2–5p · 2 for 6–8p):** Observe the crowd closely with zero gadgets — spot suspicious human behavior and **Capture** real Hiders to send them straight to the **Jail Cell**!
+
+### Controls (Desktop & Touch)
+- **Move:** \`WASD\` / Arrow Keys *(or Touch Virtual Joystick)*
+- **Sprint Burst:** Hold \`Shift\` *(or Sprint button — fast escape or chase, drains stamina!)*
+- **Hider Blend Action:** Press \`E\` *(or Blend button — snaps into nearby Sit/Sip/Browse/Wave pose!)*
+- **Seeker Capture:** Press \`Space\` *(or Capture button / click a nearby guest!)*
+
+### Strikes, Jail & 3 Rotating Venues
+1. **7-Second Head Start:** Hiders spawn scattered inside the crowd and get 7s to blend in while Seekers wait in the Guard Post.
+2. **5 Shared Seeker Strikes:** Grabbing an innocent NPC costs 1 Strike (and the guest scolds you!). Hitting 0 Strikes immediately hands the round to the Hiders.
+3. **Locked in Jail:** Captured Hiders warp into the venue's barred Jail Cell until round end and can switch to a live Spectator Cam.
+4. **4 Illustrated Venues:** Rotate across *Grand Bistro & Patio*, *Sunlit Library*, *Night Market Plaza*, and *Botanical Art Gallery*!`,
+      cardReferenceJson: [
+        {
+          name: "Random Shared Guest Pool",
+          category: "Disguise",
+          icon: "vm-mask",
+          description:
+            "Every round assigns Hiders random outfits shared across 34–38 NPCs so only movement & behavior give you away!",
+        },
+        {
+          name: "5 Shared Strikes",
+          category: "Seeker Stakes",
+          icon: "bp-heart",
+          description:
+            "Each wrong arrest on an innocent NPC costs 1 Strike — run out and the Hiders win immediately!",
+        },
+        {
+          name: "Venue Jail Cell",
+          category: "Capture",
+          icon: "game-crowd",
+          description:
+            "Caught Hiders warp straight behind iron bars until round end and can toggle live Spectator Cam.",
+        },
+        {
+          name: "4 Partitioned Venues",
+          category: "3-Round Rotation",
+          icon: "tt-map",
+          description:
+            "Grand Bistro, Sunlit Library, Night Market Plaza, and Botanical Art Gallery rotate with fresh Seekers each round!",
+        },
+      ],
+      faqJson: [
+        {
+          q: "How many Seekers are there?",
+          a: "Matches with 2–5 players have 1 Seeker; matches with 6–8 players have 2 Seekers. Seekers rotate every round across the 3-round series!",
+        },
+        {
+          q: "How do Hiders blend in like NPCs?",
+          a: "Your normal walking speed matches NPCs identically! Walk near chairs, counters, bookshelves, or fountains and press E (or Blend) to sit, sip, browse, or wave just like the crowd.",
+        },
+        {
+          q: "What can I do if I get put in Jail?",
+          a: "You can walk around inside the barred Jail Cell, drop quick emotes, or click 'Watch Cam' to follow Seekers and other rooms live until the next round begins!",
         },
       ],
       videoUrl: null,

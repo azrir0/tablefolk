@@ -8,6 +8,7 @@ import { getDb } from "@tablefolk/db";
 import { BistroPassRoom } from "./rooms/BistroPassRoom.js";
 import { CafeRoom } from "./rooms/CafeRoom.js";
 import { ChromaFlipRoom } from "./rooms/ChromaFlipRoom.js";
+import { CrowdHuntRoom } from "./rooms/CrowdHuntRoom.js";
 import { DawnspireRoom } from "./rooms/DawnspireRoom.js";
 import { GameRoom } from "./rooms/GameRoom.js";
 import { GildedDeedsRoom } from "./rooms/GildedDeedsRoom.js";
@@ -76,6 +77,7 @@ async function bootstrap() {
   gameServer.define("sketch-relay", SketchRelayRoom);
   gameServer.define("bistro-pass", BistroPassRoom);
   gameServer.define("skillet-rush", SkilletRushRoom);
+  gameServer.define("crowd-hunt", CrowdHuntRoom);
 
   await gameServer.listen(PORT, "0.0.0.0");
   console.log(`☕ TableFolk Game Server listening on http://0.0.0.0:${PORT}`);

@@ -1680,6 +1680,52 @@ function SkilletRushStage({ sceneId, p }: { sceneId: string; p: number }) {
   );
 }
 
+function CrowdHuntStage({ sceneId, p }: { sceneId: string; p: number }) {
+  const active = p > 0.35;
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-between rounded-2xl border border-amberwarm-400/35 bg-gradient-to-br from-[#1C3042] via-[#264E68] to-[#1A2B3A] p-4 text-center text-oat-50">
+      <div className="flex w-full items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-amberwarm-100">
+        <span>Crowd Hunt · 4 Venues</span>
+        <span className="rounded-full bg-white/15 px-2 py-0.5">
+          {sceneId === "ch-ch-3" ? "5 Strikes · Jail" : sceneId === "ch-ch-4" ? "3 Rotating Rounds" : "35+ NPCs"}
+        </span>
+      </div>
+      <div className="flex items-center gap-3">
+        <div
+          className={`flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 transition-all duration-300 ${
+            active
+              ? "scale-105 border-amberwarm-400 bg-amberwarm-400/25 shadow-lg"
+              : "border-white/20 bg-white/10"
+          }`}
+        >
+          <GameIcon name="game-crowd" className="h-7 w-7" />
+          <div className="text-left">
+            <div className="text-xs font-black">
+              {sceneId === "ch-ch-1"
+                ? active
+                  ? "Blended into the Crowd!"
+                  : "7s Head Start"
+                : sceneId === "ch-ch-2"
+                  ? "Sit · Sip · Browse · Wave"
+                  : sceneId === "ch-ch-3"
+                    ? active
+                      ? "Hider Sent to Jail!"
+                      : "5 Shared Strikes"
+                    : "Bistro · Library · Market · Gallery"}
+            </div>
+            <div className="text-[9.5px] font-bold text-amberwarm-100">
+              1 Seeker (2–5p) · 2 Seekers (6–8p)
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="text-xs font-bold text-oat-100">
+        WASD/Joystick Move · E Blend · Shift Sprint · Space or Click to Capture!
+      </div>
+    </div>
+  );
+}
+
 function renderGameStage(slug: SupportedGameSlug, sceneId: string, progress: number) {
   if (slug === "hearthvale") {
     return <HearthvaleStage sceneId={sceneId} p={progress} />;
@@ -1716,6 +1762,9 @@ function renderGameStage(slug: SupportedGameSlug, sceneId: string, progress: num
   }
   if (slug === "skillet-rush") {
     return <SkilletRushStage sceneId={sceneId} p={progress} />;
+  }
+  if (slug === "crowd-hunt") {
+    return <CrowdHuntStage sceneId={sceneId} p={progress} />;
   }
   return <TreasureTrailsStage sceneId={sceneId} p={progress} />;
 }
