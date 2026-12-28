@@ -199,6 +199,36 @@
   animation: tt-countdown-pop 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes bp-spark-pop {
+  0% {
+    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(1.1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) translate3d(var(--dx), var(--dy), 0) scale(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes bp-ghost-fly {
+  0% {
+    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(1.08) rotate(0deg);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translate(-50%, -50%) translate3d(var(--fly-x), var(--fly-y), 0) scale(0.55) rotate(var(--fly-rot));
+    opacity: 0;
+  }
+}
+
+.animate-bp-spark {
+  animation: bp-spark-pop 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-bp-ghost {
+  animation: bp-ghost-fly 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 .animate-tt-role-card {
   animation: tt-role-card-in 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

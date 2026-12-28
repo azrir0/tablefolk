@@ -2937,24 +2937,24 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
       winGoal:
         "Clear all 3 Dinner Service Waves (Appetizers → Main Courses → Grand Desserts) before losing all 5 shared Kitchen Hearts to earn 1–3 Michelin Café Stars!",
       signatureTwist:
-        "Circular Left ↔ You ↔ Right supply chain with toggleable Supply-Chain Compass (Cozy vs Chaos), 1-tap Prep, Shout Pills, Anti-Softlock Pantry & helpful AI Sous-Chef Bots!",
+        "Physical Family Style wooden tabletop! Flick ingredients Left ↔ Right off your table edges, Slash/Stir/Sizzle on the Prep Board, toggle Cozy Compass vs Chaos Rush, and team up with AI Sous-Chef Bots!",
     },
     turnSteps: [
       {
         step: 1,
-        title: "Pass Around the Ring",
+        title: "Flick Across the Table",
         icon: "bp-pass",
         accent: "sage",
         summary:
-          "Your chute drops items needed by OTHER chefs! Tap **← (Left)** or **→ (Right)** following the Supply Compass or Neighbor Request Badges!",
+          "Ingredients sit loose on your wooden table! Grab & **flick Left (←) or Right (→)** off the table edges to slide items straight onto your neighbors' tables!",
       },
       {
         step: 2,
-        title: "1-Tap Prep & Plate",
+        title: "Prep Gestures & Plate",
         icon: "bp-prep",
         accent: "amber",
         summary:
-          "Match your active **Dish Ticket** and tap **Plate**! In Waves 2 & 3, tap amber **Chop/Sear** once before plating!",
+          "Drag matching ingredients onto your **Ceramic Plate**! In Waves 2 & 3, drop raw amber items on the **Prep Board** (or tap) to **Slash, Stir, or Sizzle** first!",
       },
       {
         step: 3,
@@ -2962,7 +2962,7 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         icon: "bp-heart",
         accent: "terracotta",
         summary:
-          "Keep your **6-slot Prep Counter** under 6/6 so teammates aren't blocked — protect all **5 Kitchen Hearts** for **3 Michelin Stars**!",
+          "Keep fewer than **6 items on your table** by dragging clutter to the corner **Compost** bin — protect all **5 Kitchen Hearts** for **3 Michelin Stars**!",
       },
     ],
     scoringPillars: [
@@ -3113,13 +3113,13 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
       gameSlug: "bistro-pass",
       title: "Chef Pass",
       summary:
-        "Pass fragmented ingredients Left & Right around the kitchen ring, 1-tap Prep & Plate 3 Dinner Waves, keep counters clear, and earn 3 Michelin Stars!",
+        "Flick loose ingredients Left & Right across your shared wooden table, Slash/Stir/Sizzle on the Prep Board, drag onto your Ceramic Plate, and earn 3 Michelin Stars!",
       rulesMarkdown: `### Goal of the Game
 - Cooperatively clear **3 Dinner Service Waves** before losing all **5 Shared Kitchen Hearts**!
-### Core Kitchen Controls
-1. **Plate / 1-Tap Prep:** Plate matching items (tap amber Prep first in Waves 2 & 3).
-2. **Pass Left (←) / Right (→):** Relay items around the circular table along the shortest path!
-3. **Compost:** Keep your 6-slot counter under 6/6 so incoming passes never block!`,
+### Core Family Style Tabletop Controls
+1. **Drag to Plate / Prep Board:** Drag matching items onto your Ceramic Plate. In Waves 2 & 3, drop raw items on the **Prep Board** (or tap) to **Slash**, **Stir**, or **Sizzle** first!
+2. **Flick Left (←) / Right (→):** Grab any ingredient on your wooden table and flick or drag it off the Left or Right edge to slide it to your neighbor!
+3. **Compost:** Drag unneeded clutter into the bottom-right Compost crock to stay under 6/6 items (you can also switch between **Table** and **Tap** modes in the top bar anytime!).`,
       cardReference: [
         {
           name: "Timed Dish Tickets",

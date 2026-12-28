@@ -17,7 +17,9 @@ import {
   ChefHat,
   Compass,
   Flame,
+  Hand,
   Heart,
+  LayoutGrid,
   Megaphone,
   MessageCircle,
   Send,
@@ -52,6 +54,7 @@ import type { SupportedGameSlug } from "@/lib/gameTutorials";
 import { buildBistroPassGuide } from "@/lib/guides/bistro-pass";
 import { soundEngine } from "@/lib/sound";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
+import { ChefPassTabletop } from "./ChefPassTabletop";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
 
 interface BistroPassOverlayProps {
@@ -144,6 +147,10 @@ export function BistroPassOverlay({
   const [spectatorCount, setSpectatorCount] = useState(0);
 
   // Tactile local selection & UI state
+  const [controlMode, setControlMode] = useState<"table" | "tap">("table");
+  const [arrivalDirections, setArrivalDirections] = useState<
+    Map<string, "left" | "right" | "chute">
+  >(() => new Map());
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [lanePulse, setLanePulse] = useState<{ left: boolean; right: boolean }>({
     left: false,
@@ -162,6 +169,29 @@ export function BistroPassOverlay({
   const pulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatOpenRef = useRef(false);
   const prevPhaseRef = useRef<string>("");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("tablefolk_bistro_controls");
+      if (saved === "tap" || saved === "table") {
+        setControlMode(saved);
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, []);
+
+  const toggleControlMode = () => {
+    setControlMode((cur) => {
+      const next = cur === "table" ? "tap" : "table";
+      try {
+        window.localStorage.setItem("tablefolk_bistro_controls", next);
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     chatOpenRef.current = chatOpen;
@@ -262,7 +292,18 @@ export function BistroPassOverlay({
                 } else if (ev.toPlayerId === myUserId) {
                   soundEngine.playEmotePop();
                   // If someone passed Right to me, it arrived from my Left lane (and vice versa!)
-                  triggerLanePulse(ev.direction === "right" ? "left" : "right");
+                  const arrivedFrom: "left" | "right" =
+                    ev.direction === "right" ? "left" : "right";
+                  triggerLanePulse(arrivedFrom);
+                  setArrivalDirections((prev) => {
+                    const next = new Map(prev);
+                    next.set(ev.itemId, arrivedFrom);
+                    if (next.size > 40) {
+                      const oldestKey = next.keys().next().value;
+                      if (oldestKey !== undefined) next.delete(oldestKey);
+                    }
+                    return next;
+                  });
                 }
               } else if (ev.type === "ITEM_TRASHED" && ev.playerId === myUserId) {
                 soundEngine.playCardDiscard();
@@ -1019,6 +1060,33 @@ export function BistroPassOverlay({
         <div className="flex shrink-0 items-center gap-1.5 short:gap-1">
           <button
             type="button"
+            onClick={toggleControlMode}
+            title={
+              controlMode === "table"
+                ? "Using Family Style Tabletop Gestures — switch to Tap Buttons"
+                : "Using Classic Tap Buttons — switch to Family Style Tabletop"
+            }
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1 text-[11px] font-bold transition short:px-1.5 short:py-0.5 ${
+              controlMode === "table"
+                ? "bg-amberwarm-400/25 text-amberwarm-100 ring-1 ring-amberwarm-400/45 hover:bg-amberwarm-400/35"
+                : "bg-white/10 text-oat-50 hover:bg-white/20"
+            }`}
+          >
+            {controlMode === "table" ? (
+              <>
+                <Hand className="h-3.5 w-3.5 text-amberwarm-400" />
+                <span className="hidden sm:inline short:hidden">Table</span>
+              </>
+            ) : (
+              <>
+                <LayoutGrid className="h-3.5 w-3.5 text-amberwarm-400" />
+                <span className="hidden sm:inline short:hidden">Tap</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
             aria-label="Rules"
             onClick={onOpenTutorial}
             title="Chef Pass Rules"
@@ -1237,8 +1305,8 @@ export function BistroPassOverlay({
                   </div>
                   <p className="text-xs font-semibold text-espresso-soft short:text-[11px]">
                     {publicState.wave === 1
-                      ? "Main courses are next. Tap Prep to get ingredients ready for three-part recipes."
-                      : "Desserts are next. Pass ingredients early for recipes with three or four parts."}
+                      ? "Main courses are next. Drop raw ingredients on the Prep Board to slash, stir, or sizzle before plating."
+                      : "Desserts are next. Flick ingredients early for recipes with three or four parts."}
                   </p>
                 </div>
               </div>
@@ -1276,6 +1344,83 @@ export function BistroPassOverlay({
             </div>
           )}
 
+          {/* 2. FAMILY STYLE PHYSICAL WOODEN TABLETOP (DEFAULT) OR CLASSIC TAP COUNTER */}
+          {controlMode === "table" ? (
+            <>
+              <ChefPassTabletop
+                publicState={publicState}
+                privateState={privateState}
+                myPlayer={myPlayer}
+                isSpectator={isSpectator}
+                canPlay={canPlay}
+                leftLane={leftLane}
+                rightLane={rightLane}
+                leftRequest={leftRequest}
+                rightRequest={rightRequest}
+                lanePulse={lanePulse}
+                arrivalDirections={arrivalDirections}
+                onAction={sendAction}
+                onNotice={showNotice}
+              />
+
+              {/* 1-Click Kitchen Shout Pills beneath the table */}
+              {serving && (
+                <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-oat-300 bg-oat-50/95 px-3 py-2 shadow-sm short:gap-1 short:px-2 short:py-1">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-espresso-muted">
+                    <Megaphone className="h-3 w-3 text-terracotta-500" /> Shouts:
+                  </span>
+
+                  {myMissingIngredients.slice(0, 2).map((ingId, index) => {
+                    const meta = INGREDIENT_CATALOG[ingId];
+                    return (
+                      <button
+                        key={`table_shout_${ingId}`}
+                        type="button"
+                        onClick={() => fireShout("need_ingredient", ingId)}
+                        className="inline-flex items-center gap-1 rounded-full border border-terracotta-500/35 bg-white px-2.5 py-1 text-[11px] font-extrabold text-espresso shadow-sm transition hover:bg-terracotta-100 active:scale-95 short:px-2 short:py-0.5 short:text-[10px]"
+                      >
+                        {index === 0 && <kbd className="hidden lg:inline">1</kbd>} Need {meta.name}! <KitchenMark symbol={meta.emoji} />
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => fireShout("pass_left")}
+                    className="rounded-full border border-oat-300 bg-white px-2.5 py-1 text-[11px] font-extrabold text-espresso shadow-sm transition hover:bg-amberwarm-100 active:scale-95 short:px-2 short:py-0.5 short:text-[10px]"
+                  >
+                    <span className="mr-1 hidden rounded bg-oat-200 px-1 text-[9px] text-espresso-muted lg:inline">2</span>
+                    Pass Left! ←
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fireShout("pass_right")}
+                    className="rounded-full border border-oat-300 bg-white px-2.5 py-1 text-[11px] font-extrabold text-espresso shadow-sm transition hover:bg-amberwarm-100 active:scale-95 short:px-2 short:py-0.5 short:text-[10px]"
+                  >
+                    <span className="mr-1 hidden rounded bg-oat-200 px-1 text-[9px] text-espresso-muted lg:inline">3</span>
+                    Pass Right! →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fireShout("counter_full")}
+                    className="rounded-full border border-oat-300 bg-white px-2.5 py-1 text-[11px] font-extrabold text-espresso shadow-sm transition hover:bg-terracotta-100 active:scale-95 short:px-2 short:py-0.5 short:text-[10px]"
+                  >
+                    <span className="mr-1 hidden rounded bg-oat-200 px-1 text-[9px] text-espresso-muted lg:inline">4</span>
+                    Table full
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fireShout("dish_up")}
+                    className="inline-flex items-center gap-1 rounded-full border border-sage-300 bg-sage-100 px-2.5 py-1 text-[11px] font-extrabold text-sage-700 shadow-sm transition hover:bg-sage-300/50 active:scale-95 short:px-2 short:py-0.5 short:text-[10px]"
+                  >
+                    <span className="hidden rounded bg-sage-300/50 px-1 text-[9px] text-sage-800 lg:inline">5</span>
+                    <Bell className="h-3 w-3" /> Dish Up!
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
           {/* 2. ACTIVE WORK DECK: LEFT LANE + DISH TICKET + RIGHT LANE */}
           <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-12 short:grid-cols-12 short:gap-1.5">
             {/* Left Neighbor Pass Lane (Order 2 on mobile portrait -> physically left; Order 1 on desktop/landscape) */}
@@ -1518,6 +1663,8 @@ export function BistroPassOverlay({
               </div>
             )}
           </section>
+            </>
+          )}
 
           {/* Compact Kitchen Ticker Strip (hidden in short landscape to maximize counter room) */}
           {publicState.log.length > 0 && (

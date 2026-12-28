@@ -197,13 +197,13 @@ export const RECIPE_CATALOG: readonly RecipeDefinition[] = [
     ],
   },
 
-  // ================= WAVE 2: MAIN COURSES (3 ingredients + 1-tap Prep!) =================
+  // ================= WAVE 2: MAIN COURSES (3 ingredients + tactile Prep!) =================
   {
     id: "pesto_pasta",
     name: "Basil Pesto Pasta",
     emoji: "🍝",
     wave: 2,
-    baseTimerMs: 50_000,
+    baseTimerMs: 54_000,
     ingredients: [
       { ingredientId: "pasta", requiresPrep: true },
       { ingredientId: "basil", requiresPrep: false },
@@ -215,7 +215,7 @@ export const RECIPE_CATALOG: readonly RecipeDefinition[] = [
     name: "Pan-Seared Salmon",
     emoji: "🐟",
     wave: 2,
-    baseTimerMs: 50_000,
+    baseTimerMs: 54_000,
     ingredients: [
       { ingredientId: "salmon", requiresPrep: true },
       { ingredientId: "garlic", requiresPrep: false },
@@ -227,7 +227,7 @@ export const RECIPE_CATALOG: readonly RecipeDefinition[] = [
     name: "Bistro Pomodoro",
     emoji: "🍲",
     wave: 2,
-    baseTimerMs: 50_000,
+    baseTimerMs: 54_000,
     ingredients: [
       { ingredientId: "pasta", requiresPrep: false },
       { ingredientId: "tomato", requiresPrep: true },
@@ -239,7 +239,7 @@ export const RECIPE_CATALOG: readonly RecipeDefinition[] = [
     name: "Wild Mushroom Bake",
     emoji: "🥘",
     wave: 2,
-    baseTimerMs: 50_000,
+    baseTimerMs: 54_000,
     ingredients: [
       { ingredientId: "mushroom", requiresPrep: true },
       { ingredientId: "garlic", requiresPrep: false },
@@ -251,7 +251,7 @@ export const RECIPE_CATALOG: readonly RecipeDefinition[] = [
     name: "Café Carbonara",
     emoji: "🍜",
     wave: 2,
-    baseTimerMs: 50_000,
+    baseTimerMs: 54_000,
     ingredients: [
       { ingredientId: "pasta", requiresPrep: false },
       { ingredientId: "egg", requiresPrep: true },
@@ -263,7 +263,7 @@ export const RECIPE_CATALOG: readonly RecipeDefinition[] = [
     name: "Herb Salmon Tartine",
     emoji: "🥪",
     wave: 2,
-    baseTimerMs: 50_000,
+    baseTimerMs: 54_000,
     ingredients: [
       { ingredientId: "salmon", requiresPrep: true },
       { ingredientId: "bread", requiresPrep: false },
@@ -277,7 +277,7 @@ export const RECIPE_CATALOG: readonly RecipeDefinition[] = [
     name: "Sunlit Berry Parfait",
     emoji: "🍨",
     wave: 3,
-    baseTimerMs: 48_000,
+    baseTimerMs: 52_000,
     ingredients: [
       { ingredientId: "berry", requiresPrep: false },
       { ingredientId: "cream", requiresPrep: true },
@@ -289,7 +289,7 @@ export const RECIPE_CATALOG: readonly RecipeDefinition[] = [
     name: "Velvet Cocoa Mousse",
     emoji: "🍮",
     wave: 3,
-    baseTimerMs: 50_000,
+    baseTimerMs: 55_000,
     ingredients: [
       { ingredientId: "cocoa", requiresPrep: true },
       { ingredientId: "cream", requiresPrep: true },
@@ -301,7 +301,7 @@ export const RECIPE_CATALOG: readonly RecipeDefinition[] = [
     name: "Warm Berry Galette",
     emoji: "🥧",
     wave: 3,
-    baseTimerMs: 54_000,
+    baseTimerMs: 58_000,
     ingredients: [
       { ingredientId: "berry", requiresPrep: true },
       { ingredientId: "bread", requiresPrep: false },
@@ -314,7 +314,7 @@ export const RECIPE_CATALOG: readonly RecipeDefinition[] = [
     name: "Espresso Cocoa Torte",
     emoji: "🍰",
     wave: 3,
-    baseTimerMs: 54_000,
+    baseTimerMs: 58_000,
     ingredients: [
       { ingredientId: "cocoa", requiresPrep: true },
       { ingredientId: "egg", requiresPrep: false },
@@ -327,7 +327,7 @@ export const RECIPE_CATALOG: readonly RecipeDefinition[] = [
     name: "Café Crème Brûlée",
     emoji: "🧁",
     wave: 3,
-    baseTimerMs: 50_000,
+    baseTimerMs: 55_000,
     ingredients: [
       { ingredientId: "egg", requiresPrep: true },
       { ingredientId: "cream", requiresPrep: true },
@@ -339,7 +339,7 @@ export const RECIPE_CATALOG: readonly RecipeDefinition[] = [
     name: "Sweet Brie & Berry Tart",
     emoji: "🧇",
     wave: 3,
-    baseTimerMs: 54_000,
+    baseTimerMs: 58_000,
     ingredients: [
       { ingredientId: "cheese", requiresPrep: false },
       { ingredientId: "berry", requiresPrep: false },

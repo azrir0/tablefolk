@@ -282,6 +282,32 @@ class CozySoundEngine {
     this.playTone(523.25, 0.09, "sine", 0.06, 0);
     this.playTone(392, 0.15, "sine", 0.055, 0.08);
   }
+
+  /** Crisp cutting-board knife slash for Chef Pass dice/chop/slice/mince gesture */
+  public playKitchenChop(step = 1) {
+    const pitchBoost = Math.min(3, Math.max(0, step - 1)) * 55;
+    this.playNoise(0.055, 2400 + pitchBoost * 6, "bandpass", 0.08, 0);
+    this.playTone(210 + pitchBoost, 0.065, "triangle", 0.1, 0.008, 120);
+  }
+
+  /** Soft circular whisk/glaze swish for Chef Pass circular stir gesture */
+  public playKitchenWhisk(progress = 0.5) {
+    const base = 360 + Math.round(progress * 260);
+    this.playNoise(0.08, 1500 + progress * 900, "bandpass", 0.045, 0);
+    this.playTone(base, 0.075, "sine", 0.045, 0, base * 1.18);
+  }
+
+  /** Warm skillet sizzle crackle for Chef Pass sauté/sear/toast/melt gesture */
+  public playKitchenSizzle(progress = 0.5) {
+    this.playNoise(0.11, 2900 + progress * 1200, "highpass", 0.055, 0);
+    this.playTone(280 + progress * 180, 0.07, "triangle", 0.035, 0.01, 340 + progress * 200);
+  }
+
+  /** Tactile ceramic plate clink when snapping an ingredient onto your serving dish */
+  public playPlateSnap() {
+    this.playTone(784, 0.07, "sine", 0.075, 0, 1046.5);
+    this.playTone(1174.66, 0.14, "triangle", 0.07, 0.035);
+  }
 }
 
 export const soundEngine = new CozySoundEngine();
