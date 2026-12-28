@@ -1,5 +1,7 @@
 "use client";
 
+import { GameStamp } from "./GameStamp";
+
 import { VoiceChatDock } from "./VoiceChatDock";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -540,16 +542,14 @@ export function SketchRelayOverlay({
       )}
 
       {/* ================= TOP COZY STUDIO TOOLBAR ================= */}
-      <header
+      <header data-game="sketch-relay"
         data-tour="sr-header"
         className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-[#CBB394] bg-gradient-to-r from-[#3B2B26] via-[#4A3630] to-[#3B2B26] px-3 py-2 text-oat-50 shadow-md short:flex-nowrap short:gap-1.5 short:px-2.5 short:py-1"
       >
         {/* Left: Game Brand + Mode & Round Progress */}
         <div className="flex min-w-0 items-center gap-2 short:gap-1.5">
           <div className="flex items-center gap-1.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amberwarm-400 text-espresso shadow-sm short:h-6 short:w-6">
-              <Palette className="h-4 w-4 short:h-3.5 short:w-3.5" />
-            </span>
+            <GameStamp slug="sketch-relay" />
             <span className="whitespace-nowrap font-display text-sm font-bold tracking-tight text-[#FDE68A] sm:text-base short:text-xs">
               Draw Chain
             </span>
@@ -688,16 +688,16 @@ export function SketchRelayOverlay({
             <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
               {/* Left: Preset-First 5-Mode Picker (Always-visible subtitles — Fixes Flaw #1!) */}
               <section
-                data-tour="sr-prompt"
+                data-tour="sr-prompt" data-paper="sketchbook"
                 className="flex-1 rounded-3xl border-2 border-oat-300 bg-oat-50 p-4 shadow-cozy sm:p-5 short:p-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-display text-lg font-bold text-espresso sm:text-xl short:text-base">
-                      Choose Your Draw Chain Preset
+                      Choose a drawing mode
                     </h2>
                     <p className="text-xs font-semibold text-espresso-soft">
-                      Every mode shows its flow &amp; estimated playtime upfront — tap to preview!
+                      Pick a mode to see how the sketchbook travels around your table.
                     </p>
                   </div>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-sage-300 bg-sage-100 px-3 py-1 text-xs font-extrabold text-sage-700">

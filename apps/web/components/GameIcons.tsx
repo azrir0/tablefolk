@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { EMOTE_LIST, type EmoteId } from "@tablefolk/shared";
 import type { GearType } from "@tablefolk/game-treasure-trails";
 import type { MasqueId } from "@tablefolk/game-velvet-masque";
 
@@ -201,17 +202,18 @@ export function gameSlugToIconName(slug: string): GameIconName {
 }
 
 export function emoteIdToIconName(id: string): GameIconName {
-  const valid: Record<string, GameIconName> = {
+  const valid: Record<EmoteId, GameIconName> = {
     wave: "emote-wave",
     laugh: "emote-laugh",
     dance: "emote-dance",
-    party: "emote-party",
+    celebrate: "emote-party",
     cry: "emote-cry",
     love: "emote-love",
-    wow: "emote-wow",
-    cheers: "emote-cheers",
+    surprise: "emote-wow",
+    highfive: "emote-cheers",
   };
-  return valid[id] ?? "emote-wave";
+  const emote = EMOTE_LIST.find(e => e.id === id);
+  return emote ? valid[emote.id] : "emote-wave";
 }
 
 interface GameIconProps {
@@ -1681,7 +1683,7 @@ export function renderIconArt(name: GameIconName): React.ReactNode {
       return (
         <g>
           <circle cx="16" cy="16" r="12" fill="#D5F0DF" stroke={INK} strokeWidth="2" />
-          <path d="M10.5 22L13 11H19L21.5 22H10.5Z" fill="#F4C145" stroke={INK} strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M7 20l4-4 2-5q1-2 2 0v8l-4 5ZM25 20l-4-4-2-5q-1-2-2 0v8l4 5Z" fill="#F4C145" stroke={INK} strokeWidth="1.8" strokeLinejoin="round" />
           <path d="M16 6V8.5M10 8.5L11.8 10.3M22 8.5L20.2 10.3" stroke="#D97706" strokeWidth="1.8" strokeLinecap="round" />
         </g>
       );

@@ -318,7 +318,11 @@ export function HearthvaleTileSvg({
       <g transform={`rotate(${rotation} 50 50)`}>
         {/* Sunlit pastoral meadow background */}
         <rect width="100" height="100" fill="#A2CB82" />
-        {/* Soft sunlit wildflower & grass tufts */}
+        {/* Keep the middle of each edge clear for road and town joins. */}
+        <path fill="#b7d78a" d="M0 11Q29-2 40 16Q51 36 21 34L0 31ZM65 100Q62 72 77 64Q96 55 100 71V100Z" />
+        <path d="M11 20l-3-5m5 4 1-7m3 9 3-3M83 84l-3-5m6 4 1-6m2 6 4-3M67 15l2 4m3 0 2-5" fill="none" stroke="#558251" strokeWidth="2.4" strokeLinecap="round" />
+        <path fill="#719f60" d="M16 70l-7 11h14ZM24 66l-6 10h12Z" />
+        <path stroke="#6a7247" strokeWidth="2.3" d="M16 81v4M24 75v4" />
         <circle cx="20" cy="24" r="3" fill="#8BB86A" opacity={0.55} />
         <circle cx="78" cy="76" r="3.5" fill="#8BB86A" opacity={0.55} />
         <circle cx="24" cy="78" r="2" fill="#FFF2A8" opacity={0.75} />

@@ -1,0 +1,122 @@
+/* TableFolk · Sunlit Oak. Shared roles, independent of the colour of a playing piece. */
+:root {
+  --paper: #fffaf0;
+  --canvas: #faf4ea;
+  --porcelain: #fdfbf7;
+  --ink: #3b2b26;
+  --ink-soft: #665047;
+  --ink-muted: #755e51;
+  --rule: #e4d1b5;
+  --pine: #215440;
+  --action: #245f46;
+  --danger: #9b392d;
+  --focus: #1965ad;
+  --brass: #ebb354;
+  --book: "Fraunces", Georgia, "Times New Roman", serif;
+  --body: "Nunito", system-ui, -apple-system, sans-serif;
+  --type-caption: .8125rem;
+  --type-control: .9375rem;
+  --type-text: 1rem;
+  --type-heading: clamp(1.25rem, 2vw, 1.5rem);
+  --gap-xs: 4px;
+  --gap-sm: 8px;
+  --gap-md: 12px;
+  --gap-lg: 16px;
+  --gap-xl: 24px;
+  --radius-control: 10px;
+  --radius-panel: 16px;
+  --radius-dialog: 22px;
+  --control-height: 44px;
+  --control-compact: 36px;
+  --shadow-rest: 0 2px 3px #45270c0d, 0 4px 12px #45270c08;
+  --shadow-raised: 0 4px 12px #43261015, 0 12px 30px #4326100f;
+  --shadow-dialog: 0 18px 48px #28150538, 0 3px 10px #28150517;
+  --ease-control: 140ms ease-out;
+}
+
+:where(body, button, input, textarea, select) { font-family: var(--body); }
+:where(body) { font-size: var(--type-text); }
+:where(h1,h2,h3) { text-wrap: balance; }
+:where(button, a, input, select, summary, textarea) {
+  -webkit-tap-highlight-color: #21544022;
+  transition: background-color var(--ease-control), border-color var(--ease-control), color var(--ease-control);
+}
+:is(a,button,input,textarea,select,summary,[tabindex],[role="button"]):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--porcelain);
+}
+:where(button:disabled,[aria-disabled="true"]) { cursor: not-allowed; }
+:where(input,textarea,select)[aria-invalid="true"] { border-color: var(--danger); }
+:where(button)[aria-busy="true"] { cursor: progress; }
+:where(.site, .tf-dialog, .cafe-panel) :where(input,textarea,select) { accent-color: var(--action); }
+:where(.tf-dialog, .cafe-panel, .entry-card, .site, .match-toolbar) svg.lucide { flex-shrink: 0; }
+:where(.tf-dialog > .avatar-editor, .cafe-panel, .welcome-help, .voice-panel, .choice-dialog, .site-menu-sheet) h2 {
+  color: var(--ink);
+  font: 700 var(--type-heading)/1.2 var(--book);
+  letter-spacing: -.025em;
+}
+:where(.match-results, .voice-panel, .match-toolbar, .tv-shell, .table-drawer) { font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) {
+  :is(button,[role="button"])[aria-pressed="true"], [aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+  button:disabled { color: GrayText; }
+}
+@media (hover: hover) {
+  :is(.voice-panel,.cafe-panel,.site-menu-sheet,.entry-card,.match-toolbar) button:enabled:hover {
+    filter: brightness(.96);
+  }
+}
+@media (pointer: coarse) {
+  .site-menu-sheet nav > *, .site-menu-trigger, .tf-dialog button[aria-label^="Close"] {
+    min-height: var(--control-height);
+    min-width: var(--control-height);
+  }
+}
+
+/* Physical components. Artwork and lettering must never intercept tile or card gestures. */
+.kitchen-mark {
+  display: inline-block;
+  width: 1.35em;
+  height: 1.35em;
+  vertical-align: -.28em;
+  flex: none;
+  pointer-events: none;
+}
+.tablefolk-mark {
+  display: inline-block;
+  width: 1.25em;
+  height: 1.25em;
+  background: center / contain no-repeat url(/icon.svg);
+}
+.tv-shell .tablefolk-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background-color: var(--paper);
+  background-size: 74%;
+}
+.letterpress { font: 700 19px/1.15 var(--book); letter-spacing: -.03em; }
+.print-strip { display: block; width: 100%; height: 30px; flex: none; pointer-events: none; }
+@media (max-height: 540px) { .print-strip { height: 19px; } }
+
+.suit-print { position: absolute; width: 80%; height: 78%; pointer-events: none; }
+.deed-card, .wonder-card { border-radius: var(--radius-control); background: var(--porcelain); }
+.deed-card { height: 144px; width: 106px; }
+.deed-card .deed-print { height: 24px; }
+.jewel-print { position: absolute; pointer-events: none; width: 43%; height: 80%; left: 28%; opacity: .55; }
+.jewel-band > :not(.jewel-print) { position: relative; }
+[data-paper="sketchbook"] {
+  background: repeating-linear-gradient(transparent 0 27px, #5787a711 27px 28px), var(--porcelain);
+  border-left: 5px solid #75435c;
+  box-shadow: 3px 3px #fffaf0, 4px 4px #cabbab;
+}
+[data-paper="sketchbook"] h2 { font: 700 var(--type-heading)/1.2 var(--book); }
+[data-paper="sketchbook"] button[aria-pressed] { border-radius: var(--radius-control); }
+[data-tour="bp-ticket"] { box-shadow: var(--shadow-rest); }
+@media (max-height: 540px) {
+  .deed-card { height: 102px; width: 92px; }
+  .deed-card .deed-print { height: 16px; }
+}

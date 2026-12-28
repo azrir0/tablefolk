@@ -1,5 +1,7 @@
 "use client";
 
+import { JewelPrint } from "./CardArt";
+
 import React from "react";
 import { Check, Lock, Sparkles, Zap } from "lucide-react";
 import {
@@ -32,7 +34,7 @@ const CARD_BANNER_STYLES: Record<
     accent: "text-[#1D4A9E]",
   },
   emerald: {
-    headerBg: "bg-gradient-to-r from-[#28965A] to-[#1E7847]",
+    headerBg: "bg-gradient-to-r from-[#226c46] to-[#195c3b]",
     cardBg: "bg-gradient-to-b from-[#F7FDF9] to-[#E9F7EE]",
     border: "border-[#8AD1A8]",
     accent: "text-[#18643A]",
@@ -269,8 +271,9 @@ export function RelicCardTile({
     >
       {/* Top Jewel Header Band */}
       <div
-        className={`flex items-center justify-between px-2 py-1 text-white short:px-1.5 short:py-0.5 ${style.headerBg}`}
+        className={`jewel-band relative flex items-center justify-between px-2 py-1 text-white short:px-1.5 short:py-0.5 ${style.headerBg}`}
       >
+        <JewelPrint tier={card.tier} />
         <div className="flex items-center gap-1">
           {card.prestige > 0 ? (
             <span className="font-display text-base font-black leading-none drop-shadow-sm short:text-sm">
@@ -309,7 +312,7 @@ export function RelicCardTile({
       {/* Card Title + Ready Badge */}
       <div className="flex flex-1 flex-col justify-center px-2 py-1 short:px-1.5 short:py-0.5">
         <div
-          className={`line-clamp-1 font-display text-[11px] font-bold leading-tight short:text-[10px] ${style.accent}`}
+          className={`line-clamp-2 font-display text-[11px] font-bold leading-tight short:text-[10px] ${style.accent}`}
         >
           {card.name}
         </div>

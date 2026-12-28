@@ -1,5 +1,7 @@
 "use client";
 
+import { WonderPrint } from "./CardArt";
+
 import React from "react";
 import {
   ALL_RESOURCES,
@@ -166,7 +168,7 @@ export function DawnspireHandCard({
       type="button"
       aria-pressed={selected}
       onClick={onSelect}
-      className={`group relative flex w-[132px] shrink-0 flex-col justify-between overflow-hidden rounded-2xl border-2 bg-white text-left transition short:w-[120px] short:rounded-xl ${
+      className={`wonder-card group relative flex w-[132px] shrink-0 flex-col justify-between overflow-hidden rounded-2xl border-2 bg-white text-left transition short:w-[120px] short:rounded-xl ${
         selected
           ? "-translate-y-1 border-[#8B3A62] shadow-cozy ring-2 ring-[#8B3A62]/30"
           : lockedActionType
@@ -187,10 +189,11 @@ export function DawnspireHandCard({
         <GameIcon name={categoryIcon} className="h-3.5 w-3.5 shrink-0 drop-shadow-sm" />
       </div>
 
+      <WonderPrint category={card.category} />
       {/* Main Effect Highlight */}
       <div className="flex flex-1 flex-col justify-between gap-1.5 p-2 short:gap-1 short:p-1.5">
         <div
-          className="rounded-xl border px-2 py-1.5 text-center font-display text-xs font-black leading-tight short:py-1 short:text-[11px]"
+          className="rounded-md border px-2 py-1 text-center font-display text-xs font-black leading-tight short:py-1 short:text-[11px]"
           style={{
             backgroundColor: catMeta.softBg,
             borderColor: `${catMeta.hex}44`,

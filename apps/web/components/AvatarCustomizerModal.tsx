@@ -54,6 +54,29 @@ export function AvatarCustomizerModal({
     }
   }
 
+  function palette(
+    field: "skinTone" | "hairColor" | "topColor" | "topAccent" | "bottomColor" | "shoeColor",
+    label: string,
+    colors: ReadonlyArray<{ id: string; label: string; hex: string }> = CLOTHING_COLORS,
+  ) {
+    return (
+      <div className="mt-2 flex flex-wrap" role="group" aria-label={label}>
+        {colors.map((color) => (
+          <button
+            key={color.id}
+            type="button"
+            title={color.label}
+            aria-label={color.label}
+            aria-pressed={config[field] === color.hex}
+            onClick={() => patch(field, color.hex)}
+            className="rounded-full border-2 border-oat-300"
+            style={{ backgroundColor: color.hex }}
+          />
+        ))}
+      </div>
+    );
+  }
+
   return (
     <Dialog label="Customize character" onClose={onClose}>
       <div className="avatar-editor flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy">
@@ -102,23 +125,7 @@ export function AvatarCustomizerModal({
               <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-espresso-muted">
                 Skin Tone
               </label>
-              <div className="flex flex-wrap gap-2">
-                {SKIN_TONES.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    title={s.label}
-                    aria-pressed={config.skinTone === s.hex}
-                    onClick={() => patch("skinTone", s.hex)}
-                    className={`h-7 w-7 rounded-full border-2 transition ${
-                      config.skinTone === s.hex
-                        ? "scale-110 border-espresso ring-2 ring-sage-500/40"
-                        : "border-oat-300"
-                    }`}
-                    style={{ backgroundColor: s.hex }}
-                  />
-                ))}
-              </div>
+              {palette("skinTone", "Skin tone", SKIN_TONES)}
             </div>
 
             {/* Hair Style & Color */}
@@ -143,29 +150,13 @@ export function AvatarCustomizerModal({
                   </button>
                 ))}
               </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {HAIR_COLORS.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    title={c.label}
-                    aria-pressed={config.hairColor === c.hex}
-                    onClick={() => patch("hairColor", c.hex)}
-                    className={`h-6 w-6 rounded-full border-2 ${
-                      config.hairColor === c.hex
-                        ? "scale-110 border-espresso"
-                        : "border-oat-300"
-                    }`}
-                    style={{ backgroundColor: c.hex }}
-                  />
-                ))}
-              </div>
+              {palette("hairColor", "Hair color", HAIR_COLORS)}
             </div>
 
             {/* Top Style & Colors */}
             <div>
               <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-espresso-muted">
-                Top & Outfit Color
+                Top
               </label>
               <div className="flex flex-wrap gap-1.5">
                 {TOP_STYLES.map((t) => (
@@ -184,23 +175,9 @@ export function AvatarCustomizerModal({
                   </button>
                 ))}
               </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {CLOTHING_COLORS.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    title={c.label}
-                    aria-pressed={config.topColor === c.hex}
-                    onClick={() => patch("topColor", c.hex)}
-                    className={`h-6 w-6 rounded-full border-2 ${
-                      config.topColor === c.hex
-                        ? "scale-110 border-espresso"
-                        : "border-oat-300"
-                    }`}
-                    style={{ backgroundColor: c.hex }}
-                  />
-                ))}
-              </div>
+              {palette("topColor", "Top color")}
+              <div className="mt-3 text-xs font-bold text-espresso-soft">Trim & accessories</div>
+              {palette("topAccent", "Trim & accessories")}
             </div>
 
             {/* Bottoms & Shoes */}
@@ -226,21 +203,7 @@ export function AvatarCustomizerModal({
                     </button>
                   ))}
                 </div>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {CLOTHING_COLORS.slice(0, 6).map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      title={c.label}
-                      aria-pressed={config.bottomColor === c.hex}
-                      onClick={() => patch("bottomColor", c.hex)}
-                      className={`h-5 w-5 rounded-full border-2 ${
-                        config.bottomColor === c.hex ? "border-espresso" : "border-oat-300"
-                      }`}
-                      style={{ backgroundColor: c.hex }}
-                    />
-                  ))}
-                </div>
+                {palette("bottomColor", "Bottoms color")}
               </div>
 
               <div>
@@ -264,6 +227,7 @@ export function AvatarCustomizerModal({
                     </button>
                   ))}
                 </div>
+                {palette("shoeColor", "Shoe color")}
               </div>
             </div>
 

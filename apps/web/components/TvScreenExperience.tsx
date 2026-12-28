@@ -602,8 +602,8 @@ export function TvScreenExperience() {
             href="/"
             className="inline-flex items-center gap-2.5 rounded-2xl bg-white/10 px-3.5 py-2 text-sm font-extrabold text-oat-50 transition hover:bg-white/15"
           >
-            <Tv className="h-5 w-5 text-amberwarm-400" />
-            <span className="font-display text-lg tracking-tight">TableFolk TV</span>
+            <span aria-hidden="true" className="tablefolk-mark" />
+            <span className="letterpress">TableFolk TV</span>
           </Link>
           {session && (
             <div className="hidden sm:block">

@@ -1,5 +1,7 @@
 "use client";
 
+import { GameStamp } from "./GameStamp";
+
 import { VoiceChatDock } from "./VoiceChatDock";
 
 import { Dialog } from "./Dialog";
@@ -466,14 +468,12 @@ export function SunstoneGuildOverlay({
           leave={() => onExitGame({ finished: false })}
         />
       )}
-      <header
+      <header data-game="sunstone-guild"
         data-tour="sg-header"
         className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-oat-300 bg-oat-50/95 px-3 py-2 shadow-sm backdrop-blur short:px-2.5 short:py-1"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amberwarm-400/60 bg-gradient-to-br from-[#2B5096] to-[#1E3B73] shadow-sm short:h-7 short:w-7">
-            <GameIcon name="game-sunstone" className="h-5 w-5 short:h-4 short:w-4" />
-          </div>
+          <GameStamp slug="sunstone-guild" />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <h2 className="truncate font-display text-sm font-extrabold text-espresso sm:text-base short:text-xs">

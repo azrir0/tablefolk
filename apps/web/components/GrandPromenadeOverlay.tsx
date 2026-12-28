@@ -1,5 +1,7 @@
 "use client";
 
+import { GameStamp } from "./GameStamp";
+
 import { VoiceChatDock } from "./VoiceChatDock";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -763,12 +765,10 @@ export function GrandPromenadeOverlay({
       )}
 
       {/* ================= COZY BOULEVARD TOOLBAR ================= */}
-      <header className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-oat-300 bg-gradient-to-r from-[#3B2B26] via-[#4D3830] to-[#3B2B26] px-3 py-2 text-oat-50 shadow-md short:flex-nowrap short:gap-1 short:px-2 short:py-1">
+      <header data-game="grand-promenade" className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-oat-300 bg-gradient-to-r from-[#3B2B26] via-[#4D3830] to-[#3B2B26] px-3 py-2 text-oat-50 shadow-md short:flex-nowrap short:gap-1 short:px-2 short:py-1">
         {/* Left: Brand & Goal */}
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amberwarm-400 text-espresso shadow-sm short:h-5 short:w-5">
-            <Landmark className="h-3.5 w-3.5" />
-          </span>
+          <GameStamp slug="grand-promenade" />
           <span className="truncate font-display text-sm font-bold tracking-tight text-amberwarm-100 sm:text-base short:text-xs">
             Rent King
           </span>

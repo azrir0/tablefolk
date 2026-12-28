@@ -2,8 +2,8 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
-import { ArrowRight, BookOpen, ChevronDown, Clock, Compass, Film, GraduationCap, LibraryBig, UsersRound } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowRight, BookOpen, ChevronDown, ChevronLeft, ChevronRight, Clock, Compass, Film, GraduationCap, UsersRound } from "lucide-react";
 import type { SupportedGameSlug } from "@/lib/gameTutorials";
 import type { TutorialModalTab } from "./CashierTutorialModal";
 
@@ -12,24 +12,24 @@ const Rulebook = dynamic(() => import("./CashierTutorialModal").then(m => m.Cash
 });
 
 export const games = [
-  { slug: "skillet-rush", title: "Cook Rush", min: 2, max: 4, minutes: "2–3", genre: "Co-op & Versus kitchen",
-    cover: "/games/skillet-rush.svg",
-    intro: "Dash, chop, throw, cook, and serve across procedurally randomized kitchens verified for fairness — in Co-op Star Shifts or Mirrored Versus duels." },
-  { slug: "bistro-pass", title: "Chef Pass", min: 2, max: 8, minutes: "5–10", genre: "Co-op kitchen",
-    cover: "/games/bistro-pass.svg",
-    intro: "Pass ingredients Left and Right around the kitchen ring, prep Wave 2–3 dishes, and earn 3 Michelin Stars together." },
+  { slug: "skillet-rush", title: "Cook Rush", min: 2, max: 4, minutes: "2–3", genre: "Kitchen race",
+    cover: "/games/skillet-rush.webp",
+    intro: "Work the same kitchen or split into rival teams. Get dinner out before the pans catch fire." },
+  { slug: "bistro-pass", title: "Chef Pass", min: 2, max: 8, minutes: "5–10", genre: "Cooperative cooking",
+    cover: "/games/bistro-pass.webp",
+    intro: "Your neighbor has the eggs. You have their mushrooms. Pass ingredients around the counter to finish three courses." },
   { slug: "sketch-relay", title: "Draw Chain", min: 2, max: 8, minutes: "6–15", genre: "Drawing party",
-    cover: "/games/sketch-relay.svg",
-    intro: "Write wacky prompts, paint with Flood-Fill and Onion-Skin across 5 modes, and laugh through the Album Showcase." },
+    cover: "/games/sketch-relay.webp",
+    intro: "Draw a friend’s prompt, then guess what the next sketch means. Flip through the whole chain together at the end." },
   { slug: "chroma-flip", title: "One Card", min: 2, max: 8, minutes: "4–10", genre: "Card party",
-    cover: "/games/chroma-flip.svg",
-    intro: "Match colorblind-safe colors and symbols, stack +2/+4 up to +12, call Wild +4 bluffs, and shout CHROMA!" },
+    cover: "/games/chroma-flip.webp",
+    intro: "Match a color or symbol, stack draw cards and call a bluff. Remember to shout Chroma when you have one card left." },
   { slug: "gilded-deeds", title: "Deal Steal", min: 2, max: 5, minutes: "6–12", genre: "Action cards",
-    cover: "/games/gilded-deeds.svg",
-    intro: "Draw 2, play 3 cards a turn, block steals with No Deal! chains, and race to 3 complete property sets." },
+    cover: "/games/gilded-deeds.webp",
+    intro: "Collect three property sets. Steal a missing deed or keep a defence card for the moment a rival comes calling." },
   { slug: "grand-promenade", title: "Rent King", min: 2, max: 6, minutes: "8–15", genre: "Property & trading",
-    cover: "/games/grand-promenade.svg",
-    intro: "Stroll Sunlit Boulevard, bid in simultaneous sealed auctions, build Shops & Grand Hotels, and hit the Net Worth goal." },
+    cover: "/games/grand-promenade.webp",
+    intro: "Bid for a place on the boulevard, build shops and hotels, and collect rent from passing rivals." },
   { slug: "lantern-watch", title: "Spy Vote", min: 4, max: 8, minutes: "8–12", genre: "Social deduction",
     cover: "/games/lantern-watch.webp",
     intro: "Vote on a crew to light the beacons. Can you spot the moles before they put out the lights?" },
@@ -58,7 +58,7 @@ export const games = [
 export function GameCover({ slug }: { slug: string }) {
   const found = games.find(g => g.slug === slug);
   if (!found) return null;
-  return <span className="game-cover" aria-hidden="true" style={{ backgroundImage: `url(${found.cover})` }} />;
+  return <span className="game-cover" data-cover={found.slug} aria-hidden="true" style={{ backgroundImage: `url(${found.cover})` }} />;
 }
 
 type Game = typeof games[number];
@@ -73,6 +73,30 @@ function GameMeta({ game }: { game: Game }) {
 }
 
 export function GameShelf({ highlights }: { highlights?: Record<SupportedGameSlug, ReactNode> }) {
+  const row = useRef<HTMLDivElement>(null);
+  const [atStart, setAtStart] = useState(true);
+  const [atEnd, setAtEnd] = useState(false);
+  useEffect(() => {
+    const shelf = row.current;
+    if (highlights || !shelf) return;
+    const measure = () => {
+      setAtStart(shelf.scrollLeft <= 2);
+      setAtEnd(shelf.scrollLeft + shelf.clientWidth >= shelf.scrollWidth - 2);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(shelf);
+    shelf.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      shelf.removeEventListener("scroll", measure);
+    };
+  }, [highlights]);
+
+  function page(direction: number) {
+    const shelf = row.current;
+    if (shelf) shelf.scrollBy({ left: direction * shelf.clientWidth * 0.85 });
+  }
+
   const [size, setSize] = useState(0);
   const [book, setBook] = useState<{ slug: SupportedGameSlug; tab: TutorialModalTab } | null>(null);
   const filtered = games.filter(g => !size || (g.min <= size && size <= g.max));
@@ -96,11 +120,15 @@ export function GameShelf({ highlights }: { highlights?: Record<SupportedGameSlu
         </div>
       ) : (
         <div className="shelf-heading">
-          <h2 id="shelf-title"><LibraryBig /> On the shelf · {games.length} Playable Café Games</h2>
-          <Link href="/games">View all {games.length} games <ArrowRight /></Link>
+          <h2 id="shelf-title">On the shelf</h2>
+          <div className="shelf-controls">
+            <Link href="/games">All {games.length} games <ArrowRight /></Link>
+            <button aria-label="Previous games" disabled={atStart} onClick={() => page(-1)}><ChevronLeft /></button>
+            <button aria-label="Next games" disabled={atEnd} onClick={() => page(1)}><ChevronRight /></button>
+          </div>
         </div>
       )}
-      <div className={highlights ? "library-grid" : "shelf-row"}>
+      <div ref={row} className={highlights ? "library-grid" : "shelf-row"}>
         {filtered.map(g => highlights ? (
           <article key={g.slug} className="game-box">
             <GameCover slug={g.slug} />

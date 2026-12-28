@@ -167,10 +167,8 @@ export function Welcome({ onAuthenticated, inviteCode, roomId, tutorial, initial
         <section className="cafe-hero">
           <div className="site-width hero-inner">
             <div className="hero-message">
-              <h1>Pull up a chair.<svg viewBox="0 0 43 48" aria-hidden="true">
-                <path d="M5 22Q8 10 16 3Q20 0 20 6Q17 12 5 22M13 30Q25 18 37 17Q42 18 38 22Q30 27 13 30M15 38Q26 36 34 41Q37 45 32 46Q22 43 15 38" fill="currentColor" />
-              </svg></h1>
-              <p>Play board games with friends or practice solo in a cozy virtual café.</p>
+              <h1>Pull up a chair.</h1>
+              <p>Meet friends for a board game or take a practice round with bots.</p>
             </div>
 
             <form ref={form} className="entry-card" onSubmit={submit} aria-labelledby="entry-heading" aria-busy={busy}>
@@ -275,7 +273,7 @@ export function Welcome({ onAuthenticated, inviteCode, roomId, tutorial, initial
               <div className="entry-options">
                 {mode === "guest" ? (
                   <>
-                    {returning ? <button type="button" onClick={() => switchMode("login")}>Sign in</button> : "Playing as a guest"}
+                    {returning ? <button type="button" onClick={() => switchMode("login")}>Sign in</button> : "No account needed"}
                     <span>·</span>
                     <button type="button" onClick={() => switchMode("register")}>Create account</button>
                   </>

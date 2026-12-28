@@ -163,6 +163,22 @@ export function HarborreachBoardSvg({
         <path d="M195 215Q215 207 235 215T275 215" />
       </g>
 
+      {/* Chart engraving sits outside the island hit areas. */}
+      <g aria-hidden="true" pointerEvents="none">
+        <g transform="translate(-245 -185)" stroke="#e1f5ed" strokeWidth="1.7" fill="none">
+          <circle r="24" opacity=".76" />
+          <path d="M0-32L6-5L32 0L6 5L0 32L-6 5L-32 0L-6-5Z" fill="#39798a"/>
+          <path fill="#fff2cd" d="M0-31V0L-6-5ZM31 0H0L6-5ZM0 31V0L6 5ZM-31 0H0L-6 5Z" />
+        </g>
+        <g transform="translate(243 184)" stroke="#355e64" strokeWidth="2" strokeLinejoin="round">
+          <path fill="#89583b" d="M-27 7H28L19 15H-16Z" />
+          <path fill="#fff0cd" d="M-3-28L-3 2H-24ZM2-22Q23-12 20 2H2Z"/>
+          <path d="M-17 19h39m-30 6h18" stroke="#acdedc" fill="none" strokeLinecap="round" />
+        </g>
+        <path d="M185-202q6-8 13 0q9-8 16-4M209-194q4-5 9 0q4-5 9-4M-232 169q4-6 10 0q4-6 10-3"
+          stroke="#e3f6e9" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+      </g>
+
       {/* Warm Coastal Sand Halo behind the 19-hex island */}
       <g filter="url(#hrSoftShadow)">
         {board.hexes.map((hex) => (

@@ -9,7 +9,6 @@ import {
   Menu,
   BookOpen,
   Check,
-  Coffee,
   Copy,
   Crown,
   Eye,
@@ -1231,7 +1230,7 @@ export function CafeExperience() {
             aria-label={`Switch or create a café. ${roomMeta.cafeName}, ${roomMeta.instanceLabel}, ${players.length} online`}
             className="flex items-center gap-2 rounded-2xl border border-oat-300 bg-oat-50/95 px-3.5 py-2 shadow-cozy backdrop-blur transition hover:bg-white short:px-2.5 short:py-1"
           >
-            <Coffee className="h-4 w-4 text-sage-700" />
+            <span aria-hidden="true" className="tablefolk-mark" />
             <div className="min-w-0 text-left leading-tight">
               <div className="truncate font-display text-sm font-bold text-espresso short:text-xs">
                 {roomMeta.cafeName}

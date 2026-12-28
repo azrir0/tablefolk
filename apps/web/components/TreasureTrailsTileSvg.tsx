@@ -33,6 +33,8 @@ export function PathTileSvg({
       <svg viewBox="0 0 60 80" className="h-full w-full select-none">
         <rect x="2" y="2" width="56" height="76" rx="8" fill="#5D4A3E" stroke="#3B2B26" strokeWidth="2.5" />
         <rect x="6" y="6" width="48" height="68" rx="5" fill="#756050" stroke="#9D846D" strokeWidth="1.5" strokeDasharray="3 2" />
+        <path fill="#4c392e" stroke="#c5985e" strokeWidth="1.4" d="M12 8h6v51h-6zM42 8h6v51h-6zM6 15h48v6H6zM6 53h48v6H6z" />
+        <path d="M15 17h1m28 0h1M15 56h1m28 0h1" stroke="#f3c872" strokeWidth="2.5" strokeLinecap="round"/>
         <circle cx="30" cy="40" r="15" fill="#3B2B26" opacity="0.38" />
         <text x="30" y="48" textAnchor="middle" fontSize="24" fontWeight="800" fill="#F5D076">
           ?
@@ -117,7 +119,8 @@ export function PathTileSvg({
         strokeWidth="2"
       />
 
-      {/* Subtle mossy pebble accents */}
+      <path fill="#86ad76" d="M6 7Q15 8 16 18Q6 18 6 7ZM17 16Q15 7 20 6L20 12ZM52 74Q41 73 41 63Q51 63 52 74ZM46 62Q49 56 54 58L53 63Z" />
+      <path d="M11 68l2-6 4 3 1 4ZM45 15l3-7 4 6Z" fill="#bbb78b" stroke="#8c8c6e" strokeWidth="1" />
       <circle cx="11" cy="13" r="3" fill="#BBD1AC" />
       <circle cx="49" cy="67" r="3.5" fill="#BBD1AC" />
 

@@ -1118,7 +1118,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
         icon: "game-promenade",
         accent: "sage",
         summary:
-          "Stroll a brisk **24-space loop**! Hit **$2,500** *(Quick)* or **$4,000** *(Classic)* Net Worth, be Last Tycoon Standing, or lead after **20 Rounds**!",
+          "Stroll a brisk **24-space loop**! Hit **$2,500** (Quick) or **$4,000** (Classic) Net Worth, be Last Tycoon Standing, or lead after **20 Rounds**!",
         features: [
           { label: "Start Payday", detail: "+$200 passing Start, or +$300 landing directly on Start!" },
           { label: "Market Plaza", detail: "Awards +$100 stipend to whichever player has the lowest Net Worth." },
@@ -1134,7 +1134,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
         icon: "gp-gazette",
         accent: "amber",
         summary:
-          "Roll **2d6** to move! Doubles grant a bonus roll *(3 in a row = Cozy Jail)*. **Sunlit Gazette** & **Town Chest** let you choose between 2 tactical rewards!",
+          "Roll **2d6** to move! Doubles grant a bonus roll (3 in a row = Cozy Jail). **Sunlit Gazette** & **Town Chest** let you choose between 2 tactical rewards!",
         features: [
           { label: "Cozy Jail Escape", detail: "Pay $50 bail, use an Escape Pass, or roll doubles (max 3 turns)." },
           { label: "Trams & Exchange", detail: "Both Trams double fare; Guild Exchange scales rent with dice roll." },
@@ -1223,7 +1223,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
         icon: "game-deeds",
         accent: "sage",
         summary:
-          "Draw **2 cards** at turn start *(or **5** if empty!)*, play up to **3 cards**, and finish with **≤ 7 cards**. First to **3 complete sets** wins!",
+          "Draw **2 cards** at turn start (or **5** if empty!), play up to **3 cards**, and finish with **≤ 7 cards**. First to **3 complete sets** wins!",
         features: [
           { label: "3 Flexible Plays", detail: "Mix Banking, Property Deeds, and Action/Rent cards in any order." },
           { label: "Empty-Hand Reload", detail: "Play your very last card to draw 5 fresh cards on your next turn!" },
@@ -1408,7 +1408,7 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
         icon: "star-gold",
         accent: "sage",
         summary:
-          "Check the active table rule badges anytime! Toggle **7-0 Chaos** *(7 swaps hands, 0 rotates all hands)* and **Quick vs 150-Pt** in Host Settings!",
+          "Check the active table rule badges anytime! Toggle **7-0 Chaos** (7 swaps hands, 0 rotates all hands) and **Quick vs 150-Pt** in Host Settings!",
         features: [
           { label: "Quick Single Round", detail: "First empty hand claims immediate victory — ideal for fast café play." },
           { label: "Classic 150-Pt", detail: "Score rivals' leftover cards across rounds until someone hits 150!" },

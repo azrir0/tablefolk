@@ -1,5 +1,7 @@
 "use client";
 
+import { GameStamp } from "./GameStamp";
+
 import { VoiceChatDock } from "./VoiceChatDock";
 
 import { Dialog } from "./Dialog";
@@ -361,14 +363,12 @@ export function DawnspireOverlay({
           leave={() => onExitGame({ finished: false })}
         />
       )}
-      <header
+      <header data-game="dawnspire"
         data-tour="ds-header"
         className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-oat-300 bg-oat-50/95 px-3 py-2 shadow-sm short:flex-nowrap short:gap-1.5 short:px-2 short:py-1"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#8B3A62]/40 bg-[#8B3A62]/15 short:h-7 short:w-7">
-            <GameIcon name="game-dawnspire" className="h-5 w-5" />
-          </span>
+          <GameStamp slug="dawnspire" />
           <div className="flex flex-wrap items-center gap-1.5">
             <h1 className="font-display text-base font-black text-espresso short:text-sm">
               Wonder Draft

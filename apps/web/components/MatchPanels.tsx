@@ -4,7 +4,8 @@ import React, { useState, type ReactNode } from "react";
 import { Crown, Eye, LogOut, RotateCcw, Trophy } from "lucide-react";
 import { VoiceChatDock } from "./VoiceChatDock";
 import { Dialog } from "./Dialog";
-import { GameIcon, gameSlugToIconName } from "./GameIcons";
+import { GAME_STAMPS } from "@tablefolk/shared";
+import { GameStamp } from "./GameStamp";
 import type { SupportedGameSlug } from "@/lib/gameTutorials";
 
 interface ScoreLine {
@@ -50,9 +51,9 @@ export function MatchResults({
 
   return (
     <Dialog label="Match results" className="match-dialog" onClose={review}>
-      <section className="match-results" data-game={slug}>
+      <section className="match-results" data-game={slug} style={{ "--accent": GAME_STAMPS[slug]?.ink } as React.CSSProperties}>
         <header>
-          <GameIcon name={gameSlugToIconName(slug)} className="h-8 w-8" />
+          <GameStamp slug={slug} />
           <span>{nextRound ? `Round ${nextRound.number - 1}` : "Final results"}</span>
           <VoiceChatDock variant="results" />
           <button type="button" onClick={review}><Eye /> {inspectLabel}</button>

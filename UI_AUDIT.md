@@ -1,6 +1,63 @@
 # TableFolk UI audit
 
-27 December 2026 · Web, desktop and mobile
+27–28 December 2026 · Web, desktop and mobile
+
+## Final visual and interaction review · 28 December
+
+All ten areas received a design review and implementation pass in the local project. See the [design system](docs/DESIGN_SYSTEM.md), [desktop tables](docs/TableFolk-desktop.webp) and [phone tables](docs/TableFolk-games.webp).
+
+![TableFolk colour, character, café and icon reference](docs/TableFolk-design.webp)
+
+| Area | Implementation and evidence |
+| --- | --- |
+| Images and illustrations | Reviewed the banner, app icons and shelf as a set. Retained the café painting and seven covers. Six new individual covers complete the WebP shelf. |
+| Characters and avatars | Editor and café share wardrobe paths. Practice bots vary by table and the guide greets nearby visitors. |
+| Icons | Checked 13 game stamps, 116 icon variants and 52 kitchen illustrations. The two kitchen games reuse the same geometry in SVG and canvas. |
+| Café environment and decorations | Revisited the floor with five populated tables, eight player avatars, table art and the window wall visible together. |
+| Boards, cards and artwork | Each game has a separate visual treatment documented in the design system. Sampled 556 pieces and printed details across card and tile sets. |
+| Typography and colour | Shared type scale, Fraunces and Nunito stacks, numeric alignment and focus and colour roles. An automated test checks white results text on every game ink. |
+| Character animation and expression | Fixed three mismatched event IDs. Inspected all eight reactions, expiry and reduced-motion presentation. Added tests for front, side and back views. |
+| Lighting, shadows and depth | Added cached shafts of window light and layered shadows at feet and furniture. Kept lighting off the status labels. |
+| Art direction and brand | Sunlit Oak links the physical space, cup and die, box art and small game stamps. Each game retains its own palette and playing pieces. |
+| Design system | Centralised interface tokens in [system.css](apps/web/app/system.css). Documented controls, dialogs, breakpoints, artwork, accessibility, motion and release checks. |
+
+### Latest verification
+
+- Local Chrome rendered the 13 real game overlays with engine-generated four-player states, a simulated room and joined voice. All **104 toolbar checks** passed at 320×640, 360×760, 390×844, 520×690, 640×812, 740×360, 1024×768 and 1280×720. The checks looked for overflow, off-screen controls and blocked button centres. First-run tours were captured separately when shown and dismissed before hit testing.
+- Applied engine timeouts or ticks and captured a second mobile and desktop view for each game. Some remained in the same phase. Examples of transitions were Draw Chain setup to round and Cook Rush preview to shift.
+- Rendered 21 Tile Town templates, 66 Gold Mole entries, 90 Gem Craft cards and 10 patrons, eight Mask Swap masks, 147 Wonder Draft cards, 108 One Card entries and 106 Deal Steal prints. Checked container overflow, invalid numbers and empty paths. The set includes repeated designs, tool labels and individual printed details. It does not represent 556 unique full cards.
+- Checked nine static page renders at six sizes for horizontal overflow and header bounds, **54 checks** in total. The café, profile and TV checks here include their initial shells. Separately exercised the hydrated welcome page, menu, help, shoe colours, shelf arrows and rulebook. The Phaser café was mounted separately with sample occupants at 1280×820 and 390×760.
+- Ran **30 voice-panel checks** across five sizes covering the pre-join screen, denied access, table, both teams, push-to-talk and reconnecting. Used simulated data with eight members, long names and a failed peer. Checked scroll access to the last member and reachability of Close and Join or Leave. The earlier voice findings below still apply.
+- Repeated all eight screen sizes for both cooking games. Four concurrent shouts exposed an obscured fire warning. The canvas now places messages around chef and name rectangles and paints urgent messages last. Tested with the Prep role, a claimed ticket and a tomato ping active together. See [co-op and voice screenshots](docs/TableFolk-co-op.webp).
+- **137 automated tests**, 20 type-check tasks and the production web build passed. The browser captures used local fallback fonts. No deployment was made.
+
+### Remaining release checks
+
+Test real phones, production web fonts, actual TV pairing, full multiplayer rounds and microphone audio between devices on separate networks. The screenshot fixtures exercise presentation with simulated connection state. Successful live voice delivery remains unconfirmed.
+
+## Earlier visual design review · 28 December
+
+![Café and avatar comparison with the 13 game covers and table markers](docs/TableFolk-visual-audit.webp)
+
+The character rows use the same ten outfits in both versions. The updated café example also has five games set up with sample occupants so the box art, seat counts and live table label are visible.
+
+| Area | What changed |
+| --- | --- |
+| Café | Oak boards, felt inlays, stitched rugs, wall shelves and window greenery give the room depth. The orange cat from the welcome illustration now sleeps on the sofa. Table locations, seats and walkable areas are unchanged. |
+| Characters | The editor and the café share one set of vector shapes for eight hairstyles, five tops, three bottoms, three shoe styles and six accessory choices. Players can choose shoe and trim colours. Walking uses alternating limbs. A carried box uses the game's colour. |
+| Game shelf | Cook Rush, Chef Pass, Draw Chain, One Card, Deal Steal and Rent King now use new AI-assisted illustrations exported as individual WebP covers. The other seven paintings and the café banner were retained. The shelf supports touch scrolling, desktop arrows and a link to the complete library. |
+| Icons and navigation | Each playable game has its own small symbol on its table box, match header and results sheet. Detailed game-piece icons remain on the boards. The compact site menu keeps Sign in visible and offers two columns on short landscape screens. |
+| Match layouts | Wonder Draft, Hex Island and Gem Craft separate the title, tools and turn prompt on narrow screens. Deal Steal and Spy Vote keep timers with match information. Gold Mole and Tile Town now use different low-contrast board patterns. |
+
+### Verification and limits
+
+- Rendered each of the 13 real match components with sample game state and a simulated voice session in local Chrome. Checked toolbar bounds, button hit targets and title overlap at 320×640, 360×760, 390×844, 520×690, 640×812, 740×360, 1024×768 and 1280×720. The 104 checks sampled one state per game. Additional rounds, individual cards and optional overlays need separate checks.
+- Exercised the production welcome page at eight widths from 320 to 1440 pixels. Opened and dismissed the site menu and instructions, changed character colours and moved the shelf in both directions. Inspected the café canvas at 1280×820 and 390×760.
+- Reviewed a gallery of 116 existing icon variants and 13 new game symbols. Checked avatar geometry against the sprite frame bounds for 25,920 combinations of styles, viewing angles, blinking and carrying. The geometry check used a fixed colour palette.
+- The production web build, all 20 type-check tasks and 135 automated tests passed. Three new character tests cover distinct wardrobe drawings, blink states and carried box colours.
+- Physical phones, live multi-person audio, full multiplayer rounds, production font delivery and TV pairing still need separate checks. This review covers visual design and interaction. It does not assess server architecture.
+
+The earlier sections below use the game names that were visible during those checks.
 
 ## Initial café and platform audit
 

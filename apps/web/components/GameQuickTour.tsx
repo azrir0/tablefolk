@@ -383,7 +383,7 @@ export function GameQuickTour({
               className="rounded-xl border border-oat-200 bg-white px-2.5 py-1.5 text-[11px] leading-snug text-espresso-soft shadow-sm short:px-2 short:py-1 short:text-[10.5px]"
             >
               <span className="font-extrabold text-espresso">{feat.label}:</span>{" "}
-              {feat.detail}
+              {renderBoldText(feat.detail)}
             </div>
           ))}
         </div>
@@ -391,7 +391,7 @@ export function GameQuickTour({
         {/* Actionable Pro Tip */}
         <div className="mt-2.5 flex items-start gap-1.5 rounded-xl bg-amberwarm-100/90 px-2.5 py-1.5 text-[11px] font-semibold text-espresso short:mt-2 short:py-1 short:text-[10px]">
           <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amberwarm-600" />
-          <span>{step.tryItHint}</span>
+          <span>{renderBoldText(step.tryItHint)}</span>
         </div>
 
         {/* Navigation Footer */}

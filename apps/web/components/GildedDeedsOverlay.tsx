@@ -1,5 +1,9 @@
 "use client";
 
+import { DeedPrint } from "./CardArt";
+
+import { GameStamp } from "./GameStamp";
+
 import { VoiceChatDock } from "./VoiceChatDock";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -1477,12 +1481,10 @@ export function GildedDeedsOverlay({
       )}
 
       {/* ================= TOP GILDED TOOLBAR ================= */}
-      <header className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amberwarm-400/40 bg-gradient-to-r from-[#2D201B] via-[#3B2B26] to-[#2D201B] px-3 py-2 text-oat-50 shadow-md short:flex-nowrap short:gap-1.5 short:px-2.5 short:py-1">
+      <header data-game="gilded-deeds" className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amberwarm-400/40 bg-gradient-to-r from-[#2D201B] via-[#3B2B26] to-[#2D201B] px-3 py-2 text-oat-50 shadow-md short:flex-nowrap short:gap-1.5 short:px-2.5 short:py-1">
         <div className="flex min-w-0 items-center gap-2 short:gap-1.5">
           <div className="flex items-center gap-1.5">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amberwarm-400 text-espresso shadow-sm short:h-5 short:w-5">
-              <Crown className="h-4 w-4 short:h-3.5 short:w-3.5" />
-            </span>
+            <GameStamp slug="gilded-deeds" />
             <span className="whitespace-nowrap font-display text-sm font-bold tracking-tight text-amberwarm-400 sm:text-base short:text-xs">
               Deal Steal
             </span>
@@ -1523,10 +1525,6 @@ export function GildedDeedsOverlay({
               />
             ))}
           </div>
-        </div>
-
-        {/* Right Controls */}
-        <div className="flex shrink-0 items-center gap-1.5 short:gap-1">
           {!isFinished && (
             <span
               className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1 font-mono text-[11px] font-extrabold short:px-1.5 short:py-0.5 short:text-[10px] ${
@@ -1538,7 +1536,10 @@ export function GildedDeedsOverlay({
               <Clock className="h-3 w-3" /> {remainingSec}s
             </span>
           )}
+        </div>
 
+        {/* Right Controls */}
+        <div className="flex shrink-0 items-center gap-1.5 short:gap-1">
           {hasDedicatedQuickTour && (
             <button
               type="button"
@@ -1919,7 +1920,7 @@ export function GildedDeedsOverlay({
                       type="button"
                       disabled={!interactive}
                       onClick={() => handleSelectHandCard(card)}
-                      className={`group relative flex h-32 w-24 shrink-0 flex-col overflow-hidden rounded-2xl border-2 bg-white text-left shadow-sm transition-all sm:h-36 sm:w-28 short:h-24 short:w-20 short:rounded-xl ${
+                      className={`deed-card group relative flex h-32 w-24 shrink-0 flex-col overflow-hidden rounded-2xl border-2 bg-white text-left shadow-sm transition-all sm:h-36 sm:w-28 short:h-24 short:w-20 short:rounded-xl ${
                         isMarkedDiscard
                           ? "-translate-y-1.5 border-terracotta-500 ring-2 ring-terracotta-500/60"
                           : isSelected
@@ -1932,16 +1933,17 @@ export function GildedDeedsOverlay({
                       {/* Top Color/Action Header */}
                       <div
                         style={cardHeaderStyle(card)}
-                        className="flex items-center justify-between px-2 py-1 text-[9.5px] font-black uppercase tracking-tight short:px-1.5 short:py-0.5 short:text-[8.5px]"
+                        className="flex w-full items-center justify-between px-1.5 py-1 text-[9.5px] font-black uppercase tracking-tight short:px-1.5 short:py-0.5 short:text-[8.5px]"
                       >
-                        <span className="truncate">{cardKindTag(card)}</span>
+                        <span className="truncate" title={cardKindTag(card)}>{cardKindTag(card)}</span>
                         <span className="ml-1 shrink-0 rounded bg-black/25 px-1 font-mono text-[9.5px]">
                           ${card.value}M
                         </span>
                       </div>
 
+                      <DeedPrint kind={card.kind} />
                       {/* Card Body */}
-                      <div className="flex flex-1 flex-col justify-between p-2 short:p-1">
+                      <div className="flex flex-1 flex-col justify-between px-2 py-1 short:p-1">
                         <div className="line-clamp-2 font-display text-[11px] font-bold leading-tight text-espresso short:text-[9.5px]">
                           {card.name}
                         </div>

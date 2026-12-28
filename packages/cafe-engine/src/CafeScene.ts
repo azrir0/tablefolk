@@ -1,4 +1,5 @@
 import * as Phaser from "phaser";
+import { paintBooks, paintBox, paintHouseplant, paintNap, paintTable, paintWindowLight } from "./interiorArt.js";
 import {
   COZY_CAFE_MAP,
   DEFAULT_AVATAR_CONFIG,
@@ -126,6 +127,8 @@ export class CozyCafeScene extends Phaser.Scene {
   private tableLabelSignatures = new Map<string, string>();
   private tableGameBoxes = new Map<string, Phaser.GameObjects.Image>();
   private baristaNpc?: PaperDollAvatar;
+  private nextGreeting = 0;
+  private readonly motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   private activeInteractable: InteractableDefinition | null = null;
   private lastReportedPromptId = "";
   private sceneReady = false;
@@ -662,7 +665,7 @@ export class CozyCafeScene extends Phaser.Scene {
   private updateProximityHighlights() {
     const px = this.localPos.x;
     const py = this.localPos.y;
-    const pulse = 0.55 + Math.sin(this.time.now / 260) * 0.35;
+    const pulse = this.motion.matches ? .85 : 0.55 + Math.sin(this.time.now / 260) * 0.35;
 
     // 1. Highlight available chairs whenever player walks within table interaction range
     for (const cv of this.chairVisuals) {
@@ -696,6 +699,10 @@ export class CozyCafeScene extends Phaser.Scene {
     this.activeInteractable = closest;
     const nextId = closest?.id ?? "";
     if (nextId !== this.lastReportedPromptId) {
+      if (closest?.type === "cashier" && this.time.now >= this.nextGreeting) {
+        this.baristaNpc?.triggerEmote("wave");
+        this.nextGreeting = this.time.now + 15_000;
+      }
       this.lastReportedPromptId = nextId;
       this.callbacks?.onNearbyPromptChange(
         closest
@@ -925,19 +932,27 @@ export class CozyCafeScene extends Phaser.Scene {
     const plankH = T / 2;
     let rowIdx = 0;
     for (let y = 2 * T; y < (COZY_CAFE_MAP.rows - 1) * T; y += plankH) {
-      const plankColors = [0xf4e4c9, 0xf8edd9, 0xf1e0c4, 0xf6ead5];
+      const plankColors = [0xe5bd8e, 0xeecb9f, 0xeac396, 0xe9c095, 0xf1cca0, 0xe5bd90, 0xf2cfa6];
       g.fillStyle(plankColors[rowIdx % plankColors.length]!, 1);
       g.fillRect(T, y, W - 2 * T, plankH);
 
       // Horizontal seam
-      g.lineStyle(1, 0xdfc9a7, 0.52);
+      g.lineStyle(1, 0x945830, 0.26);
       g.lineBetween(T, y, W - T, y);
 
       // Subtle staggered vertical plank joints
       const offset = (rowIdx % 3) * 76 + 34;
-      g.lineStyle(1, 0xdfc9a7, 0.36);
+      g.lineStyle(1, 0x945830, 0.24);
       for (let px = T + offset; px < W - T - 24; px += 196) {
         g.lineBetween(px, y, px, y + plankH);
+      }
+      // Long, low-contrast grain follows each board, stable across reloads.
+      for (let px = T + 16 + (rowIdx * 71) % 90; px < W - T - 100; px += 136) {
+        const mid = y + 6 + ((px * 17 + rowIdx) % 11);
+        g.lineStyle(1, 0x875029, 0.09);
+        g.lineBetween(px, mid, px + 54, mid);
+        g.lineStyle(1, 0xffefd3, 0.21);
+        g.lineBetween(px + 25, mid + 2, px + 50 + (rowIdx % 5) * 10, mid + 2);
       }
       rowIdx++;
     }
@@ -952,28 +967,20 @@ export class CozyCafeScene extends Phaser.Scene {
     // 2. Four evenly spaced sunlit café windows (zero overlap with wall art or Open Tables board!)
     const windowXs = [2.6 * T, 9.2 * T, 17.0 * T, 23.4 * T];
 
-    // Soft golden afternoon sunlight shafts slanting across the oak floor
-    g.fillStyle(0xfff7dc, 0.34);
+    const sunKey = "window-daylight";
+    ensureSmoothTexture(this, sunKey, T * 4.2, T * 6, s, ctx => paintWindowLight(ctx, T));
     for (const wx of windowXs) {
-      g.fillPoints(
-        [
-          new Phaser.Geom.Point(wx + 6, 2 * T),
-          new Phaser.Geom.Point(wx + 2.25 * T, 2 * T),
-          new Phaser.Geom.Point(wx + 3.8 * T, 6.4 * T),
-          new Phaser.Geom.Point(wx + 1.3 * T, 6.4 * T),
-        ],
-        true
-      );
+      createSmoothImage(this, sunKey, wx, 2 * T, s).setOrigin(0).setDepth(.1);
     }
 
     // 3. Top Café Wall: warm cream stucco + sage beadboard wainscot + oak chair rail & baseboard
     g.fillStyle(0xfbf2e4, 1);
     g.fillRect(0, 0, W, 2 * T);
-    g.fillStyle(0xc5dac2, 1);
+    g.fillStyle(0x698e74, 1);
     g.fillRect(T, T * 1.12, W - 2 * T, T * 0.88);
 
     // Vertical beadboard wainscot slats
-    g.lineStyle(1, 0xb1cab0, 0.55);
+    g.lineStyle(1, 0x345641, 0.4);
     for (let bx = T + 12; bx < W - T; bx += 14) {
       g.lineBetween(bx, T * 1.14, bx, 2 * T - 4);
     }
@@ -1011,13 +1018,14 @@ export class CozyCafeScene extends Phaser.Scene {
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, winW, winH);
 
-      // Soft puffy cloud & distant sunny tree foliage
-      drawCircle(ctx, winW * 0.34, 16, 10, "rgba(255,255,255,0.85)");
-      drawCircle(ctx, winW * 0.44, 15, 12, "rgba(255,255,255,0.88)");
-      drawCircle(ctx, winW * 0.56, 17, 9, "rgba(255,255,255,0.82)");
-      drawCircle(ctx, 18, winH - 6, 18, "rgba(143,191,142,0.52)");
-      drawCircle(ctx, winW - 18, winH - 4, 20, "rgba(128,179,131,0.48)");
-
+      drawSoftGlow(ctx, winW*.3, 14, 33, "#fff4bcad", "#fff4bc00");
+      for (let i=0; i<10; i++) {
+        const x = i * winW / 9;
+        const y = winH-14+Math.sin(i*1.7)*6;
+        drawCircle(ctx,x,y,13,"#a3bf80");
+        drawCircle(ctx,x-2,y-4,7,"#c8d894");
+        drawCircle(ctx,x+4,y+12,12,i%2 ? "#688b55" : "#7e9f64");
+      }
       // Sheer cream curtains gracefully tied back at the edges
       ctx.fillStyle = "rgba(255,250,240,0.72)";
       ctx.beginPath();
@@ -1037,7 +1045,7 @@ export class CozyCafeScene extends Phaser.Scene {
       ctx.fill();
 
       // Mullion crossbars
-      const mullion = "rgba(255,253,247,0.92)";
+      const mullion = "#fdf2cd";
       drawLine(ctx, winW / 2, 2, winW / 2, winH, mullion, 2.2);
       drawLine(ctx, 2, winH * 0.52, winW - 2, winH * 0.52, mullion, 2.2);
       ctx.restore();
@@ -1166,13 +1174,27 @@ export class CozyCafeScene extends Phaser.Scene {
     createSmoothImage(this, stringKey, T, 2, s).setOrigin(0, 0).setDepth(3);
 
     // 8. Outer perimeter warm timber border walls with inner bevel highlight
-    g.fillStyle(0x7f5d47, 1);
+    g.fillStyle(0x674430, 1);
     g.fillRect(0, 0, T, H);
     g.fillRect(W - T, 0, T, H);
     g.fillRect(0, H - T, 12.5 * T, T);
     g.fillRect(15.5 * T, H - T, W - 15.5 * T, T);
     g.lineStyle(2, 0x5c3e2b, 0.65);
     g.strokeRect(T, 2 * T, W - 2 * T, H - 3 * T);
+    // Built-ins are entirely within the wall, clear of the chair and movement zones.
+    ensureSmoothTexture(this,"library-bay",44,150,s,paintBooks);
+    for (const x of [T/2,W-T/2]) {
+      for (const y of [5,8.15,11.3]) {
+        createSmoothImage(this,"library-bay",x,y*T,s).setDepth(2);
+      }
+    }
+    for (const start of [0,15.5*T]) {
+      const end = start+12.5*T;
+      g.fillStyle(0x966040,1);
+      g.fillRect(start,H-T+4,end-start,6);
+      g.lineStyle(1.5,0x3d231d,.65);
+      for(let x=start+8; x<end-44; x+=T) g.strokeRoundedRect(x,H-T+14,T-7,27,3);
+    }
 
     // 9. Welcoming French-Door Entrance & Woven "WELCOME" Coir Doormat
     const doorPad = 6;
@@ -1201,28 +1223,12 @@ export class CozyCafeScene extends Phaser.Scene {
 
     // 1. Lush Stylized Monstera / Fiddle-Leaf Potted Plant Sprite
     const plantKey = "cafe-decor-plant";
-    ensureSmoothTexture(this, plantKey, 68, 72, s, (ctx) => {
-      ctx.translate(34, 38);
-      drawEllipse(ctx, 0, 15, 36, 14, toRgba(0x3a2a20, 0.16));
-      // Ribbed terracotta planter pot
-      drawRoundedRect(ctx, -12, -1, 24, 18, 6, toRgba(0xc97455, 1), toRgba(0x5c3929, 1), 2);
-      drawRoundedRect(ctx, -14, -4, 28, 6, 3, toRgba(0xd98667, 1), toRgba(0x5c3929, 1), 1.6);
-      drawEllipse(ctx, 0, -2, 20, 5, toRgba(0x5a3e2e, 0.75));
-      // Layered lush botanical leaves with subtle veins
-      drawCircle(ctx, -12, -11, 10, toRgba(0x4f8a5b, 1), toRgba(0x355c3d, 0.75), 1.3);
-      drawCircle(ctx, 12, -11, 10, toRgba(0x569463, 1), toRgba(0x355c3d, 0.75), 1.3);
-      drawCircle(ctx, -6, -19, 10.5, toRgba(0x6da675, 1), toRgba(0x355c3d, 0.75), 1.3);
-      drawCircle(ctx, 7, -18, 10, toRgba(0x78b280, 1), toRgba(0x355c3d, 0.75), 1.3);
-      drawCircle(ctx, 0, -13, 9.5, toRgba(0x8cc292, 1));
-      // Delicate leaf highlight veins
-      drawLine(ctx, -12, -11, -16, -14, "rgba(232,248,230,0.55)", 1.1);
-      drawLine(ctx, 12, -11, 16, -14, "rgba(232,248,230,0.55)", 1.1);
-      drawLine(ctx, 0, -13, 0, -20, "rgba(232,248,230,0.6)", 1.2);
-    });
+    ensureSmoothTexture(this, plantKey, 68, 72, s, paintHouseplant);
 
     for (const dec of COZY_CAFE_MAP.decorations) {
       if (dec.kind === "rug") {
-        const col = Number.parseInt((dec.color || "#E9C7A3").replace("#", ""), 16);
+        const col = dec.id === "rug_grand" ? 0x577666 : dec.id === "rug_social" ? 0xb46447
+          : dec.id === "rug_entrance" ? 0x965336 : 0xb9bf87;
         const isTatami = dec.id === "rug_tatami";
         const padX = 12;
         const padY = 6;
@@ -1246,17 +1252,24 @@ export class CozyCafeScene extends Phaser.Scene {
             dec.w,
             dec.h,
             isTatami ? 12 : 18,
-            toRgba(col, isTatami ? 0.82 : 0.74),
+            toRgba(col, isTatami ? 0.94 : 0.97),
             isTatami ? toRgba(0x7c9973, 0.75) : toRgba(0xffffff, 0.45),
             isTatami ? 3 : 1.5
           );
 
           if (isTatami) {
+            for(let x=9;x<dec.w-7;x+=4) drawLine(ctx,x,9,x,dec.h-9,"#6d77351f",1);
             // Subtle woven tatami seam lines
             drawLine(ctx, dec.w / 2, 4, dec.w / 2, dec.h - 4, "rgba(124,153,115,0.4)", 1.5);
             drawLine(ctx, 4, dec.h / 2, dec.w - 4, dec.h / 2, "rgba(124,153,115,0.4)", 1.5);
           } else {
-            // Cozy double-stitched woven inner border
+            for (const y of [16, dec.h-16]) {
+              for(let x=25;x<dec.w-21;x+=15) {
+                drawLine(ctx,x-3,y,x,y-3,"#f7dc9e",1.6);
+                drawLine(ctx,x,y-3,x+3,y,"#f7dc9e",1.6);
+              }
+            }
+            // Inner binding
             drawRoundedRect(
               ctx,
               9,
@@ -1359,6 +1372,7 @@ export class CozyCafeScene extends Phaser.Scene {
             toRgba(0x8a6d53, 0.7),
             1.2
           );
+          paintNap(ctx,dec.w*.52,dec.h*.55);
         });
         createSmoothImage(this, sofaKey, dec.x - padX, dec.y - padY, s)
           .setOrigin(0, 0)
@@ -1614,24 +1628,7 @@ export class CozyCafeScene extends Phaser.Scene {
   private ensureGameBoxTexture(slug: string): string {
     const key = `cafe-gamebox-${slug}`;
     ensureSmoothTexture(this, key, 44, 34, this.smoothTexScale, (ctx) => {
-      ctx.translate(22, 17);
-      const colors: Record<string, [number, number]> = {
-        "velvet-masque": [0x7a1c34, 0xf4c145],
-        hearthvale: [0xd97c5e, 0x7db37a],
-        "sunstone-guild": [0x2b5096, 0xf3c349],
-        harborreach: [0x1e7d74, 0xf2d17a],
-        dawnspire: [0x8b3a62, 0xf4c762],
-        "lantern-watch": [0x2d3a59, 0xf2b749],
-        "grand-promenade": [0x2b6e5b, 0xf5d06e],
-        "gilded-deeds": [0xa85d1f, 0xffe49e],
-        "chroma-flip": [0xc93b3b, 0x4db8ff],
-        "sketch-relay": [0x6e46a8, 0xf9b86c],
-        "bistro-pass": [0xc85a32, 0xf7e4b4],
-        "skillet-rush": [0xd94826, 0xf2b749],
-      };
-      const [outerColor, innerColor] = colors[slug] ?? [0xf2c25b, 0x529b76];
-      drawRoundedRect(ctx, -15, -10, 30, 20, 4, toRgba(outerColor, 1), toRgba(0x5c3e29, 1), 1.8);
-      drawRoundedRect(ctx, -10, -6.5, 20, 13, 2, toRgba(innerColor, 1));
+      paintBox(ctx, slug);
     });
     return key;
   }
@@ -1668,6 +1665,11 @@ export class CozyCafeScene extends Phaser.Scene {
       ctx.restore();
     });
     return key;
+  }
+
+  private tableLabel(name: string, occupied: number, capacity: number) {
+    const short = name === "Cushion Tatami Lounge" ? "Tatami Lounge" : name;
+    return `${short} · ${occupied}/${capacity}`;
   }
 
   private renderTablePlacard(
@@ -1796,7 +1798,7 @@ export class CozyCafeScene extends Phaser.Scene {
         const botAvatar = new CafeBotAvatar(this, seat.x, seat.y, {
           displayName: "Café Bot",
           facing: seat.facing,
-          variantIndex: seat.seatIndex,
+          variantIndex: COZY_CAFE_MAP.tables.indexOf(tbl) + seat.seatIndex,
         }).setVisible(false);
 
         const hitZone = this.add
@@ -1828,36 +1830,12 @@ export class CozyCafeScene extends Phaser.Scene {
 
       // 2. Draw Cozy Candlelit Honey-Oak Tabletop
       const tableDepth = ty + th - 14;
-      const woodColor =
-        tbl.category === "floor"
-          ? 0xd9ad7d
-          : tbl.category === "large"
-            ? 0xc78f5b
-            : 0xd4a16e;
-
       const padX = 10;
       const padY = 10;
       const tableKey = `cafe-table-v2-${tbl.id}-${tw}x${th}`;
       ensureSmoothTexture(this, tableKey, tw + 24, th + 28, s, (ctx) => {
         ctx.translate(padX, padY);
-        // Drop shadow
-        drawRoundedRect(ctx, 5, 9, tw, th, 16, toRgba(0x3a2a20, 0.17));
-        // Tabletop wood + silky espresso border
-        drawRoundedRect(ctx, 0, 0, tw, th, 16, toRgba(woodColor, 1), toRgba(0x634128, 1), 2.5);
-        // Subtle horizontal wood plank grain lines
-        ctx.strokeStyle = "rgba(107, 71, 43, 0.14)";
-        ctx.lineWidth = 1;
-        for (let gy = 20; gy < th - 12; gy += 22) {
-          ctx.beginPath();
-          ctx.moveTo(10, gy);
-          ctx.lineTo(tw - 10, gy);
-          ctx.stroke();
-        }
-        // Soft inner inlay bevel highlight
-        drawRoundedRect(ctx, 7, 7, tw - 14, th - 14, 11, null, toRgba(0xf9e5ca, 0.62), 1.4);
-
-        // Cute cozy tabletop corner props (candle lantern + ceramic teacup on coaster!)
-        // Tucked neatly into corners so the center game box & placard stay 100% crisp & clear
+        paintTable(ctx, tw, th, tbl.id, isCompact);
         const lanternX = isCompact ? tw - 14 : tw - 22;
         const lanternY = isCompact ? th / 2 : 22;
         const lanternR = isCompact ? 4.8 : 6;
@@ -1889,12 +1867,12 @@ export class CozyCafeScene extends Phaser.Scene {
 
       // Handcrafted Rounded Parchment Table Placard:
       // Tucked neatly along lower edge of standard/large tables, or cleanly below compact Window Nook!
-      const placardMaxW = isCompact ? 150 : tw - 12;
+      const placardMaxW = Math.max(154, tw - 8);
       const placardY = isCompact ? ty + th + 12 : ty + th - 11;
       const placardKey = this.renderTablePlacard(
         tbl.id,
         placardMaxW,
-        `${tbl.name} · 0/${tbl.capacity}`,
+        this.tableLabel(tbl.name, 0, tbl.capacity),
         "open"
       );
       const placard = createSmoothImage(this, placardKey, tx + tw / 2, placardY, s)
@@ -1925,16 +1903,15 @@ export class CozyCafeScene extends Phaser.Scene {
         : 0;
 
       if (placard) {
-        const isCompact = tblDef.tileH * T <= T;
-        const maxW = isCompact ? 150 : tblDef.tileW * T - 12;
-        let text = `${tblDef.name} · 0/${tblDef.capacity}`;
+        const maxW = Math.max(154, tblDef.tileW * T - 8);
+        let text = this.tableLabel(tblDef.name, 0, tblDef.capacity);
         let tone: "open" | "join" | "live" = "open";
 
         if (state?.status === "IN_PROGRESS") {
           text = `Live · Watch (${occupied})`;
           tone = "live";
         } else if (occupied > 0) {
-          text = `${tblDef.name} · ${occupied}/${tblDef.capacity}`;
+          text = this.tableLabel(tblDef.name, occupied, tblDef.capacity);
           tone = "join";
         }
 
@@ -1998,6 +1975,7 @@ export class CozyCafeScene extends Phaser.Scene {
       delay: 11_000,
       loop: true,
       callback: () => {
+        if (this.time.now + 12_000 < this.nextGreeting) return;
         this.baristaNpc?.showSpeech(lines[idx % lines.length]!);
         idx += 1;
       },

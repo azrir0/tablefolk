@@ -1,5 +1,9 @@
 "use client";
 
+import { SuitPrint } from "./CardArt";
+
+import { GameStamp } from "./GameStamp";
+
 import { VoiceChatDock } from "./VoiceChatDock";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -79,7 +83,7 @@ const COLOR_STYLES: Record<
   }
 > = {
   crimson: {
-    bg: "from-[#E04F45] via-[#D9443C] to-[#A62B25]",
+    bg: "from-[#c6453d] to-[#922835]",
     border: "border-[#F8B4AE]",
     ring: "ring-[#EF6A61]",
     pillBg: "bg-[#D9443C]",
@@ -87,7 +91,7 @@ const COLOR_STYLES: Record<
     glow: "rgba(217, 68, 60, 0.55)",
   },
   cobalt: {
-    bg: "from-[#3B82F6] via-[#2563EB] to-[#1B46A8]",
+    bg: "from-[#2e65ad] to-[#174b8b]",
     border: "border-[#BFDBFE]",
     ring: "ring-[#60A5FA]",
     pillBg: "bg-[#2563EB]",
@@ -95,7 +99,7 @@ const COLOR_STYLES: Record<
     glow: "rgba(37, 99, 235, 0.55)",
   },
   emerald: {
-    bg: "from-[#27A66B] via-[#1E8E5A] to-[#14633E]",
+    bg: "from-[#217959] to-[#104f41]",
     border: "border-[#A7F3D0]",
     ring: "ring-[#34D399]",
     pillBg: "bg-[#1E8E5A]",
@@ -103,7 +107,7 @@ const COLOR_STYLES: Record<
     glow: "rgba(30, 142, 90, 0.55)",
   },
   amber: {
-    bg: "from-[#F2AA28] via-[#D98A12] to-[#A16207]",
+    bg: "from-[#bb710a] to-[#92500a]",
     border: "border-[#FDE68A]",
     ring: "ring-[#FBBF24]",
     pillBg: "bg-[#D98A12]",
@@ -200,7 +204,7 @@ function ChromaCardFace({
 
   const interactiveClasses = onClick
     ? playable
-      ? "cursor-pointer -translate-y-1.5 hover:-translate-y-4 focus-visible:-translate-y-4 ring-2 ring-[#FDE68A] shadow-[0_10px_20px_rgba(0,0,0,0.35),0_0_16px_rgba(253,230,138,0.45)]"
+      ? "cursor-pointer -translate-y-1.5 hover:-translate-y-4 focus-visible:-translate-y-4 ring-2 ring-[#FDE68A] shadow-[0_6px_12px_rgba(0,0,0,0.24)]"
       : "cursor-not-allowed"
     : "";
 
@@ -217,8 +221,7 @@ function ChromaCardFace({
       {/* Subtle inner stitched card frame */}
       <div className="pointer-events-none absolute inset-[3px] rounded-[11px] border border-white/25 short:rounded-[8px]" />
 
-      {/* Center tilted cream emblem */}
-      <div className="pointer-events-none absolute inset-x-[14%] inset-y-[18%] -rotate-12 rounded-[999px] bg-white/18 shadow-inner" />
+      <SuitPrint suit={card.color} />
 
       {/* Top-Left Corner Value + Colorblind Shape */}
       <div
@@ -831,11 +834,11 @@ export function ChromaFlipOverlay({
       )}
 
       {/* ================= TOP COZY HUD TOOLBAR ================= */}
-      <header className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amberwarm-400/25 bg-gradient-to-r from-[#261C19] via-[#322520] to-[#261C19] px-3 py-2 text-oat-50 shadow-md short:flex-nowrap short:gap-1.5 short:px-2.5 short:py-1">
+      <header data-game="chroma-flip" className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amberwarm-400/25 bg-gradient-to-r from-[#261C19] via-[#322520] to-[#261C19] px-3 py-2 text-oat-50 shadow-md short:flex-nowrap short:gap-1.5 short:px-2.5 short:py-1">
         {/* Left: Game Title & Live Turn Pill */}
         <div className="flex min-w-0 items-center gap-2 short:gap-1.5">
           <div className="flex items-center gap-1.5">
-            <ChromaBrandEmblem className="h-6 w-6 shrink-0 short:h-5 short:w-5" />
+            <GameStamp slug="chroma-flip" />
             <span className="whitespace-nowrap font-display text-sm font-bold tracking-tight text-[#FDE68A] sm:text-base short:text-xs">
               One Card
             </span>

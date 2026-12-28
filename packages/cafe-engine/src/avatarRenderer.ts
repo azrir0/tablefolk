@@ -1,7 +1,10 @@
 import * as Phaser from "phaser";
 import {
+  avatarArt,
+  type DollPart,
   DEFAULT_AVATAR_CONFIG,
   EMOTE_LIST,
+  type EmoteId,
   type AvatarConfig,
   type Direction,
 } from "@tablefolk/shared";
@@ -21,12 +24,7 @@ import {
   toRgba,
 } from "./smoothCanvas.js";
 
-function hexToNum(hex: string, fallback = 0x8ab696): number {
-  const cleaned = hex.replace("#", "");
-  const n = Number.parseInt(cleaned, 16);
-  return Number.isFinite(n) ? n : fallback;
-}
-
+const motion = typeof window === "undefined" ? undefined : window.matchMedia?.("(prefers-reduced-motion: reduce)");
 const OUTLINE = 0x3b2b26;
 const OUTLINE_CSS = toRgba(OUTLINE, 1);
 
@@ -60,26 +58,28 @@ const DOLL_FRAMES = {
 
 function ensureAvatarShadowTexture(scene: Phaser.Scene, scale: number): void {
   ensureSmoothTexture(scene, SHADOW_TEX_KEY, SHADOW_WORLD_W, SHADOW_WORLD_H, scale, (ctx) => {
-    drawEllipse(ctx, SHADOW_WORLD_W / 2, SHADOW_WORLD_H / 2, 34, 14, toRgba(0x3a2a20, 0.18));
+    drawEllipse(ctx, 24, 13, 39, 17, "#45241917");
+    drawEllipse(ctx, 23, 12, 32, 13, "#45241926");
+    drawEllipse(ctx, 22, 11, 23, 8, "#45241935");
   });
 }
 
-function ensureEmoteTexture(scene: Phaser.Scene, emoteId: string, scale: number): string {
+function ensureEmoteTexture(scene: Phaser.Scene, emoteId: EmoteId, scale: number): string {
   const key = `cafe-emote-${emoteId}`;
   const size = 38;
   ensureSmoothTexture(scene, key, size, size, scale, (ctx) => {
     ctx.translate(size / 2, size / 2);
 
     // Soft speech medallion backdrop matching TableFolk's ink & cream aesthetic
-    const bgMap: Record<string, number> = {
+    const bgMap: Record<EmoteId, number> = {
       wave: 0xfde68a,
       laugh: 0xfde047,
       dance: 0xfbcfe8,
-      party: 0xfff3d6,
+      celebrate: 0xfff3d6,
       cry: 0xbae6fd,
       love: 0xffe4e6,
-      wow: 0xfde047,
-      cheers: 0xd5f0df,
+      surprise: 0xfde047,
+      highfive: 0xd5f0df,
     };
     drawCircle(ctx, 0, 0, 14, toRgba(bgMap[emoteId] ?? 0xfff8ec, 1), OUTLINE_CSS, 2);
 
@@ -97,7 +97,7 @@ function ensureEmoteTexture(scene: Phaser.Scene, emoteId: string, scale: number)
       drawCircle(ctx, 4.5, -2.5, 1.8, OUTLINE_CSS);
       drawArc(ctx, 0, 6, 3.8, Math.PI + 0.3, Math.PI * 2 - 0.3, OUTLINE_CSS, 2);
       drawCircle(ctx, 6, 3, 2.5, toRgba(0x3b82f6, 1));
-    } else if (emoteId === "wow") {
+    } else if (emoteId === "surprise") {
       drawCircle(ctx, -4.5, -3, 1.9, OUTLINE_CSS);
       drawCircle(ctx, 4.5, -3, 1.9, OUTLINE_CSS);
       drawEllipse(ctx, 0, 4, 6, 7.5, toRgba(0x7a4e33, 1), OUTLINE_CSS, 1.6);
@@ -107,19 +107,28 @@ function ensureEmoteTexture(scene: Phaser.Scene, emoteId: string, scale: number)
       drawLine(ctx, 5, -7, 5, 3, OUTLINE_CSS, 2.2);
       drawCircle(ctx, -5, 5, 2.8, toRgba(0xbe185d, 1));
       drawCircle(ctx, 3, 3, 2.8, toRgba(0xbe185d, 1));
-    } else if (emoteId === "party") {
+    } else if (emoteId === "celebrate") {
       drawTriangle(ctx, -6, 7, -1, -5, 6, 2, toRgba(0xf4c145, 1), OUTLINE_CSS, 1.6);
       drawCircle(ctx, 4, -6, 2.2, toRgba(0x529b76, 1));
       drawCircle(ctx, 8, -1, 1.8, toRgba(0xd9594c, 1));
-    } else if (emoteId === "cheers") {
-      drawRoundedRect(ctx, -5, -3, 10, 9, 2.5, toRgba(0xf4c145, 1), OUTLINE_CSS, 1.6);
+    } else if (emoteId === "highfive") {
+      const hands = new Path2D("M-9 4l4-4 2-5q1-2 2 0v8l-4 5ZM9 4l-4-4-2-5q-1-2-2 0v8l4 5Z");
+      ctx.fillStyle = "#f4c145";
+      ctx.fill(hands);
+      ctx.strokeStyle = OUTLINE_CSS;
+      ctx.lineWidth = 1.5;
+      ctx.stroke(hands);
       const spark = toRgba(0xd97706, 1);
       drawLine(ctx, 0, -8, 0, -5, spark, 1.8);
       drawLine(ctx, -6, -6, -4, -4, spark, 1.8);
       drawLine(ctx, 6, -6, 4, -4, spark, 1.8);
     } else {
-      // Friendly wave / star sparkle
-      drawRoundedRect(ctx, -5.5, -5.5, 11, 12, 4.5, toRgba(0xfff8ec, 1), OUTLINE_CSS, 1.8);
+      const hand = new Path2D("M-7-1Q-8-4-5-3L-3-1L-4-6Q-4-8-2-7L0-3V-8Q1-10 2-8L3-3L5-6Q8-8 7-4L6 3Q4 9-2 7Z");
+      ctx.fillStyle = "#fff8ec";
+      ctx.fill(hand);
+      ctx.strokeStyle = OUTLINE_CSS;
+      ctx.lineWidth = 1.55;
+      ctx.stroke(hand);
       const spark = toRgba(0xd97706, 1);
       drawLine(ctx, -9, -4, -7, -7, spark, 1.8);
       drawLine(ctx, 7, -7, 9, -4, spark, 1.8);
@@ -175,6 +184,7 @@ export class PaperDollAvatar {
   private isBlinking = false;
   private speechHideAt = 0;
   private emoteHideAt = 0;
+  private reaction?: EmoteId;
 
   private configSignature = "";
   private lastDrawSignature = "";
@@ -418,6 +428,8 @@ export class PaperDollAvatar {
   public triggerEmote(emoteId: string) {
     const found = EMOTE_LIST.find((e) => e.id === emoteId);
     if (!found) return;
+    this.reaction = found.id;
+    this.scene.tweens.killTweensOf(this.emoteImg);
     const key = ensureEmoteTexture(this.scene, found.id, this.texScale);
     this.emoteImg
       .setTexture(key)
@@ -425,6 +437,10 @@ export class PaperDollAvatar {
       .setY(-96)
       .setScale(0.55 / this.texScale);
     this.emoteHideAt = this.scene.time.now + 2600;
+    if (motion?.matches) {
+      this.emoteImg.setY(-112).setScale(1 / this.texScale);
+      return;
+    }
     this.scene.tweens.add({
       targets: this.emoteImg,
       y: -112,
@@ -432,21 +448,14 @@ export class PaperDollAvatar {
       duration: 320,
       ease: "Back.easeOut",
     });
-    this.scene.tweens.add({
-      targets: this.bodyContainer,
-      y: -10,
-      duration: 160,
-      yoyo: true,
-      repeat: 1,
-      ease: "Sine.easeInOut",
-    });
+
   }
 
   public tick(dtSec: number) {
     const now = this.scene.time.now;
 
     // Smooth blend into/out of walk animation so starting & stopping feels silky
-    const targetBlend = this.state.isMoving && !this.state.isSeated ? 1 : 0;
+    const targetBlend = !motion?.matches && this.state.isMoving && !this.state.isSeated ? 1 : 0;
     const blendAlpha = 1 - Math.exp(-14 * dtSec);
     this.walkBlend += (targetBlend - this.walkBlend) * blendAlpha;
 
@@ -470,10 +479,11 @@ export class PaperDollAvatar {
     }
     if (this.emoteImg.visible && now >= this.emoteHideAt) {
       this.emoteImg.setVisible(false);
+      this.reaction = undefined;
     }
 
     // Pure GPU transform animations (zero texture redraws while walking!)
-    const strideSin = Math.sin(this.animPhase);
+    const strideSin = motion?.matches ? 0 : Math.sin(this.animPhase);
     const invScale = 1 / this.texScale;
     if (this.state.isSeated) {
       this.bodyContainer.y = 4;
@@ -507,6 +517,40 @@ export class PaperDollAvatar {
         const armSwing = strideSin * 2.2 * this.walkBlend;
         this.leftArmImg.y = DOLL_FRAMES.leftArm.cy - armSwing;
         this.rightArmImg.y = DOLL_FRAMES.rightArm.cy + armSwing;
+      }
+    }
+
+    // In profile the leading shoe steps forward while the near arm swings back.
+    const profile = this.state.facing === "east" || this.state.facing === "west";
+    const swing = this.state.isSeated ? 0 : strideSin * this.walkBlend;
+    this.leftFootImg.x = profile ? -3 + swing * 4 : DOLL_FRAMES.leftFoot.cx;
+    this.rightFootImg.x = profile ? 3 - swing * 4 : DOLL_FRAMES.rightFoot.cx;
+    this.leftArmImg.rotation = this.state.carryingGameSlug ? 0 : swing * 0.28;
+    this.rightArmImg.rotation = -this.leftArmImg.rotation;
+    this.rightArmImg.x = DOLL_FRAMES.rightArm.cx;
+
+    // Compose the reaction with the walk pose. A second tween on y would fight the stride.
+    if (this.reaction && !motion?.matches) {
+      const elapsed = Math.max(0, 2600 - (this.emoteHideAt - now));
+      const envelope = Math.sin(Math.PI * Math.min(1, elapsed / 1800));
+      const sway = Math.sin(elapsed / 115) * envelope;
+      const jump = Math.abs(sway);
+      if (this.reaction === "dance") this.bodyContainer.rotation += sway * .13;
+      if (this.reaction === "cry") this.bodyContainer.y += envelope * 2;
+      if (!this.state.isSeated) {
+        if (this.reaction === "celebrate" || this.reaction === "highfive") this.bodyContainer.y -= jump * 6;
+        if (this.reaction === "laugh") this.bodyContainer.y -= jump * 2;
+      }
+      if (!this.state.carryingGameSlug) {
+        if (this.reaction === "wave" || this.reaction === "highfive" || this.reaction === "dance") {
+          this.rightArmImg.rotation -= (1.9 * envelope + sway * .42);
+          this.rightArmImg.y -= 7 * envelope;
+          this.rightArmImg.x += 4 * envelope;
+        }
+        if (this.reaction === "celebrate" || this.reaction === "dance") {
+          this.leftArmImg.rotation += 1.7 * envelope;
+          this.leftArmImg.y -= 5 * envelope;
+        }
       }
     }
 
@@ -568,18 +612,12 @@ export class PaperDollAvatar {
     const isBack = this.state.facing === "north";
     const isSide = this.state.facing === "east" || this.state.facing === "west";
 
-    const sig = `${this.configSignature}|${isBack}|${isSide}|${this.isBlinking}|${this.state.carryingGameSlug}`;
+    const sig = `${this.configSignature}|${isBack}|${isSide}|${this.isBlinking}|${this.state.carryingGameSlug}|${this.reaction ?? ""}`;
     if (sig === this.lastDrawSignature) return;
     this.lastDrawSignature = sig;
 
-    const skin = toRgba(hexToNum(cfg.skinTone, 0xf6c9a6), 1);
-    const hair = toRgba(hexToNum(cfg.hairColor, 0x4a312c), 1);
-    const top = toRgba(hexToNum(cfg.topColor, 0x8ab696), 1);
-    const accent = toRgba(hexToNum(cfg.topAccent, 0xf7f1e5), 1);
-    const accent90 = toRgba(hexToNum(cfg.topAccent, 0xf7f1e5), 0.9);
-    const bottom = toRgba(hexToNum(cfg.bottomColor, 0x6b8eb8), 1);
-    const shoe = toRgba(hexToNum(cfg.shoeColor, 0x44414b), 1);
-
+    const layers = avatarArt(cfg, isBack ? "back" : isSide ? "side" : "front",
+      this.isBlinking, this.state.carryingGameSlug, this.reaction);
     const s = this.texScale;
     const ctx = this.atlasTex.getContext();
     ctx.save();
@@ -587,163 +625,25 @@ export class PaperDollAvatar {
     ctx.clearRect(0, 0, this.atlasTex.width, this.atlasTex.height);
     ctx.scale(s, s);
     configureSmoothContext(ctx);
-
-    // 1. Separate Shoes
-    this.drawIntoFrame(ctx, DOLL_FRAMES.leftFoot, () => {
-      drawRoundedRect(ctx, -10, -4, 8, 6, 3, shoe, OUTLINE_CSS, 1.8);
-    });
-    this.drawIntoFrame(ctx, DOLL_FRAMES.rightFoot, () => {
-      drawRoundedRect(ctx, 2, -4, 8, 6, 3, shoe, OUTLINE_CSS, 1.8);
-    });
-
-    // 2. Separate Arms
-    this.drawIntoFrame(ctx, DOLL_FRAMES.leftArm, () => {
-      if (this.state.carryingGameSlug) {
-        drawRoundedRect(ctx, -16, -28, 7, 11, 3, top, OUTLINE_CSS, 1.8);
-      } else {
-        drawRoundedRect(ctx, -16, -29, 6, 13, 3, top, OUTLINE_CSS, 1.8);
-      }
-    });
-    this.drawIntoFrame(ctx, DOLL_FRAMES.rightArm, () => {
-      if (this.state.carryingGameSlug) {
-        drawRoundedRect(ctx, 9, -28, 7, 11, 3, top, OUTLINE_CSS, 1.8);
-      } else {
-        drawRoundedRect(ctx, 10, -29, 6, 13, 3, top, OUTLINE_CSS, 1.8);
-      }
-    });
-
-    // 3. Main Torso + Head + Hair + Accessories
-    this.drawIntoFrame(ctx, DOLL_FRAMES.doll, () => {
-      // Bottoms
-      if (cfg.bottomStyle === "skirt") {
-        drawTriangle(ctx, -12, -4, 12, -4, 0, -19, bottom);
-        drawRoundedRect(ctx, -11, -13, 22, 9, 4, bottom, OUTLINE_CSS, 1.8);
-      } else if (cfg.bottomStyle === "shorts") {
-        drawRoundedRect(ctx, -10, -14, 20, 8, 3, bottom, OUTLINE_CSS, 1.8);
-      } else {
-        drawRoundedRect(ctx, -10, -15, 9, 12, 3, bottom, OUTLINE_CSS, 1.8);
-        drawRoundedRect(ctx, 1, -15, 9, 12, 3, bottom, OUTLINE_CSS, 1.8);
-      }
-
-      // Torso / Top
-      drawRoundedRect(ctx, -13, -31, 26, 20, 8, top, OUTLINE_CSS, 2);
-
-      if (cfg.topStyle === "cardigan") {
-        drawRoundedRect(ctx, -4, -30, 8, 18, 2, accent);
-      } else if (cfg.topStyle === "hoodie") {
-        drawRoundedRect(ctx, -7, -18, 14, 6, 3, accent90);
-      } else if (cfg.topStyle === "apron") {
-        drawRoundedRect(ctx, -8, -26, 16, 16, 3, accent, toRgba(OUTLINE, 0.8), 1.4);
-      } else if (cfg.topStyle === "sweater") {
-        drawRoundedRect(ctx, -7, -31, 14, 4, 2, accent90);
-      }
-
-      // Scarf accessory
-      if (cfg.accessory === "scarf") {
-        drawRoundedRect(ctx, -11, -33, 22, 6, 3, accent, OUTLINE_CSS, 1.6);
-        drawRoundedRect(ctx, 3, -29, 5, 9, 2, accent);
-      }
-
-      // Back Hair
-      if (!isBack && (cfg.hairStyle === "wavy" || cfg.hairStyle === "bob")) {
-        drawRoundedRect(ctx, -17, -48, 34, 22, 10, hair, OUTLINE_CSS, 2);
-      }
-
-      // Head
-      drawCircle(ctx, 0, -43, 14.5, skin, OUTLINE_CSS, 2);
-
-      // Face
-      if (!isBack) {
-        const eyeOffsetX = isSide ? 4 : 0;
-        const blush = toRgba(0xf29ca3, 0.45);
-        drawEllipse(ctx, -7 + eyeOffsetX, -39, 5, 3, blush);
-        drawEllipse(ctx, 7 + eyeOffsetX, -39, 5, 3, blush);
-
-        if (this.isBlinking) {
-          drawLine(ctx, -7 + eyeOffsetX, -42, -3 + eyeOffsetX, -42, OUTLINE_CSS, 1.8);
-          drawLine(ctx, 3 + eyeOffsetX, -42, 7 + eyeOffsetX, -42, OUTLINE_CSS, 1.8);
-        } else {
-          drawCircle(ctx, -5 + eyeOffsetX, -42, 2.2, OUTLINE_CSS);
-          drawCircle(ctx, 5 + eyeOffsetX, -42, 2.2, OUTLINE_CSS);
-          drawCircle(ctx, -5.7 + eyeOffsetX, -42.8, 0.85, "#ffffff");
-          drawCircle(ctx, 4.3 + eyeOffsetX, -42.8, 0.85, "#ffffff");
+    ctx.lineJoin = ctx.lineCap = "round";
+    for (const part of Object.keys(layers) as DollPart[]) {
+      this.drawIntoFrame(ctx, DOLL_FRAMES[part], () => {
+        for (const shape of layers[part]) {
+          const path = new Path2D(shape.d);
+          if (shape.mirror) ctx.scale(-1, 1);
+          if (shape.fill !== "none") {
+            ctx.fillStyle = shape.fill;
+            ctx.fill(path);
+          }
+          if (shape.stroke !== "none") {
+            ctx.lineWidth = shape.width;
+            ctx.strokeStyle = shape.stroke;
+            ctx.stroke(path);
+          }
+          if (shape.mirror) ctx.scale(-1, 1);
         }
-
-        drawArc(ctx, eyeOffsetX, -38.5, 3.2, 0.15, Math.PI - 0.15, OUTLINE_CSS, 1.6);
-      }
-
-      // Hair Crown
-      if (isBack) {
-        drawCircle(ctx, 0, -45, 15.2, hair, OUTLINE_CSS, 2);
-        if (cfg.hairStyle === "ponytail") {
-          drawRoundedRect(ctx, -5, -43, 10, 15, 5, hair, OUTLINE_CSS, 2);
-        } else if (cfg.hairStyle === "bun") {
-          drawCircle(ctx, 0, -61, 6.5, hair, OUTLINE_CSS, 2);
-        }
-      } else if (cfg.hairStyle === "beanie") {
-        drawRoundedRect(ctx, -15, -60, 30, 14, 8, accent, OUTLINE_CSS, 2);
-        drawCircle(ctx, 0, -62, 4.5, accent, OUTLINE_CSS, 2);
-      } else if (cfg.hairStyle === "curly") {
-        const puffs = [
-          [-12, -52, 6.5],
-          [-5, -57, 7],
-          [4, -57, 7],
-          [12, -52, 6.5],
-          [0, -54, 6],
-        ] as const;
-        for (const [px, py, pr] of puffs) {
-          drawCircle(ctx, px, py, pr, hair, OUTLINE_CSS, 2);
-        }
-      } else if (cfg.hairStyle === "spiky") {
-        drawRoundedRect(ctx, -15, -58, 30, 13, 6, hair, OUTLINE_CSS, 2);
-        drawTriangle(ctx, -9, -57, -4, -65, 1, -57, hair);
-        drawTriangle(ctx, 0, -57, 6, -64, 10, -57, hair);
-      } else {
-        ctx.beginPath();
-        ctx.arc(0, -45, 15, Math.PI, Math.PI * 2, false);
-        ctx.lineTo(15, -44);
-        ctx.lineTo(6, -48);
-        ctx.lineTo(-2, -44);
-        ctx.lineTo(-15, -45);
-        ctx.closePath();
-        ctx.fillStyle = hair;
-        ctx.fill();
-        ctx.strokeStyle = OUTLINE_CSS;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        if (cfg.hairStyle === "bun") {
-          drawCircle(ctx, 0, -61, 6.5, hair, OUTLINE_CSS, 2);
-        } else if (cfg.hairStyle === "ponytail") {
-          drawCircle(ctx, isSide ? -14 : 12, -52, 6, hair, OUTLINE_CSS, 2);
-        }
-      }
-
-      // Head Accessories
-      if (cfg.accessory === "glasses" && !isBack) {
-        const gx = isSide ? 4 : 0;
-        const rim = toRgba(0x3a2d28, 1);
-        drawCircle(ctx, -5 + gx, -42, 4.4, null, rim, 1.8);
-        drawCircle(ctx, 5 + gx, -42, 4.4, null, rim, 1.8);
-        drawLine(ctx, -0.6 + gx, -42, 0.6 + gx, -42, rim, 1.8);
-      } else if (cfg.accessory === "headphones") {
-        drawArc(ctx, 0, -46, 16.5, Math.PI, Math.PI * 2, toRgba(0x5c4b51, 1), 3);
-        const pad = toRgba(0xe5808a, 1);
-        drawRoundedRect(ctx, -18, -48, 5, 10, 2.5, pad, OUTLINE_CSS, 1.6);
-        drawRoundedRect(ctx, 13, -48, 5, 10, 2.5, pad, OUTLINE_CSS, 1.6);
-      } else if (cfg.accessory === "beret") {
-        drawEllipse(ctx, 2, -58, 26, 11, toRgba(0xc86b85, 1), OUTLINE_CSS, 1.8);
-      } else if (cfg.accessory === "star_pin" && !isBack) {
-        drawCircle(ctx, 9, -51, 3.6, toRgba(0xf6c945, 1), OUTLINE_CSS, 1.2);
-      }
-
-      // Carried Board Game Box
-      if (this.state.carryingGameSlug && !isBack) {
-        drawRoundedRect(ctx, -11, -24, 22, 14, 3, toRgba(0xf2c25b, 1), OUTLINE_CSS, 1.8);
-        drawRoundedRect(ctx, -7, -21, 14, 8, 2, toRgba(0x529b76, 1));
-      }
-    });
-
+      });
+    }
     ctx.restore();
     this.atlasTex.refresh();
   }
@@ -832,8 +732,27 @@ function ensureBotTexture(
 
     // 5. Top brass antenna + glowing amber lantern bulb
     drawLine(ctx, 0, -55, 0, -63, OUTLINE_CSS, 2.2);
-    drawCircle(ctx, 0, -64.5, 3.6, bulb, OUTLINE_CSS, 1.6);
-    drawCircle(ctx, -1, -65.5, 1.1, toRgba(0xfffdf5, 0.95));
+    if (paletteIdx === 1) {
+      // Twin leaves, enamel heart and a brass diamond distinguish adjacent seats.
+      drawEllipse(ctx, -3, -65, 6, 8, "#83b474", OUTLINE_CSS, 1.5);
+      drawEllipse(ctx, 3, -64, 6, 6, "#bad475", OUTLINE_CSS, 1.5);
+    } else if (paletteIdx === 2) {
+      const heart = new Path2D("M0-60C-12-67-3-72 0-67C4-72 11-67 0-60Z");
+      ctx.fillStyle = "#d36b51";
+      ctx.fill(heart);
+      ctx.strokeStyle = OUTLINE_CSS;
+      ctx.lineWidth = 1.5;
+      ctx.stroke(heart);
+    } else if (paletteIdx === 3) {
+      ctx.save();
+      ctx.translate(0,-65);
+      ctx.rotate(Math.PI / 4);
+      drawRoundedRect(ctx,-3.6,-3.6,7.2,7.2,1,"#79b8cf",OUTLINE_CSS,1.5);
+      ctx.restore();
+    } else {
+      drawCircle(ctx, 0, -64.5, 3.6, bulb, OUTLINE_CSS, 1.6);
+      drawCircle(ctx, -1, -65.5, 1.1, toRgba(0xfffdf5, 0.95));
+    }
 
     // 6. Side brass ear-caps
     drawRoundedRect(ctx, -17.5, -47, 4.5, 8.5, 2, brass, OUTLINE_CSS, 1.6);
@@ -980,7 +899,7 @@ export class CafeBotAvatar {
   public tick(dtSec: number) {
     if (!this.root.visible) return;
 
-    this.animPhase += dtSec * 2.4;
+    this.animPhase += dtSec * (motion?.matches ? 0 : 2.4);
     this.bodyContainer.scaleY = 1 + Math.sin(this.animPhase) * 0.015;
 
     this.blinkTimer -= dtSec;

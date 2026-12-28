@@ -1,5 +1,8 @@
 "use client";
 
+import { KitchenMark } from "./KitchenArt";
+import { GameStamp } from "./GameStamp";
+
 import { Dialog } from "./Dialog";
 import { VoiceChatDock } from "./VoiceChatDock";
 
@@ -125,7 +128,7 @@ function OrderTicketCard({
     >
       <div className="flex items-center justify-between gap-1">
         <span className="truncate font-display text-xs font-bold text-espresso short:text-[11px]">
-          {order.recipeEmoji} {order.recipeName}
+          <KitchenMark symbol={order.recipeEmoji} /> {order.recipeName}
         </span>
         {order.isVip ? (
           <span className="rounded-full bg-[#F2B749] px-1.5 py-0.5 text-[9px] font-black text-espresso">
@@ -162,8 +165,8 @@ function OrderTicketCard({
               title={`${meta.name} (${ing.state})`}
               className="inline-flex items-center gap-0.5 rounded-lg border border-oat-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-espresso short:px-1 short:text-[9px]"
             >
-              <span>{meta.emoji}</span>
-              {badge && <span>{badge}</span>}
+              <span><KitchenMark symbol={meta.emoji} /></span>
+              {badge && <KitchenMark symbol={badge} label={ing.state} />}
             </span>
           );
         })}
@@ -174,7 +177,7 @@ function OrderTicketCard({
         )}
         {order.claimedByName && (
           <span className={`ml-auto rounded-full px-1.5 py-0.5 text-[9px] font-black ${claimColor}`}>
-            {claimedByMe ? "✓ Mine" : `🧑‍🍳 ${order.claimedByName.split(" ")[0]!.slice(0, 7)}`}
+            {claimedByMe ? "✓ Mine" : `✓ ${order.claimedByName.split(" ")[0]!.slice(0, 7)}`}
           </span>
         )}
       </div>
@@ -285,13 +288,13 @@ export function SkilletRushOverlay({
                 soundEngine.playCountdownGo();
               } else if (ev.type === "ORDER_SERVED") {
                 soundEngine.playTurnChime();
-                showToast(`🔔 Served ${ev.recipeName} (+$${ev.tips} · ×${ev.streak} Streak!)`);
+                showToast(`Served ${ev.recipeName} (+$${ev.tips} · ×${ev.streak} Streak!)`);
               } else if (ev.type === "TWIST_ACTIVATED") {
                 soundEngine.playCountdownTick(1);
-                showToast(`⚡ ${ev.label} ${ev.description}`);
+                showToast(`${ev.label} ${ev.description}`);
               } else if (ev.type === "FIRE_STARTED") {
                 soundEngine.playPingBeacon(true);
-                showToast("🔥 Kitchen Fire! Grab the red Extinguisher and hold E!");
+                showToast("Kitchen fire! Grab the red extinguisher and hold E.");
               } else if (ev.type === "TILE_PINGED") {
                 soundEngine.playPingBeacon(ev.urgent);
               } else if (ev.type === "CHEF_SHOUT") {
@@ -299,7 +302,7 @@ export function SkilletRushOverlay({
               } else if (ev.type === "ORDER_CLAIMED") {
                 soundEngine.playOrderClaim();
               } else if (ev.type === "ORDER_WRONG") {
-                showToast("❌ Wrong dish served (-$10 & streak reset)");
+                showToast("Wrong dish served (-$10 & streak reset)");
               } else if (ev.type === "MATCH_FINISHED") {
                 soundEngine.playVictory();
               }
@@ -489,7 +492,7 @@ export function SkilletRushOverlay({
     ) {
       onVoiceChannelChange({
         id: `game:${gameRoomId}:${myTeamKey}`,
-        label: myTeamKey === "red" ? "🔴 Red Team Mic" : "🔵 Blue Team Mic",
+        label: myTeamKey === "red" ? "Red Team Mic" : "Blue Team Mic",
         teamOnly: true,
       });
     } else {
@@ -571,13 +574,13 @@ export function SkilletRushOverlay({
   return (
     <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#2D201B] text-espresso select-none">
       {/* TOP BAR HUD */}
-      <header
+      <header data-game="skillet-rush"
         data-tour="srush-hud"
         className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-oat-300/20 bg-[#231915] px-3 py-1.5 text-oat-50 short:py-1"
       >
         <div className="flex min-w-0 items-center gap-2">
           <span className="inline-flex items-center gap-1.5 font-display text-sm font-bold text-[#FDE68A] short:text-xs">
-            <Flame className="h-4 w-4 text-orange-400" />
+            <GameStamp slug="skillet-rush" />
             Cook Rush
           </span>
           <span className="kitchen-seed rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-black tracking-wider text-amberwarm-400">
@@ -637,7 +640,7 @@ export function SkilletRushOverlay({
           <button type="button" className="role-switch" aria-haspopup="dialog" aria-expanded={choosingRole}
             aria-label={`Choose kitchen role · ${myChef?.roleTag ? SKILLET_ROLE_META[myChef.roleTag].label : "Unassigned"}`}
             onClick={() => setChoosingRole(true)}>
-            {myChef?.roleTag ? SKILLET_ROLE_META[myChef.roleTag].emoji + " " + SKILLET_ROLE_META[myChef.roleTag].label : "Role +"}
+            {myChef?.roleTag ? <><KitchenMark symbol={SKILLET_ROLE_META[myChef.roleTag].emoji} /> {SKILLET_ROLE_META[myChef.roleTag].label}</> : "Role +"}
           </button>
         )}
         {/* Right Utility Buttons */}
@@ -698,7 +701,7 @@ export function SkilletRushOverlay({
       >
         <div className="shrink-0 text-[10px] font-black uppercase tracking-wider text-oat-200/80">
           {pub.config.mode === "versus"
-            ? `${myTeamKey === "red" ? "🔴 Red" : "🔵 Blue"} Tickets`
+            ? `${myTeamKey === "red" ? "Red" : "Blue"} Tickets`
             : "Orders"}
           {!isSpectator && pub.config.mode === "versus" && pub.phase !== "FINISHED" && (
             <button type="button" className="kitchen-view" aria-pressed={showBothKitchens}
@@ -750,7 +753,7 @@ export function SkilletRushOverlay({
                       : "bg-white/10 text-oat-100 hover:bg-white/20"
                   }`}
                 >
-                  {meta.emoji} {meta.label}
+                  <KitchenMark symbol={meta.emoji} /> {meta.label}
                 </button>
               );
             })}
@@ -770,7 +773,7 @@ export function SkilletRushOverlay({
                 return (
                   <button type="button" key={id} aria-pressed={myChef?.roleTag === id}
                     onClick={() => { sendAction({ type: "SET_ROLE", role: id }); setChoosingRole(false); }}>
-                    {meta.emoji} {meta.label}
+                    <KitchenMark symbol={meta.emoji} /> {meta.label}
                     <small>{myChef?.roleTag === id ? "Your role" : others.map(c => c.displayName).join(", ") || "Available"}</small>
                   </button>
                 );
@@ -847,7 +850,7 @@ export function SkilletRushOverlay({
                           : "bg-white/15 text-oat-100 hover:bg-white/25"
                       }`}
                     >
-                      {meta.emoji} {meta.label}
+                      <KitchenMark symbol={meta.emoji} /> {meta.label}
                     </button>
                   );
                 })}
@@ -975,7 +978,7 @@ export function SkilletRushOverlay({
                   <span className="mr-1 hidden rounded bg-white/15 px-1 text-[9px] text-[#FDE68A] lg:inline">
                     {idx + 1}
                   </span>
-                  {SKILLET_SHOUT_TEXT[key].emoji} {SKILLET_SHOUT_TEXT[key].label}
+                  <KitchenMark symbol={SKILLET_SHOUT_TEXT[key].emoji} /> {SKILLET_SHOUT_TEXT[key].label}
                 </button>
               ))}
             </div>

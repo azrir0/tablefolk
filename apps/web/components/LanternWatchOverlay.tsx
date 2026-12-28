@@ -1,5 +1,7 @@
 "use client";
 
+import { GameStamp } from "./GameStamp";
+
 import { VoiceChatDock } from "./VoiceChatDock";
 
 import { MatchResults, LeaveMatchButton, ConnectionLost } from "./MatchPanels";
@@ -448,14 +450,14 @@ export function LanternWatchOverlay({
           leave={() => onExitGame({ finished: false })}
         />
       )}
-      <header
+      <header data-game="lantern-watch"
         data-tour="lw-header"
         className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#F2B749]/30 bg-gradient-to-r from-[#1E2740] via-[#273352] to-[#1E2740] px-3 py-2 text-oat-50 shadow-md short:flex-nowrap short:gap-1.5 short:px-2.5 short:py-1"
       >
         {/* Left: Game Brand + Mode Pill */}
         <div className="flex min-w-0 items-center gap-2 short:gap-1.5">
           <div className="flex items-center gap-1.5">
-            <GameIcon name="game-lantern" className="h-6 w-6 shrink-0 short:h-5 short:w-5" />
+            <GameStamp slug="lantern-watch" />
             <span className="whitespace-nowrap font-display text-sm font-bold tracking-tight text-[#FDE68A] sm:text-base short:text-xs">
               Spy Vote
             </span>
@@ -467,10 +469,21 @@ export function LanternWatchOverlay({
           <span className="whitespace-nowrap rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-extrabold text-oat-100 short:px-1.5 short:text-[9.5px]">
             {renderPhaseTag()}
           </span>
+          {!isFinished && (
+            <span
+              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1 font-mono text-[11px] font-extrabold short:px-1.5 short:py-0.5 short:text-[10px] ${
+                remainingSec <= 10
+                  ? "bg-rose-600 text-white"
+                  : "bg-white/10 text-oat-100"
+              }`}
+            >
+              <Clock className="h-3 w-3" /> {remainingSec}s
+            </span>
+          )}
         </div>
 
-        {/* Center: 5 Coastal Beacons Track + Chaos Reject Track */}
-        <div className="flex items-center gap-2.5 short:gap-1.5">
+        {/* Beacons, chaos and private role */}
+        <div className="council-track flex items-center gap-2.5 short:gap-1.5">
           <div
             className="flex items-center gap-1 rounded-xl border border-white/15 bg-black/25 px-2 py-1 short:px-1.5 short:py-0.5"
             title="Coastal Beacons: First to 3 wins!"
@@ -527,10 +540,6 @@ export function LanternWatchOverlay({
               {publicState.rejectTrack}/5
             </span>
           </div>
-        </div>
-
-        {/* Right: Role Privacy Pill + Clock + Utility Controls */}
-        <div className="council-tools flex shrink-0 items-center gap-1.5 short:gap-1">
           {privateState && !isSpectator && (
             <button
               type="button"
@@ -557,19 +566,10 @@ export function LanternWatchOverlay({
               )}
             </button>
           )}
+        </div>
 
-          {!isFinished && (
-            <span
-              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1 font-mono text-[11px] font-extrabold short:px-1.5 short:py-0.5 short:text-[10px] ${
-                remainingSec <= 10
-                  ? "bg-rose-600 text-white"
-                  : "bg-white/10 text-oat-100"
-              }`}
-            >
-              <Clock className="h-3 w-3" /> {remainingSec}s
-            </span>
-          )}
-
+        {/* Utility controls */}
+        <div className="council-tools flex shrink-0 items-center gap-1.5 short:gap-1">
           <button
             type="button"
             aria-label="Quick tour"
@@ -709,8 +709,13 @@ export function LanternWatchOverlay({
           >
             <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 short:mb-1.5">
               <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#FDE68A] short:text-[10px]">
-                <GameIcon name="lw-commander" className="h-4 w-4" />
-                Harbor Council ({publicState.playerCount} Couriers)
+                <svg viewBox="0 0 48 32" aria-hidden="true" width="46" height="32">
+                  <path fill="#f8d077" opacity=".42" d="M16 7L0 2V14L16 9L47 16V1Z"/>
+                  <path d="M12 25L15 9h7l3 16M13 9V5l6-4 5 4v4Z" fill="#f7e4bc" stroke="#1a2539" />
+                  <path fill="#cd644c" d="M14 13H23L24 17H13Z"/>
+                  <path stroke="#89b7be" strokeLinecap="round" fill="none" d="M1 26q4-3 8 0t8 0t8 0t8 0t8 0M8 30h9m5 0h15"/>
+                </svg>
+                Harbor Council · {publicState.playerCount}
               </div>
               <div className="text-[11px] font-semibold text-oat-200 short:text-[10px]">
                 Commander:{" "}

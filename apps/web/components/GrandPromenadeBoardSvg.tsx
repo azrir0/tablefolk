@@ -479,6 +479,27 @@ export function GrandPromenadeBoardSvg({
         <path d="M160 160L215 215M540 160L485 215M160 540L215 485M540 540L485 485" strokeWidth="1.5" />
       </g>
 
+      {/* A border of townhouse roofs leaves the dice and auction readout free. */}
+      <g pointerEvents="none" aria-hidden="true" stroke="#74533a" strokeWidth="1.8" strokeLinejoin="round">
+        {Array.from({ length: 10 }, (_,i) => (
+          <g key={i} transform={`translate(${111 + i * 48},${561 + (i % 3) * 4})`}>
+            <path d="M0 10H45V38H0Z" fill={["#f6d399","#d18e68","#9ab6a3"][i%3]} />
+            <path d={i%2 ? "M-1 11L7 1H39L46 11Z" : "M-1 11L22-1L46 11Z"} fill={i%2 ? "#8e5041" : "#445553"} />
+            <path d="M7 17h6v7H7zM31 17h6v7h-6zM19 38V23h7v15" fill="#ffefc9" />
+            <path d="M4 30H14M29 30H39" stroke="#975e47" />
+          </g>
+        ))}
+        <path d="M101 597H599" strokeWidth="5" stroke="#a38561"/>
+        {[130,570].map(x => <g key={x} transform={`translate(${x} 0)`}>
+          <path d="M0 131V530" stroke="#bd986c" strokeWidth="3" />
+          {[159,221,283,345,407,469,531].map(y => <g key={y}>
+            <ellipse cx="4" cy={y+6} rx="18" ry="22" fill="#614519" opacity=".15" stroke="none" />
+            <ellipse cx="0" cy={y} rx="15" ry="22" fill="#729469" />
+            <path d={`M-8 ${y+3}q-4-11 6-17`} fill="none" stroke="#c1cd8c" strokeWidth="4" strokeLinecap="round"/>
+          </g>)}
+        </g>)}
+      </g>
+
       {/* Center Emblem, Round/Target Readout, Live Dice & Status */}
       <g pointerEvents="none">
         <rect

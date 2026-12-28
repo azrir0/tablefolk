@@ -42,8 +42,9 @@ const config: Config = {
         },
       },
       fontFamily: {
-        display: ["var(--font-fredoka)", "system-ui", "sans-serif"],
-        sans: ["var(--font-nunito)", "system-ui", "sans-serif"],
+        book: ["var(--book)"],
+        display: ["var(--body)", "system-ui", "sans-serif"],
+        sans: ["var(--body)", "system-ui", "sans-serif"],
       },
       boxShadow: {
         cozy: "0 8px 24px -6px rgba(74, 49, 34, 0.14), 0 2px 6px -1px rgba(74, 49, 34, 0.08)",

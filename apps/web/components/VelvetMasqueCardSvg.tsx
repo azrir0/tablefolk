@@ -72,7 +72,10 @@ export function VelvetMasqueCardSvg({
         <circle cx="13" cy="99" r="2.2" fill="#E9C27B" opacity="0.7" />
         <circle cx="67" cy="99" r="2.2" fill="#E9C27B" opacity="0.7" />
 
-        {/* Stylized golden masquerade mask emblem */}
+        {/* Identical reverse on every role, including shuffled masks. */}
+        <path d="M13 24Q34 30 40 13Q46 30 67 24M13 84Q23 66 40 78Q57 66 67 84M13 36L25 52L13 68M67 36L55 52L67 68"
+          stroke="#ddac68" opacity=".72" fill="none" strokeWidth="1.4" />
+        <path fill="#edc684" d="M40 13L44 20L40 26L36 20ZM11 52L15 46L19 52L15 58ZM61 52L65 46L69 52L65 58Z" />
         <circle cx="40" cy="52" r="21" fill="#2A0A13" stroke="#E9C27B" strokeWidth="1.4" opacity="0.85" />
         <path
           d="M 22 50 C 26 40, 35 42, 40 46 C 45 42, 54 40, 58 50 C 57 59, 49 62, 43 56 L 40 53 L 37 56 C 31 62, 23 59, 22 50 Z"
@@ -148,7 +151,9 @@ export function VelvetMasqueCardSvg({
         {def.name.toUpperCase()}
       </text>
 
-      {/* Center medallion with custom illustrated vector emblem */}
+      <path fill={def.accentHex} opacity=".20"
+        d="M11 27H36Q25 29 18 53L20 72H11ZM69 27H44Q55 29 62 53L60 72H69Z" />
+      <path d="M12 27Q27 33 15 53M68 27Q53 33 65 53" fill="none" stroke={def.accentHex} strokeWidth="1.2" />
       <circle
         cx="40"
         cy="51"

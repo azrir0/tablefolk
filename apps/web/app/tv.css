@@ -6,7 +6,7 @@
     radial-gradient(circle at 18% 12%, rgba(235, 179, 84, 0.16), transparent 44%),
     radial-gradient(circle at 82% 85%, rgba(51, 115, 85, 0.22), transparent 48%),
     linear-gradient(160deg, #241913 0%, #19120e 60%, #130e0b 100%);
-  color: #faf4ea;
+  color: var(--canvas);
 }
 
 .tv-code-display {

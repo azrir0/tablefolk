@@ -19,7 +19,7 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 36px;
+  min-height: var(--control-compact);
   min-width: 36px;
   padding: 5px 9px;
   margin: 0;
@@ -34,7 +34,7 @@
 .voice-dock.voice-dock .voice-settings { border-left: 1px solid #98867277; min-width: 32px; padding-inline: 6px; }
 .voice-dock.voice-dock button:hover { background: #aa825029; }
 .voice-dock svg, .voice-panel svg { width: 17px; height: 17px; flex-shrink: 0; }
-.voice-dock.voice-cafe button { min-height: 44px; }
+.voice-dock.voice-cafe button { min-height: var(--control-height); }
 .voice-dock.voice-cafe .voice-settings { min-width: 38px; }
 .voice-talk { touch-action: none; user-select: none; -webkit-touch-callout: none; }
 .voice-results { margin-left: auto; }
@@ -47,12 +47,12 @@
 }
 @media (max-width: 1060px), (max-height: 540px) {
   .voice-match button span { display: none; }
-  .match-toolbar:has(.voice-match) > :last-child { flex-wrap: wrap; gap: 4px; }
+  .match-toolbar:has(.voice-match) > :last-child { flex-wrap: wrap; gap: var(--gap-xs); }
   .match-toolbar:has(.voice-match) { flex-wrap: wrap; }
 }
 @media (max-width: 480px) {
   .cafe-actions .cafe-action-name { display: none; }
-  .cafe-actions > div:last-child { gap: 4px; }
+  .cafe-actions > div:last-child { gap: var(--gap-xs); }
   .cafe-actions > div:last-child > button { width: 44px; padding: 0; justify-content: center; }
 }
 @media (max-width: 365px) {
@@ -94,7 +94,7 @@
 .voice-mode, .voice-switches { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .voice-mode { padding: 4px; border-radius: 15px; background: #efe4d4; }
 .voice-panel button {
-  min-height: 44px; min-width: 44px;
+  min-height: var(--control-height); min-width: 44px;
   display: inline-flex; justify-content: center; align-items: center;
   gap: 6px; padding: 6px; border-radius: 12px; background: #f1e5d5;
   color: #493328; font-size: 14px; line-height: 1.25; font-weight: 800;
@@ -105,7 +105,7 @@
 .voice-panel .voice-talk, .voice-panel footer button { width: 100%; }
 .voice-panel .voice-talk { background: #ffdd97; color: #512d0c; }
 .voice-panel .voice-leave, .voice-switches button[aria-pressed=true], .voice-panel li button[aria-pressed=true] { background: #f9e0da; color: #922d23; }
-.voice-body li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 9px; background: #f5ecdd; border-radius: 13px; font-size: 14px; overflow-wrap: anywhere; }
+.voice-body li { display: flex; justify-content: space-between; align-items: center; gap: var(--gap-sm); padding: 6px 9px; background: #f5ecdd; border-radius: 13px; font-size: 14px; overflow-wrap: anywhere; }
 .voice-body li + li { margin-top: 6px; }
 .voice-body li[data-speaking=true] { background: #dff2df; color: #165337; }
 .voice-body li[data-speaking=true] small { color: inherit; }
@@ -124,11 +124,11 @@
 [data-tour="srush-orders"] button[aria-pressed] { scroll-margin-inline: 5px; }
 .role-switch { display: none; }
 .role-row button { min-height: 34px; }
-.role-picker { width: min(100%, 350px); background: #fffaf0; border-radius: 20px; padding: 17px; max-height: calc(100dvh - 2 * var(--gutter)); overflow: auto; }
+.role-picker { width: min(100%, 350px); background: var(--paper); border-radius: 20px; padding: 17px; max-height: calc(100dvh - 2 * var(--gutter)); overflow: auto; }
 .role-picker h2 { color: #38251b; font-size: 19px; font-weight: 900; }
-.role-picker p { color: #63493c; font-size: 13px; line-height: 1.4; }
+.role-picker p { color: #63493c; font-size: var(--type-caption); line-height: 1.4; }
 .role-picker > div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; margin: 12px 0; }
-.role-picker button { min-height: 44px; width: 100%; border: 1px solid #e2d2bb; font-size: 14px; font-weight: 800; border-radius: 13px; padding: 8px; color: #412b20; background: #f6eedf; }
+.role-picker button { min-height: var(--control-height); width: 100%; border: 1px solid #e2d2bb; font-size: 14px; font-weight: 800; border-radius: 13px; padding: 8px; color: #412b20; background: #f6eedf; }
 .role-picker small { display: block; overflow-wrap: anywhere; font-weight: 650; }
 .role-picker button[aria-pressed=true] { background: #225b43; color: white; }
 @media (max-width: 1060px), (max-height: 540px) {
@@ -154,7 +154,7 @@
 
 .kitchen-view { display: none; }
 @media (max-width: 540px) {
-  .kitchen-view { display: block; background: #594238; color: #ffdf96; border-radius: 10px; font-size: 12px; font-weight: 800; min-height: 32px; width: 100%; margin-top: 2px; }
+  .kitchen-view { display: block; background: #594238; color: #ffdf96; border-radius: var(--radius-control); font-size: 12px; font-weight: 800; min-height: 32px; width: 100%; margin-top: 2px; }
 }
 @media (max-width: 640px) {
   [data-tour="srush-hud"]:has(.role-switch) { grid-template-columns: minmax(0,1fr) auto auto; }
@@ -164,6 +164,6 @@
   [data-tour="srush-hud"] > :nth-child(2) > div { white-space: nowrap; }
 }
 @media (max-width: 370px) {
-  [data-tour="bp-hud"] > :first-child > div > span:first-child { display: none; }
+  [data-tour="bp-hud"] .game-stamp { display: none; }
   [data-tour="bp-hud"] > :first-child > div > span:last-child { white-space: normal; line-height: 1.2; }
 }

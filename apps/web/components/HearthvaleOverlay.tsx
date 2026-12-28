@@ -1,5 +1,7 @@
 "use client";
 
+import { GameStamp } from "./GameStamp";
+
 import { VoiceChatDock } from "./VoiceChatDock";
 
 import { MatchResults, LeaveMatchButton } from "./MatchPanels";
@@ -1003,14 +1005,14 @@ export function HearthvaleOverlay({
   return (
     <div className="fixed inset-0 z-40 flex h-[100dvh] flex-col overflow-hidden bg-[#2D241E] text-espresso">
       {/* Compact Responsive Header */}
-      <header
+      <header data-game="hearthvale"
         data-tour="hv-header"
         className="match-toolbar shrink-0 border-b border-oat-300/20 bg-oat-50 px-2.5 py-1.5 shadow-sm sm:px-4 sm:py-2.5 short:px-2.5 short:py-1"
       >
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5 short:gap-1.5">
-            <div className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap font-display text-lg font-bold text-espresso sm:flex short:text-sm">
-              <GameIcon name="game-hearthvale" className="h-5 w-5 short:h-4 short:w-4" />
+            <div className="flex shrink-0 items-center gap-1 whitespace-nowrap font-display text-xs font-bold text-espresso sm:gap-1.5 sm:text-lg short:text-sm">
+              <GameStamp slug="hearthvale" />
               Tile Town
             </div>
             <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-amberwarm-100 px-2 py-0.5 text-[10px] font-bold text-amberwarm-600 sm:px-2.5 sm:text-xs short:px-2 short:text-[10px]">

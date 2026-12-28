@@ -3,23 +3,18 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --font-fredoka: "Fredoka", system-ui, -apple-system, sans-serif;
-    --font-nunito: "Nunito", system-ui, -apple-system, sans-serif;
-  }
-
   html,
   body {
-    background-color: #faf4ea;
-    color: #3b2b26;
-    font-family: var(--font-nunito), system-ui, -apple-system, sans-serif;
+    background-color: var(--canvas);
+    color: var(--ink);
+    font-family: var(--body);
   }
 
   h1,
   h2,
   h3,
   h4 {
-    font-family: var(--font-fredoka), system-ui, -apple-system, sans-serif;
+    font-family: var(--body);
   }
 }
 

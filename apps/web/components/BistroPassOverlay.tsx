@@ -1,5 +1,8 @@
 "use client";
 
+import { KitchenMark, KitchenMessage } from "./KitchenArt";
+import { GameStamp } from "./GameStamp";
+
 import { VoiceChatDock } from "./VoiceChatDock";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -629,7 +632,7 @@ export function BistroPassOverlay({
                       key={ingId}
                       className={`inline-flex items-center gap-0.5 rounded-lg border px-1.5 py-0.5 text-[10.5px] font-extrabold short:px-1 short:text-[9.5px] ${ingredientToneSurface(meta.tone)}`}
                     >
-                      <span>{meta.emoji}</span>
+                      <span><KitchenMark symbol={meta.emoji} /></span>
                       <span className="hidden sm:inline short:inline">{meta.name}</span>
                     </span>
                   );
@@ -653,7 +656,7 @@ export function BistroPassOverlay({
                       title={`Chef further ${direction} needs ${meta.name}`}
                       className="inline-flex items-center gap-0.5 rounded-md bg-oat-200/75 px-1.5 py-0.5 text-[10px] font-bold text-espresso-soft"
                     >
-                      {meta.emoji}
+                      <KitchenMark symbol={meta.emoji} />
                       <span className="hidden xl:inline">{meta.name}</span>
                     </span>
                   );
@@ -736,7 +739,7 @@ export function BistroPassOverlay({
             </span>
           ) : selfStatus === "needs_prep" ? (
             <span className="truncate rounded-md bg-amberwarm-400 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-espresso">
-              🔪 Prep!
+              <KitchenMark symbol="🔪" /> Prep
             </span>
           ) : recommendLeft ? (
             <span
@@ -788,7 +791,7 @@ export function BistroPassOverlay({
           className="my-1 flex items-center justify-center gap-1.5 text-center short:my-0.5"
         >
           <span className="text-2xl leading-none short:text-lg" aria-hidden="true">
-            {meta.emoji}
+            <KitchenMark symbol={meta.emoji} />
           </span>
           <div className="min-w-0 text-left">
             <div className="truncate font-display text-xs font-bold leading-tight text-espresso short:text-[10.5px]">
@@ -824,7 +827,7 @@ export function BistroPassOverlay({
                 onClick={() => sendAction({ type: "PREP_INGREDIENT", itemId: item.id })}
                 className="flex w-full items-center justify-center gap-1 rounded-xl bg-amberwarm-400 px-2 py-1.5 font-display text-[11px] font-extrabold text-espresso shadow-sm transition hover:brightness-95 active:scale-95 short:rounded-lg short:py-0.5 short:text-[10px]"
               >
-                🔪 {meta.prepVerb}
+                <KitchenMark symbol="🔪" /> {meta.prepVerb}
               </button>
             )}
 
@@ -864,7 +867,7 @@ export function BistroPassOverlay({
                   aria-label={`Prep ${meta.name}`}
                   className="flex items-center justify-center rounded-xl bg-amberwarm-100 px-1.5 py-1 text-[10.5px] font-extrabold text-amberwarm-600 transition hover:bg-amberwarm-400/40 active:scale-95 short:rounded-lg short:px-1 short:py-0.5"
                 >
-                  🔪
+                  <KitchenMark symbol="🔪" />
                 </button>
               )}
 
@@ -934,16 +937,14 @@ export function BistroPassOverlay({
       )}
 
       {/* ================= TOP SUNLIT BISTRO HUD HEADER ================= */}
-      <header
+      <header data-game="bistro-pass"
         data-tour="bp-hud"
         className="match-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-2 border-amberwarm-400/50 bg-gradient-to-r from-[#3B2B26] via-[#4D372F] to-[#3B2B26] px-3 py-2 text-oat-50 shadow-md short:flex-nowrap short:gap-1.5 short:px-2.5 short:py-1"
       >
         {/* Left: Bistro Brand & Mode */}
         <div className="flex min-w-0 items-center gap-2 short:gap-1.5">
           <div className="flex items-center gap-1.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amberwarm-400 text-espresso shadow-sm short:h-5 short:w-5 short:rounded-lg">
-              <UtensilsCrossed className="h-4 w-4 short:h-3 short:w-3" />
-            </span>
+            <GameStamp slug="bistro-pass" />
             <span className="whitespace-nowrap font-display text-sm font-bold tracking-tight text-amberwarm-100 sm:text-base short:text-xs">
               Chef Pass
             </span>
@@ -1079,7 +1080,7 @@ export function BistroPassOverlay({
                 : "border-amberwarm-400 bg-espresso text-amberwarm-100"
           }`}
         >
-          {actionToast.text}
+          <KitchenMessage text={actionToast.text} />
         </div>
       )}
 
@@ -1145,7 +1146,7 @@ export function BistroPassOverlay({
                     {/* Live Flashing Shout Bubble */}
                     {chef.activeShout && (
                       <div className="pointer-events-none absolute -top-2.5 right-1.5 z-10 max-w-[140px] truncate rounded-full border border-espresso/20 bg-espresso px-2 py-0.5 text-[9.5px] font-black text-amberwarm-100 shadow-md">
-                        {chef.activeShout.text}
+                        <KitchenMessage text={chef.activeShout.text} />
                       </div>
                     )}
 
@@ -1162,7 +1163,7 @@ export function BistroPassOverlay({
                         </span>
                         <div className="min-w-0">
                           <div className="truncate text-[11px] font-extrabold leading-tight text-espresso short:text-[10px]">
-                            {isSpeaking && <span className="mr-0.5" title="Speaking">🎙️</span>}
+                            {isSpeaking && <span className="mr-0.5" title="Speaking"><KitchenMark symbol="🎙" label="Speaking" /></span>}
                             {firstName(chef.displayName)}
                             {isMe && (
                               <span className="ml-1 text-[9px] font-black text-amberwarm-600">
@@ -1199,9 +1200,9 @@ export function BistroPassOverlay({
                     {/* Active Dish & Needs Mini Row */}
                     <div className="mt-1.5 flex items-center justify-between gap-1 short:mt-1">
                       <div className="flex min-w-0 items-center gap-1 truncate text-[10px] font-bold text-espresso-soft">
-                        <span>{chef.activeOrder.recipeEmoji}</span>
+                        <span><KitchenMark symbol={chef.activeOrder.recipeEmoji} /></span>
                         <span className="truncate">
-                          {chef.neededIngredients.map((id) => INGREDIENT_CATALOG[id].emoji).join(" ")}
+                          {chef.neededIngredients.map((id, index) => <KitchenMark key={index} symbol={INGREDIENT_CATALOG[id].emoji} label={INGREDIENT_CATALOG[id].name} />)}
                         </span>
                       </div>
                       <span
@@ -1232,12 +1233,12 @@ export function BistroPassOverlay({
                 </span>
                 <div>
                   <div className="font-display text-base font-bold text-espresso short:text-sm">
-                    Wave {publicState.wave} Cleared! Next Course Starting...
+                    Wave {publicState.wave} complete
                   </div>
                   <p className="text-xs font-semibold text-espresso-soft short:text-[11px]">
                     {publicState.wave === 1
-                      ? "Wave 2 · Main Courses: 3-ingredient recipes + 1-tap Prep (🔪) unlocked!"
-                      : "Wave 3 · Grand Dessert Rush: 3–4 ingredient showstoppers — keep the combo blazing!"}
+                      ? "Main courses are next. Tap Prep to get ingredients ready for three-part recipes."
+                      : "Desserts are next. Pass ingredients early for recipes with three or four parts."}
                   </p>
                 </div>
               </div>
@@ -1257,9 +1258,11 @@ export function BistroPassOverlay({
                     {starLabel} · {publicState.totalDishesServed} Dishes Served ({publicState.teamScore} pts)
                   </div>
                   <div className="text-xs font-semibold text-espresso-soft">
-                    {publicState.mvpAwards
-                      .map((a) => `${a.emoji} ${a.title}: ${a.displayName}`)
-                      .join(" · ")}
+                    {publicState.mvpAwards.map((award, index) => (
+                      <React.Fragment key={award.awardId}>
+                        {index > 0 && " · "}<KitchenMark symbol={award.emoji} /> {award.title} · {award.displayName}
+                      </React.Fragment>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -1301,7 +1304,7 @@ export function BistroPassOverlay({
               <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-amberwarm-400/50 bg-amberwarm-100 text-2xl shadow-sm short:h-8 short:w-8 short:rounded-xl short:text-lg">
-                    {order.recipeEmoji}
+                    <KitchenMark symbol={order.recipeEmoji} />
                   </span>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1388,7 +1391,7 @@ export function BistroPassOverlay({
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="text-lg leading-none short:text-base">{meta.emoji}</span>
+                        <span className="text-lg leading-none short:text-base"><KitchenMark symbol={meta.emoji} /></span>
                         <div className="min-w-0">
                           <div className="truncate text-xs font-extrabold leading-tight short:text-[10.5px]">
                             {meta.name}
@@ -1401,7 +1404,7 @@ export function BistroPassOverlay({
                                 : haveRaw
                                   ? `Tap to ${meta.prepVerb}`
                                   : slot.requiresPrep
-                                    ? `🔪 ${meta.prepVerb} · Need`
+                                    ? <><KitchenMark symbol="🔪" /> {meta.prepVerb} · Need</>
                                     : "Tap to Request"}
                           </div>
                         </div>
@@ -1475,7 +1478,7 @@ export function BistroPassOverlay({
                       onClick={() => fireShout("need_ingredient", ingId)}
                       className="inline-flex items-center gap-1 rounded-full border border-terracotta-500/35 bg-white px-2.5 py-1 text-[11px] font-extrabold text-espresso shadow-sm transition hover:bg-terracotta-100 active:scale-95 short:px-2 short:py-0.5 short:text-[10px]"
                     >
-                      {index === 0 && <kbd className="hidden lg:inline">1</kbd>} Need {meta.name}! {meta.emoji}
+                      {index === 0 && <kbd className="hidden lg:inline">1</kbd>} Need {meta.name}! <KitchenMark symbol={meta.emoji} />
                     </button>
                   );
                 })}
@@ -1502,7 +1505,7 @@ export function BistroPassOverlay({
                   className="rounded-full border border-oat-300 bg-white px-2.5 py-1 text-[11px] font-extrabold text-espresso shadow-sm transition hover:bg-terracotta-100 active:scale-95 short:px-2 short:py-0.5 short:text-[10px]"
                 >
                   <span className="mr-1 hidden rounded bg-oat-200 px-1 text-[9px] text-espresso-muted lg:inline">4</span>
-                  Counter Full! 🧹
+                  Counter full
                 </button>
                 <button
                   type="button"
@@ -1610,7 +1613,7 @@ export function BistroPassOverlay({
               winner: publicState.outcome === "victory",
               score: `${p.stats.score} pts`,
               detail: award
-                ? `${award.emoji} ${award.title} · ${award.statText}`
+                ? <><KitchenMark symbol={award.emoji} /> {award.title} · {award.statText}</>
                 : `${p.stats.dishesCompleted} dishes · ${p.stats.itemsPassed} passes`,
               breakdown: {
                 "Dishes Served": p.stats.dishesCompleted,

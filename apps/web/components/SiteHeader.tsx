@@ -9,6 +9,7 @@ import {
   Coffee,
   Dices,
   HelpCircle,
+  Menu,
   Trophy,
   Tv,
   UserCircle2,
@@ -23,67 +24,67 @@ export function SiteHeader({ page, onLogin }: {
   onLogin?: () => void;
 }) {
   const [help, setHelp] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const links = (
+    <>
+      <Link onClick={() => setMenu(false)} href="/" aria-current={page === "home" ? "page" : undefined} className="nav-home">
+        <Coffee /> <span>Café</span>
+      </Link>
+      <Link onClick={() => setMenu(false)} href="/games"
+        aria-current={page === "games" ? "page" : undefined}
+        aria-label="Game library"
+      >
+        <Dices /> <span>Game library</span>
+      </Link>
+      <Link onClick={() => setMenu(false)} href="/leaderboard"
+        aria-current={page === "leaderboard" ? "page" : undefined}
+        aria-label="Leaderboard"
+      >
+        <Trophy /> <span>Leaderboard</span>
+      </Link>
+      <Link onClick={() => setMenu(false)} href="/profile"
+        aria-current={page === "profile" ? "page" : undefined}
+        aria-label="Profile"
+      >
+        <UserCircle2 /> <span>Profile</span>
+      </Link>
+      <Link onClick={() => setMenu(false)} href="/tv"
+        aria-label="Shared TV mode"
+      >
+        <Tv /> <span>TV Mode</span>
+      </Link>
+      <button
+        onClick={() => { setMenu(false); setHelp(true); }}
+        aria-label="How to play"
+      >
+        <HelpCircle /> <span>Help</span>
+      </button>
+    </>
+  );
 
   return (
     <header className="site-header">
-      <style>{`
-        @media (max-width: 800px) {
-          .site-header nav > * { width: 40px; }
-        }
-        @media (max-width: 480px) {
-          .site-header nav { gap: 0; }
-          .site-header nav > * { width: 30px; }
-        }
-        @media (max-width: 370px) {
-          .site-header nav > * { width: 28px; }
-        }
-      `}</style>
       <div className="site-width">
         <Link href="/" className="wordmark"><span aria-hidden="true" />TableFolk</Link>
-        <nav aria-label="Main">
-          <Link href="/" aria-current={page === "home" ? "page" : undefined} className="nav-home">
-            <Coffee /> Café
-          </Link>
-          <Link
-            href="/games"
-            aria-current={page === "games" ? "page" : undefined}
-            aria-label="Game library"
-          >
-            <Dices /> <span>Game library</span>
-          </Link>
-          <Link
-            href="/leaderboard"
-            aria-current={page === "leaderboard" ? "page" : undefined}
-            aria-label="Leaderboard"
-          >
-            <Trophy /> <span>Leaderboard</span>
-          </Link>
-          <Link
-            href="/profile"
-            aria-current={page === "profile" ? "page" : undefined}
-            aria-label="Profile"
-          >
-            <UserCircle2 /> <span>Profile</span>
-          </Link>
-          <Link
-            href="/tv"
-            aria-label="Shared TV Mode"
-          >
-            <Tv /> <span>TV Mode</span>
-          </Link>
-          <button
-            onClick={() => setHelp(true)}
-            aria-label="How to play"
-          >
-            <HelpCircle /> <span>How to play</span>
-          </button>
-        </nav>
+        <nav aria-label="Main">{links}</nav>
         {onLogin ? (
           <button onClick={onLogin} className="nav-action"><UserRound /> Sign in</button>
         ) : (
           <Link href="/cafe" className="nav-action" aria-label="Enter café"><span>Enter café</span><span className="small-cafe-link">Café</span> <ArrowRight /></Link>
         )}
+        <button className="site-menu-trigger" aria-label="Open menu" aria-haspopup="dialog"
+          aria-expanded={menu} onClick={() => setMenu(true)}><Menu /></button>
       </div>
+      {menu && (
+        <Dialog label="Site menu" onClose={() => setMenu(false)}>
+          <section className="site-menu-sheet">
+            <div><h2>TableFolk</h2>
+              <button className="icon-action" aria-label="Close menu" onClick={() => setMenu(false)}><X /></button>
+            </div>
+            <nav aria-label="Site menu">{links}</nav>
+          </section>
+        </Dialog>
+      )}
       {help && (
         <Dialog label="How to play" onClose={() => setHelp(false)}>
           <div className="welcome-help">
