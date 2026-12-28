@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AvatarConfig } from "@tablefolk/shared";
 
 export const PREVIEW_DURATION_MS = 6000;
 export const MAX_ACTIVE_ORDERS = 4;
@@ -252,6 +253,7 @@ export interface SkilletChef {
   seatIndex: number;
   team: SkilletTeam;
   color: SkilletColorId;
+  avatarConfig?: AvatarConfig;
   x: number;
   y: number;
   vx: number;

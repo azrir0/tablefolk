@@ -1,6 +1,15 @@
 "use client";
 
+import { paintKitchenMark } from "./KitchenArt";
+
 import React, { useEffect, useRef } from "react";
+import {
+  DEFAULT_AVATAR_CONFIG,
+  avatarArt,
+  generateRandomAvatarConfig,
+  type AvatarConfig,
+  type DollPart,
+} from "@tablefolk/shared";
 import {
   SKILLET_INGREDIENTS,
   SKILLET_ROLE_META,
@@ -27,6 +36,114 @@ const CHEF_HEX: Record<SkilletChef["color"], { body: string; rim: string }> = {
   honey: { body: "#E39D24", rim: "#96600C" },
 };
 
+// --- Cached 2x HiDPI Café Character + Chef Hat Sprite Renderer (60 FPS) ---
+const CHEF_SPRITE_W = 64;
+const CHEF_SPRITE_H = 104;
+const CHEF_SPRITE_ORIGIN_X = 32;
+const CHEF_SPRITE_ORIGIN_Y = 94;
+const CHEF_SPRITE_SCALE = 2;
+const CHEF_PART_ORDER: readonly DollPart[] = [
+  "leftFoot",
+  "rightFoot",
+  "leftArm",
+  "rightArm",
+  "doll",
+];
+
+const chefSpriteCache = new Map<string, HTMLCanvasElement>();
+
+function resolveChefAvatar(chef: SkilletChef): AvatarConfig {
+  if (chef.avatarConfig && chef.avatarConfig.skinTone) {
+    return chef.avatarConfig;
+  }
+  let hash = 17;
+  for (let i = 0; i < chef.userId.length; i++) {
+    hash = (hash * 31 + chef.userId.charCodeAt(i)) >>> 0;
+  }
+  return generateRandomAvatarConfig(hash || 42) ?? DEFAULT_AVATAR_CONFIG;
+}
+
+function getChefAvatarSprite(
+  avatar: AvatarConfig,
+  view: "front" | "side" | "back",
+  bandColor: string,
+  rimColor: string
+): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  const key = `${avatar.skinTone}|${avatar.hairStyle}|${avatar.hairColor}|${avatar.topStyle}|${avatar.topColor}|${avatar.topAccent}|${avatar.bottomStyle}|${avatar.bottomColor}|${avatar.shoeStyle}|${avatar.shoeColor}|${avatar.accessory}|${view}|${bandColor}`;
+  const cached = chefSpriteCache.get(key);
+  if (cached) return cached;
+
+  if (chefSpriteCache.size > 96) {
+    chefSpriteCache.clear();
+  }
+
+  const off = document.createElement("canvas");
+  off.width = CHEF_SPRITE_W * CHEF_SPRITE_SCALE;
+  off.height = CHEF_SPRITE_H * CHEF_SPRITE_SCALE;
+  const octx = off.getContext("2d");
+  if (!octx) return null;
+
+  octx.scale(CHEF_SPRITE_SCALE, CHEF_SPRITE_SCALE);
+  octx.translate(CHEF_SPRITE_ORIGIN_X, CHEF_SPRITE_ORIGIN_Y);
+
+  // 1. Render the player's exact Sunlit Oak Café character layers
+  const layers = avatarArt(avatar, view, false);
+  for (const partName of CHEF_PART_ORDER) {
+    const shapes = layers[partName];
+    for (const s of shapes) {
+      octx.save();
+      if (s.mirror) octx.scale(-1, 1);
+      const path = new Path2D(s.d);
+      if (s.fill && s.fill !== "none") {
+        octx.fillStyle = s.fill;
+        octx.fill(path);
+      }
+      if (s.stroke && s.stroke !== "none") {
+        octx.strokeStyle = s.stroke;
+        octx.lineWidth = s.width;
+        octx.lineCap = "round";
+        octx.lineJoin = "round";
+        octx.stroke(path);
+      }
+      octx.restore();
+    }
+  }
+
+  // 2. Cute white Chef Toque hat perched cleanly atop their café hair, with team/player color band
+  octx.save();
+  const hatShiftX = view === "side" ? 2 : 0;
+  octx.translate(hatShiftX, -60);
+  octx.fillStyle = "#FFFCF4";
+  octx.strokeStyle = "#382627";
+  octx.lineWidth = 1.8;
+  octx.lineJoin = "round";
+  octx.beginPath();
+  octx.moveTo(-11, 0);
+  octx.lineTo(-11, -6);
+  octx.bezierCurveTo(-18, -8, -14, -20, -6, -16);
+  octx.bezierCurveTo(-4, -24, 5, -24, 7, -16);
+  octx.bezierCurveTo(15, -20, 18, -8, 11, -6);
+  octx.lineTo(11, 0);
+  octx.closePath();
+  octx.fill();
+  octx.stroke();
+
+  // Team/player colored chef ribbon band
+  octx.fillStyle = bandColor;
+  octx.fillRect(-10.2, -5.2, 20.4, 4.2);
+  octx.strokeStyle = rimColor;
+  octx.lineWidth = 1;
+  octx.beginPath();
+  octx.moveTo(-10.2, -5.2);
+  octx.lineTo(10.2, -5.2);
+  octx.stroke();
+  octx.restore();
+
+  chefSpriteCache.set(key, off);
+  return off;
+}
+
 function drawRoundRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -43,6 +160,65 @@ function drawRoundRect(
   ctx.arcTo(x, y + h, x, y, rr);
   ctx.arcTo(x, y, x + w, y, rr);
   ctx.closePath();
+}
+
+type KitchenCallout = {
+  x: number; y: number; symbol: string; label: string;
+  urgent: boolean; pingColor?: string;
+};
+
+type LabelBounds = { x: number; y: number; w: number; h: number };
+
+// Pick a nearby clear spot in board coordinates. Clip to the visible team half.
+// Draw urgent messages last so even a crowded board keeps the warning readable.
+function drawCallouts(
+  ctx: CanvasRenderingContext2D, messages: KitchenCallout[], busy: LabelBounds[],
+  left: number, right: number, height: number, ts: number
+) {
+  if (!messages.length) return;
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `800 ${Math.max(10, Math.round(ts * 0.22))}px sans-serif`;
+  const h = 20;
+  const offset = ts * .5 + 3;
+  const labels = messages.sort((a, b) => Number(b.urgent) - Number(a.urgent)).map(message => {
+    const { x, y, label } = message;
+    const w = Math.min(ctx.measureText(label).width + 31, right - left - 4);
+    const clampX = (cx: number) => Math.max(left + 2, Math.min(right - w - 2, cx - w / 2));
+    const above = y - offset - h;
+    const below = y + offset + (message.pingColor ? 0 : 15);
+    const candidates = [
+      [x, above], [x + w * .42, above], [x - w * .42, above], [x, below],
+      [x + offset + w / 2, y - h / 2], [x - offset - w / 2, y - h / 2],
+      [x + ts + w / 2, y - h / 2], [x - ts - w / 2, y - h / 2],
+      [x, above - h - 3], [x, below + h + 3],
+      [x + w * .75, above], [x - w * .75, above], [x + w * .75, below], [x - w * .75, below],
+    ] as const;
+    const spot = candidates.find(([cx, top]) => {
+      const start = clampX(cx);
+      return top >= 2 && top + h <= height - 2 && !busy.some(b =>
+        start < b.x + b.w + 2 && start + w + 2 > b.x &&
+        top < b.y + b.h + 2 && top + h + 2 > b.y);
+    });
+    const rect = { x: clampX(spot?.[0] ?? x), y: spot?.[1] ?? Math.max(2, above), w, h };
+    busy.push(rect);
+    return { message, rect };
+  });
+  for (const { message, rect } of labels.reverse()) {
+    const { x, y, w } = rect;
+    const { urgent, pingColor, symbol, label } = message;
+    ctx.strokeStyle = urgent ? "#ffe99c" : pingColor ?? "#bd6516";
+    ctx.lineWidth = 1.6;
+    ctx.fillStyle = urgent ? "#ad2e21" : pingColor ? "#231915" : "#fef3c7";
+    drawRoundRect(ctx, x, y, w, h, h / 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = urgent || pingColor ? "#fffdf7" : "#3b2b26";
+    if (symbol) paintKitchenMark(ctx, symbol, x + 13, y + h / 2, 15);
+    ctx.fillText(label, x + w / 2 + (symbol ? 8 : 0), y + h / 2);
+  }
+  ctx.restore();
 }
 
 function drawProgressBar(
@@ -102,7 +278,7 @@ function drawHeldItem(
     ctx.font = `${Math.round(size * 0.44)}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(item.state === "burned" ? "💨" : meta.emoji, cx, cy + 1);
+    paintKitchenMark(ctx, item.state === "burned" ? "💨" : meta.emoji, cx, cy, size * .56);
 
     if (item.state === "chopped") {
       ctx.fillStyle = "#16A34A";
@@ -143,7 +319,7 @@ function drawHeldItem(
       ctx.font = `${Math.round(size * 0.4)}px sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("💀", cx, cy);
+      paintKitchenMark(ctx,"💀",cx,cy,size * .55);
       return;
     }
 
@@ -159,7 +335,7 @@ function drawHeldItem(
         const rad = count === 1 ? 0 : size * 0.15;
         const ix = cx + Math.cos(angle) * rad;
         const iy = cy + Math.sin(angle) * rad;
-        ctx.fillText(SKILLET_INGREDIENTS[ing.ingredientId].emoji, ix, iy);
+        paintKitchenMark(ctx, SKILLET_INGREDIENTS[ing.ingredientId].emoji, ix, iy, fontPx);
       });
     }
 
@@ -208,7 +384,7 @@ function drawHeldItem(
       const labelEmoji = item.burned
         ? "💨"
         : SKILLET_INGREDIENTS[item.contents[0]!.ingredientId].emoji;
-      ctx.fillText(labelEmoji, cx, cy + 1);
+      paintKitchenMark(ctx,labelEmoji,cx,cy,size * .44);
 
       if (item.contents.length > 1) {
         ctx.fillStyle = "#1F2937";
@@ -351,7 +527,7 @@ function drawTile(
       ctx.textBaseline = "middle";
       ctx.fillText("SERVE", px + ts / 2, py + ts * 0.35);
       ctx.font = `${Math.round(ts * 0.34)}px sans-serif`;
-      ctx.fillText("🔔", px + ts / 2, py + ts * 0.68);
+      paintKitchenMark(ctx,"🔔",px + ts / 2,py + ts * .68,ts * .48);
     } else if (tile.kind === "sink") {
       ctx.fillStyle = "#0284C7";
       drawRoundRect(ctx, px + 5, py + 5, ts - 10, ts - 10, 6);
@@ -412,7 +588,7 @@ function drawTile(
       ctx.font = `${Math.round(ts * 0.38)}px sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("🗑️", px + ts / 2, py + ts / 2);
+      paintKitchenMark(ctx,"🗑️",px + ts / 2,py + ts / 2,ts * .6);
     } else if (tile.kind === "extinguisher_stand") {
       ctx.fillStyle = "#FEE2E2";
       drawRoundRect(ctx, px + 5, py + 5, ts - 10, ts - 10, 6);
@@ -431,10 +607,10 @@ function drawTile(
       ctx.font = `${Math.round(ts * 0.42)}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(meta.emoji, px + ts / 2, py + ts * 0.44);
+      paintKitchenMark(ctx,meta.emoji,px + ts / 2,py + ts * .41,ts * .56);
       ctx.fillStyle = "#3B2B26";
       ctx.font = `800 ${Math.max(8, Math.round(ts * 0.17))}px sans-serif`;
-      ctx.fillText(meta.shortName, px + ts / 2, py + ts * 0.8);
+      ctx.fillText(meta.shortName, px + ts / 2, py + ts * 0.78, ts - 3);
     }
   }
 
@@ -451,11 +627,57 @@ function drawTile(
     ctx.font = `${Math.round(ts * 0.62 * flicker)}px sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("🔥", px + ts / 2, py + ts / 2);
+    paintKitchenMark(ctx,"🔥",px + ts / 2,py + ts / 2,ts * .82);
     if ((tile.fireProgress ?? 0) > 0) {
       drawProgressBar(ctx, px + 4, py + 4, ts - 8, 6, tile.fireProgress ?? 0, "#38BDF8");
     }
   }
+}
+
+// Keep the pot rail outside the playable grid on taller phones.
+function drawPotRail(ctx: CanvasRenderingContext2D, width: number, gap: number) {
+  if (gap < 62) return;
+  ctx.save();
+  ctx.translate(width / 2, gap / 2);
+  const scale = Math.min(1.35, width / 300, gap / 78);
+  ctx.scale(scale, scale);
+  ctx.lineCap = "round";
+  ctx.globalAlpha = .74;
+  ctx.strokeStyle = "#b98250";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-123, -19);
+  ctx.lineTo(123, -19);
+  ctx.stroke();
+  for (const x of [-121, 121]) {
+    ctx.beginPath();
+    ctx.arc(x, -19, 4, 0, 2 * Math.PI);
+    ctx.fillStyle = "#e4ba77";
+    ctx.fill();
+  }
+  for (const [x, r, copper] of [[-84, 14, true], [-43, 10, false], [0, 17, true], [45, 11, true], [84, 13, false]] as const) {
+    ctx.save();
+    ctx.translate(x, -19);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "#d8ad78";
+    ctx.beginPath();
+    ctx.moveTo(0, -2);
+    ctx.lineTo(0, 20);
+    ctx.stroke();
+    ctx.translate(0, 17 + r);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, 2 * Math.PI);
+    ctx.fillStyle = copper ? "#b9653a" : "#697b78";
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 4, Math.PI, 1.48 * Math.PI);
+    ctx.strokeStyle = "#f4d6a1";
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 export function SkilletRushCanvas({
@@ -482,7 +704,9 @@ export function SkilletRushCanvas({
     let rafId = 0;
     const narrow = window.matchMedia("(max-width: 540px)");
 
-    const render = (nowMs: number) => {
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const render = (time: number) => {
+      const nowMs = motion.matches ? 0 : time;
       const canvas = canvasRef.current;
       const st = stateRef.current;
       if (canvas && st) {
@@ -516,6 +740,7 @@ export function SkilletRushCanvas({
           const oy = (cssH - boardH) / 2;
           layoutRef.current = { ts, ox, oy };
 
+          drawPotRail(ctx, cssW, oy);
           ctx.translate(ox, oy);
 
           // Draw station details at a minimum logical size so inset shapes never invert.
@@ -578,92 +803,131 @@ export function SkilletRushCanvas({
             drawHeldItem(ctx, proj.item, proj.x * ts, proj.y * ts, ts * 0.72, nowMs);
           }
 
-          // 5. Draw Chefs (smoothly interpolated!)
-          for (const chef of st.chefs) {
-            if (focusTeam && chef.team !== myTeam) continue;
-            let pos = interpPosRef.current.get(chef.userId);
-            if (!pos || Math.hypot(pos.x - chef.x, pos.y - chef.y) > 2.5) {
-              pos = { x: chef.x, y: chef.y };
-              interpPosRef.current.set(chef.userId, pos);
-            } else {
-              pos.x += (chef.x - pos.x) * 0.34;
-              pos.y += (chef.y - pos.y) * 0.34;
-            }
+          // 5. Collect labels while drawing depth-sorted interpolated café characters.
+          const callouts: KitchenCallout[] = [];
+          const busy: LabelBounds[] = [];
+          const hasCallouts = st.pings?.length || st.chefs.some(chef => chef.shoutText);
+          const drawOrderChefs = [...st.chefs]
+            .filter((chef) => !focusTeam || chef.team === myTeam)
+            .map((chef) => {
+              let pos = interpPosRef.current.get(chef.userId);
+              if (!pos || Math.hypot(pos.x - chef.x, pos.y - chef.y) > 2.5) {
+                pos = { x: chef.x, y: chef.y };
+                interpPosRef.current.set(chef.userId, pos);
+              } else {
+                pos.x += (chef.x - pos.x) * 0.34;
+                pos.y += (chef.y - pos.y) * 0.34;
+              }
+              return { chef, pos };
+            })
+            .sort((a, b) => a.pos.y - b.pos.y);
 
+          for (const { chef, pos } of drawOrderChefs) {
             const cx = pos.x * ts;
             const cy = pos.y * ts;
             const isMe = chef.userId === myUserId;
             const palette = CHEF_HEX[chef.color];
+            const ringColor =
+              st.config.mode === "versus"
+                ? chef.team === "red"
+                  ? "#DC2626"
+                  : "#2563EB"
+                : palette.body;
+            const ringRim =
+              st.config.mode === "versus"
+                ? chef.team === "red"
+                  ? "#991B1B"
+                  : "#1D4ED8"
+                : palette.rim;
+            const feetY = cy + ts * 0.28;
 
-            // Shadow
+            // Ground shadow
             ctx.fillStyle = "rgba(35, 24, 18, 0.24)";
             ctx.beginPath();
-            ctx.ellipse(cx, cy + ts * 0.24, ts * 0.3, ts * 0.14, 0, 0, Math.PI * 2);
+            ctx.ellipse(cx, feetY, ts * 0.31, ts * 0.13, 0, 0, Math.PI * 2);
             ctx.fill();
 
-            // Local player halo
+            // Colored player/team base floor ring for instant kitchen readability
+            ctx.save();
+            ctx.strokeStyle = ringColor;
+            ctx.lineWidth = isMe ? 2.6 : 2;
+            ctx.beginPath();
+            ctx.ellipse(cx, feetY, ts * 0.36, ts * 0.17, 0, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Extra warm gold halo around local player's feet
             if (isMe) {
               ctx.strokeStyle = "#F2B749";
-              ctx.lineWidth = 2.5;
+              ctx.lineWidth = 2;
               ctx.beginPath();
-              ctx.arc(cx, cy, ts * 0.4, 0, Math.PI * 2);
+              ctx.ellipse(cx, feetY, ts * 0.43, ts * 0.21, 0, 0, Math.PI * 2);
               ctx.stroke();
             }
+            ctx.restore();
 
             // Live Voice Speaking Soundwave Halo!
             if (speakingRef.current?.has(chef.userId)) {
-              const wave = (nowMs % 900) / 900;
+              const wave = motion.matches ? .35 : (nowMs % 900) / 900;
               ctx.save();
               ctx.strokeStyle = `rgba(34, 197, 94, ${0.9 - wave * 0.7})`;
               ctx.lineWidth = 3;
               ctx.beginPath();
-              ctx.arc(cx, cy, ts * (0.42 + wave * 0.24), 0, Math.PI * 2);
+              ctx.ellipse(cx, feetY, ts * (0.44 + wave * 0.22), ts * (0.22 + wave * 0.12), 0, 0, Math.PI * 2);
               ctx.stroke();
               ctx.strokeStyle = "#4ADE80";
               ctx.lineWidth = 2;
               ctx.beginPath();
-              ctx.arc(cx, cy, ts * 0.43, 0, Math.PI * 2);
+              ctx.ellipse(cx, feetY, ts * 0.44, ts * 0.22, 0, 0, Math.PI * 2);
               ctx.stroke();
               ctx.restore();
             }
 
             // Dash aura
             if (chef.dashRemainingMs > 0) {
-              ctx.strokeStyle = "rgba(255,255,255,0.8)";
+              ctx.strokeStyle = "rgba(255,255,255,0.85)";
               ctx.lineWidth = 3;
               ctx.beginPath();
-              ctx.arc(cx, cy, ts * 0.46, 0, Math.PI * 2);
+              ctx.ellipse(cx, feetY - ts * 0.18, ts * 0.46, ts * 0.36, 0, 0, Math.PI * 2);
               ctx.stroke();
             }
 
-            // Chef body
-            ctx.beginPath();
-            ctx.arc(cx, cy, ts * 0.32, 0, Math.PI * 2);
-            ctx.fillStyle = palette.body;
-            ctx.fill();
-            ctx.strokeStyle = palette.rim;
-            ctx.lineWidth = 2;
-            ctx.stroke();
-
-            // Pleated White Chef Toque Hat!
-            ctx.fillStyle = "#FFFFFF";
-            ctx.beginPath();
-            ctx.arc(cx, cy - ts * 0.11, ts * 0.2, 0, Math.PI * 2);
-            ctx.arc(cx - ts * 0.12, cy - ts * 0.08, ts * 0.12, 0, Math.PI * 2);
-            ctx.arc(cx + ts * 0.12, cy - ts * 0.08, ts * 0.12, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = "#CBD5E1";
-            ctx.lineWidth = 1;
-            ctx.stroke();
-
-            // Facing indicator dot/eyes
+            // Render the player's actual Sunlit Oak Café character with chef hat!
             const fx = chef.facingX;
             const fy = chef.facingY;
-            ctx.fillStyle = "#292524";
-            ctx.beginPath();
-            ctx.arc(cx + fx * ts * 0.16 - fy * 3, cy + fy * ts * 0.16 + fx * 3, 2.2, 0, Math.PI * 2);
-            ctx.arc(cx + fx * ts * 0.16 + fy * 3, cy + fy * ts * 0.16 - fx * 3, 2.2, 0, Math.PI * 2);
-            ctx.fill();
+            const absX = Math.abs(fx);
+            const absY = Math.abs(fy);
+            const view: "front" | "side" | "back" =
+              absX > absY ? "side" : fy < -0.2 ? "back" : "front";
+            const flipX = view === "side" && fx < 0;
+
+            const speed = Math.hypot(chef.vx, chef.vy);
+            const isMoving = speed > 0.22 || chef.dashRemainingMs > 0;
+            const stepPhase = nowMs / 95 + chef.seatIndex * 1.7;
+            const bob =
+              isMoving && !motion.matches ? Math.abs(Math.sin(stepPhase)) * (ts * 0.085) : 0;
+            const tilt =
+              isMoving && !motion.matches ? Math.sin(stepPhase) * 0.065 : 0;
+
+            const chefAvatar = resolveChefAvatar(chef);
+            const sprite = getChefAvatarSprite(chefAvatar, view, ringColor, ringRim);
+
+            if (sprite) {
+              const drawH = ts * 1.38;
+              const drawW = drawH * (CHEF_SPRITE_W / CHEF_SPRITE_H);
+              const anchorRatioY = CHEF_SPRITE_ORIGIN_Y / CHEF_SPRITE_H;
+              ctx.save();
+              ctx.translate(cx, feetY - bob);
+              if (tilt !== 0) ctx.rotate(tilt);
+              if (flipX) ctx.scale(-1, 1);
+              ctx.drawImage(
+                sprite,
+                -drawW / 2,
+                -drawH * anchorRatioY,
+                drawW,
+                drawH
+              );
+              ctx.restore();
+            }
 
             // Held item in front of hands
             if (chef.held) {
@@ -671,18 +935,19 @@ export function SkilletRushCanvas({
                 ctx,
                 chef.held,
                 cx + fx * ts * 0.42,
-                cy + fy * ts * 0.42,
+                cy + fy * ts * 0.32 - bob * 0.4,
                 ts * 0.72,
                 nowMs
               );
             }
 
             // Name tag (with optional Role badge & live speaking mic indicator)
-            const rolePrefix = chef.roleTag ? `${SKILLET_ROLE_META[chef.roleTag].emoji} ` : "";
-            const micPrefix = speakingRef.current?.has(chef.userId) ? "🎙️ " : "";
-            const shortName = `${micPrefix}${rolePrefix}${chef.displayName.split(" ")[0]!.slice(0, 9)}`;
+            const role = chef.roleTag && SKILLET_ROLE_META[chef.roleTag].emoji;
+            const speaking = speakingRef.current?.has(chef.userId);
+            const shortName = chef.displayName.split(" ")[0]!.slice(0, 9);
+            const icons = (role ? 13 : 0) + (speaking ? 13 : 0);
             ctx.font = `800 ${Math.max(9, Math.round(ts * 0.21))}px sans-serif`;
-            const tw = ctx.measureText(shortName).width + 10;
+            const tw = ctx.measureText(shortName).width + 10 + icons;
             ctx.fillStyle = speakingRef.current?.has(chef.userId)
               ? "rgba(22,101,52,0.94)"
               : isMe
@@ -695,22 +960,18 @@ export function SkilletRushCanvas({
             ctx.fillStyle = isMe ? "#FDE68A" : "#FAF4EA";
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
-            ctx.fillText(shortName, nameX, nameY + 7.5);
+            if (speaking) paintKitchenMark(ctx,"🎙",nameX - tw/2 + 10, nameY + 7.5, 13);
+            if (role) paintKitchenMark(ctx,role,nameX - tw/2 + (speaking ? 23 : 10),nameY + 7.5,13);
+            ctx.fillText(shortName, nameX + icons/2, nameY + 7.5);
 
-            // Floating shout bubble!
+            if (hasCallouts) {
+              busy.push({ x: cx - ts * 0.44, y: cy - ts * 0.96, w: ts * 0.88, h: ts * 1.32 });
+              busy.push({ x: nameX - tw / 2, y: nameY, w: tw, h: 15 });
+            }
             if (chef.shoutText) {
-              ctx.font = `800 ${Math.max(10, Math.round(ts * 0.22))}px sans-serif`;
-              const sw = ctx.measureText(chef.shoutText).width + 14;
-              ctx.fillStyle = "#FEF3C7";
-              const shoutX = Math.max(left + sw / 2, Math.min(right - sw / 2, cx));
-              const shoutY = Math.max(1, cy - ts * 0.45 - 20);
-              drawRoundRect(ctx, shoutX - sw / 2, shoutY, sw, 20, 10);
-              ctx.fill();
-              ctx.strokeStyle = "#D97706";
-              ctx.lineWidth = 1.5;
-              ctx.stroke();
-              ctx.fillStyle = "#3B2B26";
-              ctx.fillText(chef.shoutText, shoutX, shoutY + 10);
+              const split = chef.shoutText.indexOf(" ");
+              const symbol = split > 0 ? chef.shoutText.slice(0, split) : "";
+              callouts.push({ x: cx, y: cy - ts * 0.42, symbol, label: chef.shoutText.slice(split + 1), urgent: symbol === "🧯" });
             }
           }
 
@@ -719,7 +980,7 @@ export function SkilletRushCanvas({
             if (st.config.mode === "versus" && ping.team !== myTeam) continue;
             const px = ping.x * ts + ts / 2;
             const py = ping.y * ts + ts / 2;
-            const cycle = (nowMs % 900) / 900;
+            const cycle = motion.matches ? .35 : (nowMs % 900) / 900;
             const color = ping.urgent ? "#EF4444" : CHEF_HEX[ping.actorColor]?.body ?? "#F2B749";
 
             ctx.save();
@@ -737,23 +998,7 @@ export function SkilletRushCanvas({
             drawRoundRect(ctx, ping.x * ts + 2, ping.y * ts + 2, ts - 4, ts - 4, 7);
             ctx.stroke();
 
-            // Floating contextual label tag
-            const tag = `${ping.emoji} ${ping.label}`;
-            ctx.font = `900 ${Math.max(9, Math.round(ts * 0.2))}px sans-serif`;
-            const pw = ctx.measureText(tag).width + 12;
-            const ph = 18;
-            const tagY = ping.y === 0 ? ts + 2 : Math.max(2, ping.y * ts - 19);
-            const tagX = Math.max(left + 4, Math.min(right - pw - 4, px - pw / 2));
-            ctx.fillStyle = ping.urgent ? "#DC2626" : "#231915";
-            drawRoundRect(ctx, tagX, tagY, pw, ph, 9);
-            ctx.fill();
-            ctx.strokeStyle = ping.urgent ? "#FEF08A" : color;
-            ctx.lineWidth = 1.6;
-            ctx.stroke();
-            ctx.fillStyle = "#FFFDF7";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText(tag, tagX + pw / 2, tagY + ph / 2);
+            callouts.push({ x: px, y: py, symbol: ping.emoji, label: ping.label, pingColor: color, urgent: ping.urgent });
             ctx.restore();
           }
 
@@ -783,9 +1028,11 @@ export function SkilletRushCanvas({
               ctx.textAlign = "center";
               ctx.textBaseline = "middle";
               ctx.fillText(badge.text, labelX, by);
+              if (hasCallouts) busy.push({ x: labelX - bw / 2, y: by - 7, w: bw, h: 14 });
             }
           }
 
+          drawCallouts(ctx, callouts, busy, left, right, boardH, ts);
           ctx.restore();
         }
       }
@@ -815,7 +1062,7 @@ export function SkilletRushCanvas({
 
   return (
     <div
-      className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-2xl border-2 border-oat-300 bg-[#3B2B26] p-1 shadow-cozy"
+      className="kitchen-surround relative flex h-full w-full items-center justify-center overflow-hidden rounded-2xl border-2 border-oat-300 bg-[#3B2B26] p-1 shadow-cozy"
     >
       <canvas
         ref={canvasRef}

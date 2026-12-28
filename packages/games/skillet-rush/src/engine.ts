@@ -6,6 +6,11 @@ import {
   type GamePlayerSeed,
   type GameResultSummary,
 } from "@tablefolk/game-engine";
+import {
+  AvatarConfigSchema,
+  generateRandomAvatarConfig,
+  type AvatarConfig,
+} from "@tablefolk/shared";
 import { generateKitchenLayout } from "./generator.js";
 import {
   CUISINE_PACKS,
@@ -1135,12 +1140,19 @@ export const SkilletRushModule: GameModule<
       const teamSpawns = generated.spawnsByTeam[team] ?? generated.spawnsByTeam.coop!;
       const teamLocalIdx = merged.mode === "coop" ? idx : Math.floor(idx / 2);
       const spawn = teamSpawns[teamLocalIdx % teamSpawns.length]!;
+      const parsedAvatar = p.avatarConfig
+        ? AvatarConfigSchema.safeParse(p.avatarConfig)
+        : null;
+      const avatarConfig: AvatarConfig = parsedAvatar?.success
+        ? parsedAvatar.data
+        : generateRandomAvatarConfig((seed ^ ((idx + 1) * 7919)) >>> 0);
       return {
         userId: p.userId,
         displayName: p.displayName,
         seatIndex: p.seatIndex,
         team,
         color: CHEF_COLORS[idx % CHEF_COLORS.length]!,
+        avatarConfig,
         x: spawn.x,
         y: spawn.y,
         vx: 0,

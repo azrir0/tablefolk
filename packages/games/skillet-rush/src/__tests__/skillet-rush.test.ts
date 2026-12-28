@@ -371,4 +371,31 @@ describe("Skillet Rush — Automated AI Sous-Chef Bot Full Matches", () => {
     expect(own.publicState.teams.red!.orders[0]!.claimedByUserId).toBe(chef.userId);
     expect(own.publicState.chefs.find(c => c.userId === chef.userId)?.roleTag).toBe("grill");
   });
+
+  it("preserves custom café avatarConfig for human chefs and assigns valid café avatars to bots", () => {
+    const customAvatar = {
+      skinTone: "#E5AA7B",
+      hairStyle: "ponytail" as const,
+      hairColor: "#9E8BD6",
+      topStyle: "hoodie" as const,
+      topColor: "#D97C5E",
+      topAccent: "#F7F1E5",
+      bottomStyle: "skirt" as const,
+      bottomColor: "#6B8EB8",
+      shoeStyle: "boots" as const,
+      shoeColor: "#44414B",
+      accessory: "glasses" as const,
+    };
+    const state = SkilletRushModule.createInitialState(
+      [
+        { userId: "usr_human_1", displayName: "ChefMia", seatIndex: 0, avatarConfig: customAvatar },
+        { userId: "bot_1", displayName: "Sous-Chef Bot", seatIndex: 1 },
+      ],
+      { mode: "coop", shiftSeconds: 120 },
+      777
+    );
+    expect(state.chefs[0]!.avatarConfig).toEqual(customAvatar);
+    expect(state.chefs[1]!.avatarConfig?.skinTone).toMatch(/^#[0-9A-Fa-f]{6}$/);
+    expect(state.chefs[1]!.avatarConfig?.hairStyle).toBeTruthy();
+  });
 });

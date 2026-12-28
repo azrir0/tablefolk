@@ -2,6 +2,7 @@ export interface GamePlayerSeed {
   userId: string;
   displayName: string;
   seatIndex: number;
+  avatarConfig?: unknown;
 }
 
 export type ActionValidationResult =

@@ -870,12 +870,24 @@ export class CafeRoom extends Room<CafeRoomState> {
         return;
       }
 
-      const seatedPlayers = occupiedSeats.map((s) => ({
-        userId: s.occupantUserId,
-        displayName: s.occupantName,
-        seatIndex: s.seatIndex,
-        isBot: s.isBot,
-      }));
+      const seatedPlayers = occupiedSeats.map((s) => {
+        const human = !s.isBot ? this.state.players.get(s.occupantSessionId) : undefined;
+        let avatarConfig: unknown = undefined;
+        if (human?.avatarJson) {
+          try {
+            avatarConfig = JSON.parse(human.avatarJson);
+          } catch {
+            avatarConfig = undefined;
+          }
+        }
+        return {
+          userId: s.occupantUserId,
+          displayName: s.occupantName,
+          seatIndex: s.seatIndex,
+          isBot: s.isBot,
+          avatarConfig,
+        };
+      });
 
       const gameRoom =
         slug === "hearthvale"
@@ -1074,12 +1086,22 @@ export class CafeRoom extends Room<CafeRoomState> {
 
       const botCount = PLAYABLE_GAME_LIMITS[slug]?.tutorialBots ?? 1;
 
+      let tutorialAvatarConfig: unknown = undefined;
+      if (player.avatarJson) {
+        try {
+          tutorialAvatarConfig = JSON.parse(player.avatarJson);
+        } catch {
+          tutorialAvatarConfig = undefined;
+        }
+      }
+
       const tutorialPlayers = [
         {
           userId: player.userId,
           displayName: player.displayName,
           seatIndex: 0,
           isBot: false,
+          avatarConfig: tutorialAvatarConfig,
         },
         ...Array.from({ length: botCount }, (_, idx) => ({
           userId: `bot_tut_${slug}_${idx + 1}`,

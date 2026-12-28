@@ -3,7 +3,7 @@ import colyseus, { type Client } from "colyseus";
 const { Room } = colyseus;
 import { z } from "zod";
 import { eq, gamePlayers, gameSessions, getDb } from "@tablefolk/db";
-import { censorChatMessage } from "@tablefolk/shared";
+import { censorChatMessage, type AvatarConfig } from "@tablefolk/shared";
 import {
   SKILLET_QUICK_LINES,
   kitchenView,
@@ -39,6 +39,7 @@ interface SkilletRushRoomCreateOptions {
     displayName: string;
     seatIndex: number;
     isBot: boolean;
+    avatarConfig?: AvatarConfig;
   }>;
 }
 
@@ -146,6 +147,7 @@ export class SkilletRushRoom extends Room {
         userId: p.userId,
         displayName: p.displayName,
         seatIndex: p.seatIndex,
+        avatarConfig: p.avatarConfig,
       })),
       this.initialConfig,
       rngSeed
@@ -505,6 +507,7 @@ export class SkilletRushRoom extends Room {
         userId: p.userId,
         displayName: p.displayName,
         seatIndex: p.seatIndex,
+        avatarConfig: p.avatarConfig,
       })),
       nextConfig,
       nextSeed
