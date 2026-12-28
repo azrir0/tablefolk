@@ -5,7 +5,7 @@ import { LeaderboardPageClient } from "@/components/LeaderboardModal";
 export const metadata = {
   title: "Leaderboard — TableFolk",
   description:
-    "Explore the top registered players across all 13 TableFolk board games — Gold Mole, Tile Town, Mask Swap, Gem Craft, Hex Island, Wonder Draft, Spy Vote, Rent King, Deal Steal, One Card, Draw Chain, Chef Pass, and Cook Rush.",
+    "Explore the top registered players across all 14 TableFolk games, including Crowd Hunt, Chef Pass and Cook Rush.",
 };
 
 export default function LeaderboardPage() {

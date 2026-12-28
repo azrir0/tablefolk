@@ -43,6 +43,24 @@ describe("CrowdHuntModule — Venues, Anti-Cheat, Strikes, Jail & 3-Round Rotati
     }
   });
 
+  it("never substitutes an innocent bystander when a tapped guest moves out of range", () => {
+    const state = CrowdHuntModule.createInitialState(makePlayers(2), {}, 425);
+    state.phase = "HUNTING";
+    const seeker = state.players.find(p => p.role === "seeker")!;
+    const target = state.players.find(p => p.role === "hider")!;
+    target.x = seeker.x - 6;
+    target.y = seeker.y;
+    state.npcs[0]!.x = seeker.x;
+    state.npcs[0]!.y = seeker.y;
+    const tapped = CrowdHuntModule.applyAction(state, seeker.userId, {
+      type: "CAPTURE", targetActorId: target.actorId,
+    });
+    expect(tapped.state.strikesRemaining).toBe(state.strikesRemaining);
+    expect(tapped.state.players.some(p => p.jailed)).toBe(false);
+    const nearest = CrowdHuntModule.applyAction(state, seeker.userId, { type: "CAPTURE" });
+    expect(nearest.state.strikesRemaining).toBe(state.strikesRemaining - 1);
+  });
+
   it("scales Seekers by player count (1 Seeker for 2-5p, 2 Seekers for 6-8p) and hides Hider identity in publicState", () => {
     expect(computeSeekerCount(2)).toBe(1);
     expect(computeSeekerCount(5)).toBe(1);

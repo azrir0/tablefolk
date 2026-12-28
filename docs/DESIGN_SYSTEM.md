@@ -49,8 +49,9 @@ Store cover paintings in `apps/web/public/games/<slug>.webp`. Keep the main silh
 
 | Game | Visual cue | Check when editing |
 | --- | --- | --- |
-| Chef Pass | Counter ingredients, ticket icons and neighbour requests | Left and right handoff cues stay visible during a shout. |
-| Cook Rush | Shared ingredient silhouettes, chef hats and copper cookware | Tiles, roles, tickets and beacons agree. The pot rail stays outside the playable grid. |
+| Chef Pass | Counter ingredients, ticket icons and neighbour requests | Fill all six positions and check the timer, both handoff lanes, Prep and Compost. Keep a tap alternative for gestures. |
+| Cook Rush | Shared ingredient silhouettes, chef hats and copper cookware | Keep labels clear of stations in both kitchens. All six shout buttons should fit in short landscape. |
+| Crowd Hunt | Venue landmarks, guest silhouettes and activity badges | Use identical activity marks for guests and hiders. Keep the player's role outside the map and show the full roster at reveal. |
 | Draw Chain | Ruled sketchbook and binding | Leave the drawing surface and prompt readable. |
 | One Card | Suit shapes under numbers | The suit and number remain distinct when the hand overlaps. |
 | Deal Steal | Deeds, keys and coins | The illustration leaves the name, price and property set visible. |

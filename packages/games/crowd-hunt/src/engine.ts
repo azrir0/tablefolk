@@ -943,7 +943,8 @@ export const CrowdHuntModule: GameModule<
               : c.npc.actorId === action.targetActorId
           ) ?? null;
       }
-      if (!chosen && candidates.length > 0) {
+      // A tap selects one guest. Only untargeted grabs use the nearest guest.
+      if (!action.targetActorId && candidates.length > 0) {
         candidates.sort((a, b) => a.dist - b.dist);
         chosen = candidates[0]!;
       }

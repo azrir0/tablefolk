@@ -83,6 +83,11 @@ function formatClock(ms: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
+const SHORT_SHOUTS: Record<SkilletShoutKey, string> = {
+  need_plate: "Plate", fire_help: "Fire!", toss_here: "Toss",
+  wash_up: "Wash", order_up: "Ready", behind: "Behind",
+};
+
 function OrderTicketCard({
   order,
   isLeftmost,
@@ -227,6 +232,10 @@ export function SkilletRushOverlay({
   const holdActionBtnRef = useRef(false);
   const lastInputSigRef = useRef("");
   const prevPhaseRef = useRef<string | null>(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (chatOpen) chatEndRef.current?.scrollIntoView({ block: "nearest" });
+  }, [chatOpen, chatMessages.length]);
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
 
@@ -428,6 +437,7 @@ export function SkilletRushOverlay({
 
     const onBlur = () => {
       keysRef.current.clear();
+      joyPointerIdRef.current = null;
       joyVecRef.current = { x: 0, y: 0 };
       holdActionBtnRef.current = false;
       setJoyKnob({ x: 0, y: 0 });
@@ -435,17 +445,19 @@ export function SkilletRushOverlay({
     };
 
     const releaseOnDialog = () => {
-      if (document.querySelector("dialog[open]")) onBlur();
+      if (document.activeElement?.closest("dialog[open],.game-chat,input,textarea")) onBlur();
     };
     document.addEventListener("focusin", releaseOnDialog);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onBlur);
     return () => {
       document.removeEventListener("focusin", releaseOnDialog);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onBlur);
     };
   }, [flushInput, isSpectator, sendAction, disconnected, pub?.phase]);
 
@@ -870,6 +882,7 @@ export function SkilletRushOverlay({
               <div
                 ref={joyBaseRef}
                 onPointerDown={(e) => {
+                  if (joyPointerIdRef.current !== null || e.button !== 0) return;
                   e.currentTarget.setPointerCapture(e.pointerId);
                   joyPointerIdRef.current = e.pointerId;
                   updateJoystickFromPointer(e.clientX, e.clientY);
@@ -878,7 +891,7 @@ export function SkilletRushOverlay({
                   if (joyPointerIdRef.current !== e.pointerId) return;
                   updateJoystickFromPointer(e.clientX, e.clientY);
                 }}
-                onPointerUp={(e) => {
+                onLostPointerCapture={(e) => {
                   if (joyPointerIdRef.current !== e.pointerId) return;
                   joyPointerIdRef.current = null;
                   setJoyKnob({ x: 0, y: 0 });
@@ -933,7 +946,11 @@ export function SkilletRushOverlay({
                   holdActionBtnRef.current = false;
                   flushInput();
                 }}
-                onPointerDown={() => {
+                aria-label="Hold to chop or tap to throw"
+                aria-keyshortcuts="E"
+                onPointerDown={event => {
+                  if (event.button !== 0) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
                   holdActionBtnRef.current = true;
                   sendAction({ type: "ACTION_TAP" });
                   flushInput();
@@ -942,7 +959,7 @@ export function SkilletRushOverlay({
                   holdActionBtnRef.current = false;
                   flushInput();
                 }}
-                onPointerLeave={() => {
+                onLostPointerCapture={() => {
                   if (holdActionBtnRef.current) {
                     holdActionBtnRef.current = false;
                     flushInput();
@@ -972,13 +989,17 @@ export function SkilletRushOverlay({
                 <button
                   key={key}
                   type="button"
+                  aria-label={SKILLET_SHOUT_TEXT[key].label}
+                  aria-keyshortcuts={String(idx + 1)}
+                  title={SKILLET_SHOUT_TEXT[key].label}
                   onClick={() => sendAction({ type: "SHOUT", key })}
                   className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-bold text-oat-100 hover:bg-white/20"
                 >
                   <span className="mr-1 hidden rounded bg-white/15 px-1 text-[9px] text-[#FDE68A] lg:inline">
                     {idx + 1}
                   </span>
-                  <KitchenMark symbol={SKILLET_SHOUT_TEXT[key].emoji} /> {SKILLET_SHOUT_TEXT[key].label}
+                  <KitchenMark symbol={SKILLET_SHOUT_TEXT[key].emoji} /> <span className="shout-label">{SKILLET_SHOUT_TEXT[key].label}</span>
+                  <span className="shout-compact">{SHORT_SHOUTS[key]}</span>
                 </button>
               ))}
             </div>
@@ -988,20 +1009,30 @@ export function SkilletRushOverlay({
 
       {/* CHAT DRAWER */}
       {chatOpen && (
-        <div className="kitchen-chat fixed right-3 top-14 z-50 flex h-80 w-72 flex-col overflow-hidden rounded-2xl border-2 border-oat-300 bg-oat-50 shadow-2xl">
+        <div role="region" aria-label="Kitchen chat"
+          onKeyDown={event => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setChatOpen(false);
+            }
+            event.stopPropagation();
+          }}
+          className="game-chat kitchen-chat fixed right-3 top-14 z-50 flex h-80 w-72 flex-col overflow-hidden rounded-2xl border-2 border-oat-300 bg-oat-50 shadow-2xl">
           <div className="flex items-center justify-between bg-[#231915] px-3 py-2 text-xs font-bold text-oat-50">
             <span>Kitchen Chat</span>
             <button aria-label="Close chat" type="button" onClick={() => setChatOpen(false)}>
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5 text-xs">
+          <div role="log" aria-label="Messages" className="flex-1 space-y-1.5 overflow-y-auto p-2.5 text-xs">
+            {!chatMessages.length && <p>Send a quick message or type below.</p>}
             {chatMessages.map((m) => (
               <div key={m.id} className="rounded-xl bg-white px-2.5 py-1.5 shadow-sm">
                 <span className="font-extrabold text-espresso">{m.senderName}: </span>
                 <span className="text-espresso-soft">{m.message}</span>
               </div>
             ))}
+            <div ref={chatEndRef} />
           </div>
           <div className="flex flex-wrap gap-1 border-t border-oat-200 bg-oat-100 p-1.5">
             {SKILLET_QUICK_LINES.slice(0, 4).map((line) => (
@@ -1023,7 +1054,7 @@ export function SkilletRushOverlay({
             className="flex items-center gap-1 border-t border-oat-200 bg-white p-1.5"
           >
             <input
-              aria-label="Chat message"
+              autoFocus aria-label="Chat message"
               type="text"
               value={chatDraft}
               onChange={(e) => setChatDraft(e.target.value)}

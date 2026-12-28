@@ -11,7 +11,7 @@ import "./tv.css";
 export const metadata: Metadata = {
   title: "TableFolk — Virtual Board Game Café",
   description:
-    "Meet friends in a cozy top-down virtual board game café, customize your character, grab a box from the shelf, and play 13 multiplayer tabletop games like Gold Mole, Cook Rush, Tile Town, and One Card.",
+    "Meet friends in a cozy top-down virtual board game café, customize your character, grab a box from the shelf, and play 14 multiplayer games including Crowd Hunt, Chef Pass, Cook Rush and One Card.",
   applicationName: "TableFolk",
   icons: {
     icon: [

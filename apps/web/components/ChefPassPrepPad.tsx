@@ -7,6 +7,7 @@ import {
   type CounterItem,
   type IngredientId,
 } from "@tablefolk/game-bistro-pass";
+import { Dialog } from "./Dialog";
 import { KitchenMark } from "./KitchenArt";
 import { soundEngine } from "@/lib/sound";
 
@@ -119,6 +120,7 @@ export function ChefPassPrepPad({
   const [itemJitter, setItemJitter] = useState({ x: 0, y: 0, rot: 0, scale: 1 });
 
   const padRef = useRef<HTMLDivElement | null>(null);
+  const completionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const completedRef = useRef(false);
   const progressRef = useRef(0);
   const pointerDownRef = useRef(false);
@@ -171,21 +173,12 @@ export function ChefPassPrepPad({
     setProgress(1);
     setDone(true);
     soundEngine.playFieldPatch();
-    setTimeout(() => {
+    completionTimer.current = setTimeout(() => {
       onComplete(item.id);
     }, 210);
   }, [item.id, onComplete]);
 
-  // Escape key closes Prep Pad safely
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !completedRef.current) {
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
+  useEffect(() => () => clearTimeout(completionTimer.current), []);
 
   // Fade pointer trail smoothly
   useEffect(() => {
@@ -209,7 +202,7 @@ export function ChefPassPrepPad({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (completedRef.current) return;
+    if (completedRef.current || !e.isPrimary || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -227,7 +220,7 @@ export function ChefPassPrepPad({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!pointerDownRef.current || completedRef.current) return;
+    if (!e.isPrimary || !pointerDownRef.current || completedRef.current) return;
     e.preventDefault();
     const pt = toLocal(e);
     const prev = lastPtRef.current ?? { x: pt.x, y: pt.y };
@@ -415,16 +408,8 @@ export function ChefPassPrepPad({
   const trailPolyline = trail.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-espresso/60 p-3 backdrop-blur-[2px]"
-      onClick={() => {
-        if (!completedRef.current) onCancel();
-      }}
-    >
-      <div
-        className="relative w-full max-w-sm overflow-hidden rounded-3xl border-2 border-amberwarm-400 bg-oat-50 p-4 shadow-cozy"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Dialog label={gestureInfo.stationName} onClose={() => { if (!completedRef.current) onCancel(); }}>
+      <div className="chef-pad w-full max-w-sm rounded-3xl bg-oat-50 p-4">
         {/* Header */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -449,6 +434,7 @@ export function ChefPassPrepPad({
 
           <button
             type="button"
+            disabled={done}
             onClick={onCancel}
             aria-label="Close prep station"
             className="rounded-xl bg-oat-200 p-1.5 text-espresso transition hover:bg-oat-300"
@@ -460,10 +446,12 @@ export function ChefPassPrepPad({
         {/* Interactive Tactile Gesture Pad */}
         <div
           ref={padRef}
+          data-gesture={kind}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
+          onLostPointerCapture={handlePointerUp}
           style={{ touchAction: "none" }}
           className={`relative mt-3 flex h-56 w-full cursor-crosshair select-none items-center justify-center overflow-hidden rounded-3xl border-4 shadow-inner transition-transform ${surfaceStyle} ${
             activePointer && kind === "sizzle" ? "scale-[1.01]" : ""
@@ -617,7 +605,7 @@ export function ChefPassPrepPad({
         </div>
 
         {/* Footer Instruction & Progress Meter */}
-        <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="chef-progress mt-3 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-xs font-extrabold text-espresso">
               {done
@@ -641,10 +629,26 @@ export function ChefPassPrepPad({
             }`}
           >
             {done && <Sparkles className="h-3.5 w-3.5" />}
-            {pct}%
+            <span role="progressbar" aria-label="Preparation" aria-valuenow={pct}>{pct}%</span>
           </span>
         </div>
+        <button type="button" className="chef-tap-prep" disabled={done || activePointer} onClick={() => {
+          const steps = kind === "chop" ? CHOPS_REQUIRED : 5;
+          const count = Math.min(steps, Math.floor(progressRef.current * steps + .0001) + 1);
+          const next = count / steps;
+          if (kind === "chop") {
+            chopCountRef.current = count;
+            setChopCount(count);
+            soundEngine.playKitchenChop(count);
+          } else if (kind === "stir") stirAccumRef.current = next * STIR_RADIANS_REQUIRED;
+          else scrubDistRef.current = next * SCRUB_PX_REQUIRED;
+          progressRef.current = next;
+          setProgress(next);
+          if (count === steps) finishPrep();
+        }}>
+          {done ? "Ready" : `Tap to ${meta.prepVerb.toLowerCase()} instead`}
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }

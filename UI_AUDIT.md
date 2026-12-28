@@ -2,7 +2,26 @@
 
 27–28 December 2026 · Web, desktop and mobile
 
-## Final visual and interaction review · 28 December
+## Chef Pass, Cook Rush and Crowd Hunt · 28 December
+
+The catalogue now has 14 games. This follow-up covers the two revised kitchen games and the new Crowd Hunt. The earlier image sheets below show the original 13.
+
+| Game | What got in the way | Changes tested |
+| --- | --- | --- |
+| Chef Pass | At 320 px wide, the timer crowded the right lane and Compost could be clipped. A cancelled drag could still pass an ingredient. | Six separate counter positions keep both handoff lanes clear. Cancelling returns the ingredient. Tap or keyboard actions cover passing, plating and prep, including an alternative to each prep gesture. |
+| Cook Rush | The last three shouts fell below the fold in short landscape. Team labels covered stations. Opening chat or losing focus could leave an action held. | Compact controls keep all six shouts in reach. Labels sit outside the stations, the local chef is marked “You”, and interrupted controls release. |
+| Crowd Hunt | Prompts obscured the map, phones lacked individual activities, and Stop could immediately restart an activity. A stale tap could arrest a different guest. | Role, timer and score sit above play. All four activities have matching badges for guests and players. Stop clears the activity. The reveal lists each player's outcome. A tap on an out-of-range guest now misses. The Capture button and keyboard still select the nearest eligible guest. |
+
+### Checks
+
+- Ran 90 layout checks in headless Chrome. Six states across 15 viewport sizes covered both Chef Pass modes, Cook Rush preview and shift, and Crowd Hunt hider and seeker views. Sizes included 320×640, 568×320, 768×1024 and 1536×864. Checked toolbar overlap, overflow and whether selected controls could receive a click at their centre.
+- Exercised mouse, keyboard and simulated touch. Checked cancelled and completed passes, six ingredients on the counter, chopping, stirring, sizzling, role selection, order claiming, shout shortcuts, joystick release and pings in both kitchens. Checked chat input isolation in all three games.
+- Checked eight-player Crowd Hunt views, all four venues, specific guest taps, reduced motion, jail, spectating, round reveal and results. Added a regression test for an out-of-range tap with another guest nearby.
+- Passed 144 automated tests across the 14 games and shared package, all 21 typecheck tasks and the Next.js production build.
+
+The browser checks used the actual game overlays and local engine states with simulated room and voice events and fallback fonts. Live network timing, microphone audio, physical phones and Safari remain unverified. On the shortest phones, Chef Pass shouts scroll horizontally and the Classic counter scrolls vertically.
+
+## Earlier 13-game visual and interaction review · 28 December
 
 All ten areas received a design review and implementation pass in the local project. See the [design system](docs/DESIGN_SYSTEM.md), [desktop tables](docs/TableFolk-desktop.webp) and [phone tables](docs/TableFolk-games.webp).
 

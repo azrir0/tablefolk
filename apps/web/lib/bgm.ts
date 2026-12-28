@@ -98,7 +98,7 @@ export const BGM_TRACKS: Record<string, BgmTrackInfo> = {
   },
   "crowd-hunt": {
     key: "crowd-hunt",
-    url: "/audio/bgm/bgm-velvet-masque.mp3",
+    url: "/audio/bgm/bgm-crowd-hunt.mp3",
     label: "Crowd Hunt",
   },
 };

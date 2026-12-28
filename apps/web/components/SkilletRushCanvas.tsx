@@ -731,16 +731,17 @@ export function SkilletRushCanvas({
           const focusTeam = narrow.matches && !showBothKitchens && st.config.mode === "versus"
             && myTeam !== "coop" && st.phase !== "FINISHED" && canPing;
           const columns = focusTeam ? (st.width - 1) / 2 : st.width;
-          const ts = Math.min(cssW / columns, cssH / st.height);
+          const bannerH = st.config.mode === "versus" && !focusTeam && cssH > 120 && cssW >= 200 ? 22 : 0;
+          const ts = Math.min(cssW / columns, (cssH - bannerH) / st.height);
           const left = focusTeam && myTeam === "blue" ? (st.width - columns) * ts : 0;
           const boardW = ts * columns;
           const right = left + boardW;
           const boardH = ts * st.height;
           const ox = (cssW - boardW) / 2 - left;
-          const oy = (cssH - boardH) / 2;
+          const oy = (cssH - boardH + bannerH) / 2;
           layoutRef.current = { ts, ox, oy };
 
-          drawPotRail(ctx, cssW, oy);
+          drawPotRail(ctx, cssW, oy - bannerH);
           ctx.translate(ox, oy);
 
           // Draw station details at a minimum logical size so inset shapes never invert.
@@ -754,7 +755,9 @@ export function SkilletRushCanvas({
           ctx.restore();
 
           // 2. Versus Team Banner divider labels
-          if (st.config.mode === "versus" && !focusTeam && boardW >= 200) {
+          if (bannerH && boardW >= 200) {
+            ctx.save();
+            ctx.translate(0, -bannerH - 2);
             ctx.fillStyle = "rgba(220, 38, 38, 0.85)";
             drawRoundRect(ctx, 6, 4, 78, 18, 9);
             ctx.fill();
@@ -769,6 +772,7 @@ export function SkilletRushCanvas({
             ctx.fill();
             ctx.fillStyle = "#FFF";
             ctx.fillText("BLUE KITCHEN", boardW - 47, 13);
+            ctx.restore();
           }
 
           // 3. Target-tile highlights (soft teammate intent + glowing gold local target)
@@ -944,7 +948,9 @@ export function SkilletRushCanvas({
             // Name tag (with optional Role badge & live speaking mic indicator)
             const role = chef.roleTag && SKILLET_ROLE_META[chef.roleTag].emoji;
             const speaking = speakingRef.current?.has(chef.userId);
-            const shortName = chef.displayName.split(" ")[0]!.slice(0, 9);
+            const name = chef.displayName.split(" ")[0]!;
+            const limit = ts < 36 ? 5 : 9;
+            const shortName = isMe ? "You" : name.length > limit ? name.slice(0, limit) + "…" : name;
             const icons = (role ? 13 : 0) + (speaking ? 13 : 0);
             ctx.font = `800 ${Math.max(9, Math.round(ts * 0.21))}px sans-serif`;
             const tw = ctx.measureText(shortName).width + 10 + icons;
@@ -953,8 +959,14 @@ export function SkilletRushCanvas({
               : isMe
                 ? "rgba(35,45,71,0.9)"
                 : "rgba(59,43,38,0.8)";
-            const nameX = Math.max(left + tw / 2, Math.min(right - tw / 2, cx));
-            const nameY = Math.min(boardH - 15, cy + ts * 0.34);
+            const clampNameX = (x: number) => Math.max(left + tw / 2, Math.min(right - tw / 2, x));
+            const nameY = Math.min(boardH - 15, cy + ts * .34);
+            // Slide labels sideways when the next chef's hat would cover them.
+            const clear = (x: number) => !drawOrderChefs.some(other =>
+              other.chef !== chef && Math.abs(other.pos.x * ts - x) < tw / 2 + ts * .4 &&
+              other.pos.y * ts - ts * .84 < nameY + 15 && other.pos.y * ts + ts * .28 > nameY);
+            const move = tw / 2 + ts * .45;
+            const nameX = [cx, cx - move, cx + move].map(clampNameX).find(clear) ?? clampNameX(cx);
             drawRoundRect(ctx, nameX - tw / 2, nameY, tw, 15, 7);
             ctx.fill();
             ctx.fillStyle = isMe ? "#FDE68A" : "#FAF4EA";
@@ -1019,7 +1031,7 @@ export function SkilletRushCanvas({
               const bx = tile.x * ts + ts / 2;
               const by = tile.y * ts + 8;
               ctx.font = "900 9px sans-serif";
-              const bw = ctx.measureText(badge.text).width + 8;
+              const bw = Math.min(ts * 1.3, ctx.measureText(badge.text).width + 8);
               ctx.fillStyle = badge.bg;
               const labelX = Math.max(left + bw / 2, Math.min(right - bw / 2, bx));
               drawRoundRect(ctx, labelX - bw / 2, by - 7, bw, 14, 5);
@@ -1027,7 +1039,7 @@ export function SkilletRushCanvas({
               ctx.fillStyle = "#FFFFFF";
               ctx.textAlign = "center";
               ctx.textBaseline = "middle";
-              ctx.fillText(badge.text, labelX, by);
+              ctx.fillText(badge.text, labelX, by, Math.max(1, bw - 4));
               if (hasCallouts) busy.push({ x: labelX - bw / 2, y: by - 7, w: bw, h: 14 });
             }
           }

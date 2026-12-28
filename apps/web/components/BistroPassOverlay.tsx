@@ -1007,7 +1007,7 @@ export function BistroPassOverlay({
           {/* Wave & Dish Target Progress */}
           <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-black/25 px-2.5 py-1 short:gap-1.5 short:px-2 short:py-0.5">
             <span className="whitespace-nowrap text-[10.5px] font-extrabold text-amberwarm-100 short:text-[9.5px]">
-              W{publicState.wave}/3 · {WAVE_SHORT_NAMES[publicState.wave]}
+              W{publicState.wave}/3<span className="chef-wave-name"> · {WAVE_SHORT_NAMES[publicState.wave]}</span>
             </span>
             <div className="hidden h-2 w-16 overflow-hidden rounded-full bg-white/15 sm:block short:block short:w-12">
               <div
@@ -1061,6 +1061,7 @@ export function BistroPassOverlay({
           <button
             type="button"
             onClick={toggleControlMode}
+            aria-label={controlMode === "table" ? "Switch to tap buttons" : "Switch to tabletop gestures"}
             title={
               controlMode === "table"
                 ? "Using Family Style Tabletop Gestures — switch to Tap Buttons"
@@ -1365,7 +1366,7 @@ export function BistroPassOverlay({
 
               {/* 1-Click Kitchen Shout Pills beneath the table */}
               {serving && (
-                <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-oat-300 bg-oat-50/95 px-3 py-2 shadow-sm short:gap-1 short:px-2 short:py-1">
+                <div className="chef-shouts flex flex-wrap items-center gap-1.5 rounded-2xl border border-oat-300 bg-oat-50/95 px-3 py-2 shadow-sm short:gap-1 short:px-2 short:py-1">
                   <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-espresso-muted">
                     <Megaphone className="h-3 w-3 text-terracotta-500" /> Shouts:
                   </span>
@@ -1680,7 +1681,15 @@ export function BistroPassOverlay({
 
       {/* ================= KITCHEN CHAT DRAWER ================= */}
       {chatOpen && (
-        <div className="fixed bottom-3 right-3 z-50 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-espresso/25 bg-oat-50 shadow-cozy">
+        <div role="region" aria-label="Kitchen chat"
+          onKeyDown={event => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setChatOpen(false);
+            }
+            event.stopPropagation();
+          }}
+          className="game-chat fixed bottom-3 right-3 z-50 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-espresso/25 bg-oat-50 shadow-cozy">
           <div className="flex items-center justify-between border-b border-oat-200 bg-espresso px-3.5 py-2 text-oat-50">
             <span className="font-display text-xs font-bold">Kitchen Pass Chat</span>
             <button aria-label="Close chat"
@@ -1691,7 +1700,7 @@ export function BistroPassOverlay({
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="flex-1 space-y-1.5 overflow-y-auto p-3 text-xs">
+          <div role="log" aria-label="Messages" className="flex-1 space-y-1.5 overflow-y-auto p-3 text-xs">
             {chatMessages.length === 0 ? (
               <p className="text-center text-espresso-muted">
                 Coordinate relays or drop a quick kitchen callout below!
@@ -1726,7 +1735,7 @@ export function BistroPassOverlay({
             className="flex items-center gap-1.5 border-t border-oat-200 bg-white p-2"
           >
             <input
-              aria-label="Chat message"
+              autoFocus aria-label="Chat message"
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}

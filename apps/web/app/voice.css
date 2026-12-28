@@ -165,5 +165,5 @@
 }
 @media (max-width: 370px) {
   [data-tour="bp-hud"] .game-stamp { display: none; }
-  [data-tour="bp-hud"] > :first-child > div > span:last-child { white-space: normal; line-height: 1.2; }
+  [data-tour="bp-hud"] > :first-child > div > span:last-child { white-space: nowrap; font-size: 13px; }
 }

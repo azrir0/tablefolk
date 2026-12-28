@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "TableFolk — Virtual Board Game Café",
     short_name: "TableFolk",
     description:
-      "Meet friends in a cozy top-down virtual board game café and play 13 multiplayer tabletop games like Gold Mole, Cook Rush, Tile Town, and One Card.",
+      "Meet friends in a cozy top-down virtual board game café and play 14 multiplayer games including Crowd Hunt, Chef Pass, Cook Rush and One Card.",
     start_url: "/cafe",
     scope: "/",
     display: "standalone",

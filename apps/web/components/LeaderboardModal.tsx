@@ -319,7 +319,7 @@ export function LeaderboardView({
             </div>
             <p className="mt-0.5 text-xs font-semibold text-espresso-soft">
               Guest matches aren&apos;t ranked. Register to save your wins, streaks, and
-              climb all 13 game leaderboards.
+              climb all {LEADERBOARD_GAME_SLUGS.length} game leaderboards.
             </p>
           </div>
           {onOpenUpgradeModal ? (
@@ -477,7 +477,7 @@ export function LeaderboardModal({
                 Café Leaderboard
               </h2>
               <p className="text-xs font-semibold text-espresso-muted">
-                Top registered players across all 13 games
+                Top registered players across all {LEADERBOARD_GAME_SLUGS.length} games
               </p>
             </div>
           </div>
@@ -547,7 +547,7 @@ export function LeaderboardPageClient() {
             Café Leaderboard
           </h1>
           <p className="mt-1.5 text-sm font-semibold text-espresso-soft">
-            Compare top registered players across all 13 TableFolk games. Click any player
+            Compare top registered players across all {LEADERBOARD_GAME_SLUGS.length} TableFolk games. Click any player
             to view their profile, win streaks, and recent matches.
           </p>
         </div>

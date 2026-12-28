@@ -31,6 +31,7 @@ interface CrowdHuntCanvasProps {
   isSpectator: boolean;
   cameraMode: "self" | "seeker" | "overview";
   bursts: readonly CrowdBurstFx[];
+  onOutOfRange?: () => void;
   onClickCaptureTarget?: (actorId: string) => void;
 }
 
@@ -153,11 +154,95 @@ function resolveActorAvatar(
   return generateRandomAvatarConfig(actor.disguiseIndex * 71 + 19) ?? DEFAULT_AVATAR_CONFIG;
 }
 
+// Cache lazily so server rendering never depends on a browser Path2D global.
+const activityPaths = {
+  sip: "M-4-2H2V1Q2 4-1 4Q-4 4-4 1ZM2-1Q7-1 2 2M-2-4V-5M1-4V-5",
+  browse: "M0-3L-5-4V3L0 4L5 3V-4ZM0-3V4",
+  sit: "M-3-5V1H4M-2 1V5M3 1V5M-3-4H2V-1H-3",
+  wave: "M-4 0L-2 2L-3-3M-1 0V-5M1 0L2-4M3 1L5-2Q4 8-2 4Z",
+};
+const activityMarks = new Map<string, Path2D>();
+
+// Local 48-unit drawings on the furniture surface. No new obstacles or hit areas.
+function drawTableDetail(ctx: CanvasRenderingContext2D, venue: CrowdVenueMap, x: number, y: number) {
+  const tile = venue.tileSize;
+  ctx.save();
+  ctx.translate((x + .5) * tile, (y + .48) * tile);
+  ctx.scale(tile / 48, tile / 48);
+  const circle = (cx: number, cy: number, radius: number, fill: string) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  const cream = "#fff3d9";
+  const ink = "#563b31";
+  const flip = (x + y) % 2 === 0;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.3;
+  ctx.fillStyle = "#422a213d";
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 14, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (venue.id === "night-market") {
+    ctx.fillStyle = ink;
+    ctx.fillRect(-5, -14, 10, 27);
+    circle(0, 0, 12, "#9c3b25");
+    circle(0, -1, 10, "#ef8435");
+    circle(-2, -3, 6, "#ffd472");
+    ctx.strokeStyle = "#a5411fc4";
+    for (let line = -6; line <= 6; line += 4) {
+      ctx.beginPath();
+      ctx.moveTo(-9, line);
+      ctx.lineTo(9, line);
+      ctx.stroke();
+    }
+  } else if (venue.id === "sunlit-library") {
+    ctx.rotate(flip ? .12 : -.15);
+    ctx.fillStyle = flip ? "#355c4d" : "#a34038";
+    ctx.fillRect(-15, -10, 30, 21);
+    ctx.strokeRect(-15, -10, 30, 21);
+    for (const left of [-13, 1]) {
+      ctx.fillStyle = cream;
+      ctx.fillRect(left, -9, 12, 17);
+      ctx.fillStyle = "#bc9b71";
+      for (let row = -6; row < 7; row += 4) ctx.fillRect(left + 2, row, 8, 1.5);
+    }
+    ctx.fillStyle = "#aa4434";
+    ctx.fillRect(7, -10, 3, 9);
+  } else if (venue.id === "art-gallery") {
+    circle(0, 1, 12, ink);
+    circle(0, 1, 10, "#f4cc91");
+    for (let i = 0; i < 6; i++) {
+      ctx.rotate(Math.PI / 3);
+      ctx.fillStyle = i % 2 ? "#598452" : "#2f6045";
+      ctx.beginPath();
+      ctx.ellipse(0, -8, 4, 7, .22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    circle(0, 0, 5, flip ? "#f5b64f" : "#eaa49b");
+    circle(0, 0, 2, cream);
+  } else {
+    ctx.scale(flip ? 1 : -1, 1);
+    circle(-4, -2, 11, ink);
+    circle(-4, -2, 10, cream);
+    circle(4, -3, 3.8, ink);
+    circle(4, -3, 2.4, cream);
+    circle(-4, -3, 7, ink);
+    circle(-4, -3, 6, "#ad6039");
+    circle(-5, -5, 2.8, "#f2bc78");
+    circle(9, 8, 5.5, ink);
+    circle(9, 8, 4.5, "#edb767");
+    circle(8, 6, 1, ink);
+    circle(10, 9, 1, ink);
+  }
+  ctx.restore();
+}
+
 function drawVenueMap(
   ctx: CanvasRenderingContext2D,
   venue: CrowdVenueMap,
-  phase: CrowdPublicState["phase"],
-  timeSec: number
+  phase: CrowdPublicState["phase"]
 ) {
   const T = venue.tileSize;
   const pal = venue.palette;
@@ -216,12 +301,6 @@ function drawVenueMap(
       } else if (kind === "water") {
         ctx.fillStyle = "#5DA8BC";
         ctx.fillRect(px, py, T, T);
-        const ripple = Math.sin(timeSec * 2.4 + x * 0.9 + y * 0.7) * 3;
-        ctx.strokeStyle = "rgba(255,255,255,0.35)";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(px + T * 0.5 + ripple, py + T * 0.5, 10, 0, Math.PI * 1.3);
-        ctx.stroke();
       } else {
         ctx.fillStyle = (x + y) % 2 === 0 ? pal.floorA : pal.floorB;
         ctx.fillRect(px, py, T, T);
@@ -288,7 +367,9 @@ function drawVenueMap(
         ctx.fillRect(px + 2, py + 4, T - 4, T - 4);
         ctx.fillStyle = pal.partitionTop;
         ctx.fillRect(px + 2, py + 2, T - 4, T - 12);
-        // Decorative trim (books / paintings / wood slats)
+        // Frame the display to distinguish a solid partition from an open path.
+        ctx.strokeStyle = "#422e2238";
+        ctx.strokeRect(px + 5, py + 5, T - 10, T - 18);
         if (venue.id === "sunlit-library") {
           const bookColors = ["#C85A32", "#4E7861", "#E5B454", "#6B8EB8"];
           for (let b = 0; b < 4; b++) {
@@ -296,6 +377,24 @@ function drawVenueMap(
             ctx.fillRect(px + 6 + b * 9, py + T - 10, 6, 7);
           }
         } else if (venue.id === "art-gallery") {
+          if ((x + y) % 2 === 0) {
+            ctx.fillStyle = "#614632";
+            ctx.fillRect(px + 10, py + 7, 28, 24);
+            ctx.fillStyle = "#ffebc1";
+            ctx.fillRect(px + 12, py + 9, 24, 20);
+            ctx.fillStyle = x % 2 ? "#d47854" : "#458689";
+            ctx.fillRect(px + 14, py + 11, 20, 16);
+            ctx.fillStyle = "#ffe29a";
+            ctx.beginPath();
+            ctx.arc(px + 21, py + 17, 4, 0, 2 * Math.PI);
+            ctx.fill();
+            ctx.fillStyle = "#315444";
+            ctx.beginPath();
+            ctx.moveTo(px + 14, py + 27);
+            ctx.lineTo(px + 29, py + 17);
+            ctx.lineTo(px + 34, py + 27);
+            ctx.fill();
+          }
           ctx.fillStyle = "#FAF5EC";
           ctx.fillRect(px + 10, py + T - 9, T - 20, 6);
           ctx.fillStyle = pal.accent;
@@ -320,30 +419,7 @@ function drawVenueMap(
         ctx.fill();
         ctx.stroke();
 
-        // Cozy top prop detail
-        ctx.fillStyle = pal.furnitureAccent;
-        if (venue.id === "art-gallery" && y >= 11) {
-          // Potted lush green plant in the Greenhouse!
-          ctx.fillStyle = "#4D8A57";
-          ctx.beginPath();
-          ctx.arc(px + T * 0.5, py + T * 0.45, 11, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = "#76B676";
-          ctx.beginPath();
-          ctx.arc(px + T * 0.44, py + T * 0.4, 6, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (venue.id === "night-market") {
-          // Glowing warm lantern accent
-          ctx.fillStyle = "#FFCF66";
-          ctx.beginPath();
-          ctx.arc(px + T * 0.5, py + T * 0.46, 6.5, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          // Ceramic cup / saucer / open book
-          ctx.beginPath();
-          ctx.arc(px + T * 0.5, py + T * 0.46, 6.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        drawTableDetail(ctx, venue, x, y);
       } else if (kind === "jail_bar") {
         // Iron Jail Cell Bars!
         ctx.fillStyle = "#8D9AA6";
@@ -370,6 +446,7 @@ export function CrowdHuntCanvas({
   cameraMode,
   bursts,
   onClickCaptureTarget,
+  onOutOfRange,
 }: CrowdHuntCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef(publicState);
@@ -397,6 +474,11 @@ export function CrowdHuntCanvas({
 
   useEffect(() => {
     let rafId = 0;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    // Render the tiles once per venue and gate state. Water ripples stay animated.
+    let backdrop: HTMLCanvasElement | undefined;
+    let backdropKey = "";
+    let water: number[] = [];
     let lastTs = performance.now();
 
     const frame = (now: number) => {
@@ -424,7 +506,7 @@ export function CrowdHuntCanvas({
             const T = venue.tileSize;
             const worldW = venue.cols * T;
             const worldH = venue.rows * T;
-            const timeSec = now / 1000;
+            const timeSec = motion.matches ? 0 : now / 1000;
 
             // 1. Interpolate actor positions smoothly at 60 FPS
             const activeIds = new Set<string>();
@@ -444,7 +526,7 @@ export function CrowdHuntCanvas({
             }
 
             // 2. Resolve camera mode & target
-            const mode = isSpectatorRef.current ? "overview" : cameraModeRef.current;
+            const mode = isSpectatorRef.current || pub.phase === "ROUND_END" || pub.phase === "FINISHED" ? "overview" : cameraModeRef.current;
             let scale: number;
             let targetCamX = worldW / 2;
             let targetCamY = worldH / 2;
@@ -453,7 +535,7 @@ export function CrowdHuntCanvas({
               scale = Math.min((cssW - 12) / worldW, (cssH - 12) / worldH);
             } else {
               // Café-style close top-down zoom!
-              const baseZoom = cssW < 640 ? 0.96 : 1.15;
+              const baseZoom = Math.min(cssW < 640 ? .96 : 1.15, Math.max(.7, cssH / 355));
               const minCoverScale = Math.min(cssW / worldW, cssH / worldH);
               scale = Math.max(baseZoom, minCoverScale);
 
@@ -490,7 +572,7 @@ export function CrowdHuntCanvas({
             if (!camRef.current.ready) {
               camRef.current = { x: targetCamX, y: targetCamY, scale, ready: true };
             } else {
-              const camLerp = Math.min(1, dt * 9);
+              const camLerp = motion.matches ? 1 : Math.min(1, dt * 9);
               camRef.current.x += (targetCamX - camRef.current.x) * camLerp;
               camRef.current.y += (targetCamY - camRef.current.y) * camLerp;
               camRef.current.scale += (scale - camRef.current.scale) * camLerp;
@@ -510,13 +592,40 @@ export function CrowdHuntCanvas({
             // 3. Draw background + transformed world
             ctx.save();
             ctx.scale(dpr, dpr);
-            ctx.fillStyle = "#2E211C";
+            ctx.fillStyle = "#172735";
             ctx.fillRect(0, 0, cssW, cssH);
 
             ctx.translate(offsetX, offsetY);
             ctx.scale(curScale, curScale);
 
-            drawVenueMap(ctx, venue, pub.phase, timeSec);
+            const key = venue.id + (pub.phase === "HEAD_START" ? "-closed" : "-open");
+            if (backdropKey !== key) {
+              backdrop = document.createElement("canvas");
+              backdrop.width = worldW;
+              backdrop.height = worldH;
+              const paint = backdrop.getContext("2d");
+              if (paint) drawVenueMap(paint, venue, pub.phase);
+              else backdrop = undefined;
+              water = venue.tiles.flatMap((kind, i) => kind === "water" ? [i] : []);
+              backdropKey = key;
+            }
+            if (backdrop) ctx.drawImage(backdrop, 0, 0);
+            else drawVenueMap(ctx, venue, pub.phase);
+            if (water.length) {
+              ctx.strokeStyle = "rgba(255,255,255,0.35)";
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              for (const index of water) {
+                const x = index % venue.cols;
+                const y = Math.floor(index / venue.cols);
+                const ripple = Math.sin(timeSec * 2.4 + x * .9 + y * .7) * 3;
+                const cx = (x + .5) * T + ripple;
+                const cy = (y + .5) * T;
+                ctx.moveTo(cx + 10, cy);
+                ctx.arc(cx, cy, 10, 0, Math.PI * 1.3);
+              }
+              ctx.stroke();
+            }
 
             // Find Seeker's closest targetable suspect for subtle capture reticle (Seeker-only!)
             let reticleActorId: string | null = null;
@@ -624,7 +733,7 @@ export function CrowdHuntCanvas({
                 actor.activity === "wave"
               );
 
-              const bob = actor.isMoving
+              const bob = actor.isMoving && !motion.matches
                 ? Math.abs(Math.sin(timeSec * (actor.sprinting ? 14 : 9) + px * 0.05)) * -4.5
                 : actor.activity === "sit"
                   ? 4.5
@@ -659,35 +768,33 @@ export function CrowdHuntCanvas({
                 ctx.fill();
                 ctx.stroke();
 
-                ctx.font = "10px system-ui, sans-serif";
-                ctx.textAlign = "center";
-                ctx.textBaseline = "middle";
-                const icon =
-                  actor.activity === "sip"
-                    ? "☕"
-                    : actor.activity === "browse"
-                      ? "📖"
-                      : actor.activity === "sit"
-                        ? "🪑"
-                        : "👋";
-                ctx.fillText(icon, badgeX, badgeY + 0.5);
+                ctx.save();
+                ctx.translate(badgeX, badgeY);
+                ctx.strokeStyle = "#4e392f";
+                ctx.lineCap = ctx.lineJoin = "round";
+                ctx.lineWidth = 1.4;
+                let mark = activityMarks.get(actor.activity);
+                if (!mark) {
+                  mark = new Path2D(activityPaths[actor.activity]);
+                  activityMarks.set(actor.activity, mark);
+                }
+                ctx.stroke(mark);
+                ctx.restore();
               }
 
               // Name Tag (ONLY shown for Seekers, Jailed Hiders, Private "YOU", or Post-Round Reveal!)
-              const tagText =
+              const tagText = isMe ? "YOU" :
                 isSeeker
                   ? `★ ${actor.displayName ?? "Seeker"}`
                   : actor.kind === "jailed"
                     ? `🔒 ${actor.displayName ?? "Jailed"}`
                     : revealAll && actor.displayName
                       ? actor.displayName
-                      : isMe
-                        ? "YOU"
-                        : null;
+                      : null;
 
               if (tagText) {
                 ctx.font = "800 10.5px system-ui, sans-serif";
-                const tw = ctx.measureText(tagText).width;
+                const tw = Math.min(110, ctx.measureText(tagText).width);
                 const pillW = tw + 12;
                 const pillH = 16;
                 const ty = py - 58 + bob;
@@ -706,7 +813,7 @@ export function CrowdHuntCanvas({
                 ctx.fillStyle = "#FFFBF2";
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
-                ctx.fillText(tagText, px, ty + 0.5);
+                ctx.fillText(tagText, px, ty + 0.5, tw);
               }
 
               // Live Speech Bubble (NPC scold / café chat / Seeker callout)
@@ -748,7 +855,7 @@ export function CrowdHuntCanvas({
                   : `rgba(217, 89, 76, ${1 - age})`;
               ctx.lineWidth = 4 * (1 - age * 0.5);
               ctx.beginPath();
-              ctx.arc(bx, by, 12 + age * 46, 0, Math.PI * 2);
+              ctx.arc(bx, by, motion.matches ? 25 : 12 + age * 46, 0, Math.PI * 2);
               ctx.stroke();
               ctx.restore();
             }
@@ -766,7 +873,7 @@ export function CrowdHuntCanvas({
   }, []);
 
   // Allow Seekers to click/tap directly on a nearby guest to Capture them!
-  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handleCapture = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!onClickCaptureTarget) return;
     const priv = privateRef.current;
     const pub = stateRef.current;
@@ -775,40 +882,43 @@ export function CrowdHuntCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
+    const sx = e.clientX - rect.left - canvas.clientLeft;
+    const sy = e.clientY - rect.top - canvas.clientTop;
     const tf = renderTransformRef.current;
     const venue = getCrowdVenue(pub.venueId);
     const worldX = (sx - tf.offsetX) / tf.scale / venue.tileSize;
     const worldY = (sy - tf.offsetY) / tf.scale / venue.tileSize;
 
-    const myPos = interpRef.current.get(priv.myActorId);
-    let bestId: string | null = null;
-    let bestClickDist = 1.1;
-
-    for (const a of pub.actors) {
-      if (a.kind !== "guest") continue;
-      const pos = interpRef.current.get(a.actorId) ?? { x: a.x, y: a.y };
-      const clickDist = Math.hypot(pos.x - worldX, pos.y - worldY);
-      if (clickDist > bestClickDist) continue;
-      if (myPos && Math.hypot(pos.x - myPos.x, pos.y - myPos.y) > CROWD_CAPTURE_RANGE + 0.25) {
-        continue;
+    // Hit the displayed body, then check range. Filtering by range first could
+    // silently redirect a tap to a different person in a packed group.
+    const me = pub.actors.find(a => a.actorId === priv.myActorId);
+    if (!me) return;
+    let closest: PublicCrowdActor | undefined;
+    let best = .55;
+    for (const actor of pub.actors) {
+      if (actor.kind !== "guest") continue;
+      const pos = interpRef.current.get(actor.actorId) ?? actor;
+      const distance = Math.hypot(pos.x - worldX, (pos.y - .38 - worldY) * .8);
+      if (distance < best) {
+        best = distance;
+        closest = actor;
       }
-      bestClickDist = clickDist;
-      bestId = a.actorId;
     }
-
-    if (bestId) {
-      onClickCaptureTarget(bestId);
+    if (!closest) return;
+    if (Math.hypot(closest.x - me.x, closest.y - me.y) > CROWD_CAPTURE_RANGE) {
+      onOutOfRange?.();
+      return;
     }
+    onClickCaptureTarget(closest.actorId);
   };
 
   return (
     <canvas
       ref={canvasRef}
-      onPointerDown={handleCanvasPointerDown}
+      onClick={handleCapture}
+      aria-label={`${publicState.venueName}. ${onClickCaptureTarget ? "Tap a nearby guest to capture." : "Crowd map."}`}
       style={{ touchAction: "none" }}
-      className="h-full w-full cursor-crosshair select-none rounded-2xl border-2 border-oat-300 shadow-cozy"
+      className={`block h-full w-full select-none rounded-xl border border-[#a48d69] ${onClickCaptureTarget ? "cursor-crosshair" : ""}`}
     />
   );
 }

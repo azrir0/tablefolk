@@ -471,3 +471,260 @@ button[aria-label="Send chat message"], button[aria-label="Close chat"] {
     repeating-linear-gradient(0deg, #f6d8a306 0 2px, transparent 2px 9px),
     repeating-linear-gradient(0deg, #2c1b16 0 2px, #734c3430 2px 41px, #f6d8a31a 41px 42px);
 }
+
+/* Family Style. Reserve the centre for six ingredients, regardless of ticket size. */
+[data-tabletop="true"] {
+  --lane: clamp(54px, 16vw, 140px);
+  --rim: calc(var(--lane) + 6px);
+  min-height: max-content;
+  flex: 1 0 auto;
+  padding-block: 8px;
+  gap: 4px;
+}
+[data-tabletop="true"][data-lanes="false"] { --rim: 8px; }
+[data-pass-edge] { width: var(--lane); }
+[data-pass-edge] .bistro-request { overflow-wrap: anywhere; }
+.chef-plate-wrap, .chef-tools { padding: 0 var(--rim); }
+[data-tabletop] [data-tour="bp-ticket"] { padding: 8px 10px; border-radius: 20px; }
+.chef-surface {
+  margin-inline: var(--rim);
+  flex: 1 0 252px;
+  min-height: 252px;
+  container-type: inline-size;
+}
+.chef-token { width: 32%; max-width: 122px; }
+.chef-token > * { max-width: 100%; white-space: nowrap; }
+.chef-token > :first-child { justify-content: center; min-height: 16px; }
+.chef-token > :last-child { overflow: hidden; text-overflow: ellipsis; }
+.chef-token:focus-visible { outline-offset: 0; border-radius: var(--radius-control); }
+.chef-tools { align-items: center; }
+.chef-tools > :nth-child(2) { flex: 1; }
+.chef-shouts button { min-height: 34px; }
+.chef-actions { display: grid; gap: 8px; width: min(340px,100%); background: var(--paper); padding: 16px; border-radius: 18px; }
+.chef-actions h2 { margin: 4px 0 10px; }
+.chef-actions button, .chef-tap-prep { min-height: 44px; padding: 6px 12px; background: #efe4cf; color: var(--ink); border-radius: 10px; font-weight: 800; font-size: 14px; overflow-wrap: anywhere; }
+.chef-actions [data-action="plate"], .chef-actions [data-action="prep"] { background: var(--action); color: white; }
+.chef-actions [data-action="compost"] { color: var(--danger); background: #f6e2d9; }
+.chef-actions button:disabled { opacity: .55; }
+.chef-tap-prep { width: 100%; margin-top: 10px; }
+@media (max-width: 810px), (max-height: 540px) {
+  .chef-tools { padding-inline: 8px; gap: 4px; }
+  .chef-tools > :not(:nth-child(2)) { padding: 5px 8px; gap: 5px; }
+  .chef-tools > :nth-child(2) > div { white-space: nowrap; padding-inline: 5px; }
+  .chef-tools > div span, .chef-tools > :not(:nth-child(2)) > div > div + div { display: none; }
+  .chef-tools > :not(:nth-child(2)) > span { display: flex; width: 24px; height: 24px; }
+  [data-pass-edge] { bottom: 54px; border-bottom: 1px solid #98663855; padding: 5px; }
+  .chef-surface { flex-basis: 200px; min-height: 200px; }
+  .chef-disc { width: 54px; height: 54px; }
+  .chef-name { padding-inline: 4px; }
+}
+@media (max-width: 639px) {
+  [data-tabletop] [data-tour="bp-ticket"] { border-width: 2px; padding: 6px; border-radius: 15px; }
+  .chef-plate-wrap [data-tour="bp-ticket"] > .flex:first-of-type { gap: 4px; }
+  .chef-plate-wrap [data-tour="bp-ticket"] .font-display { white-space: normal; overflow-wrap: anywhere; line-height: 1.12; }
+  .chef-recipe { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; }
+  .chef-recipe button { padding: 3px; border-radius: 11px; gap: 3px; justify-content: center; flex-wrap: wrap; }
+  .chef-recipe button > div { min-width: 0; text-align: center; overflow-wrap: anywhere; }
+  .chef-recipe button > div > div + div { font-size: 9.5px; }
+  .chef-shouts { padding: 5px; gap: 4px; }
+  .chef-shouts button { padding: 4px 7px; flex-grow: 1; }
+  [data-pass-edge] > :last-child { padding: 6px 0; overflow-wrap: anywhere; }
+  [data-pass-edge] > :last-child span { letter-spacing: 0; }
+}
+@media (max-width: 365px) {
+  [data-tour="bp-hud"] .game-stamp { display: none; }
+  [data-tour="bp-hud"] > div:first-child .font-display { white-space: nowrap; }
+  .chef-plate-wrap [data-tour="bp-ticket"] .w-28 { width: 100%; }
+  .chef-plate-wrap [data-tour="bp-ticket"] > div > div:first-child > .rounded-full { display: none; }
+  .chef-tools > :not(:nth-child(2)) { padding-inline: 5px; gap: 3px; }
+  .chef-tools > :nth-child(2) svg { display: none; }
+}
+@container (max-width: 230px) {
+  .chef-disc { width: 47px; height: 47px; }
+  .chef-disc > span { font-size: 24px; }
+  .chef-token > :first-child > span { padding-inline: 3px; letter-spacing: 0; }
+}
+@media (max-height: 540px) {
+  [data-tabletop="true"] { --lane: clamp(66px,13vw,112px); gap: 2px; padding-block: 4px; }
+  [data-pass-edge] { bottom: 45px; }
+  .chef-surface { flex-basis: 146px; min-height: 146px; }
+  .chef-token { flex-flow: row wrap; justify-content: center; column-gap: 3px; max-width: 135px; }
+  .chef-token > :first-child { margin: 0; width: 100%; }
+  .chef-disc { height: 38px; width: 38px; }
+  .chef-disc > span { font-size: 20px; }
+  .chef-name { max-width: calc(100% - 44px); padding-inline: 3px; }
+  .chef-shouts { flex-wrap: nowrap; overflow-x: auto; }
+  .chef-shouts > * { flex: none; }
+  [data-tabletop] [data-tour="bp-ticket"] { padding: 4px 8px; border-radius: 14px; }
+  [data-tabletop] .chef-recipe button { min-height: 29px; padding: 1px 6px; }
+  .chef-tools > :not(:nth-child(2)) { padding-block: 3px; }
+  .chef-pad { padding: 8px 12px; }
+  .chef-pad [data-gesture] { height: clamp(148px, 100dvh - 170px, 224px); margin-top: 4px; }
+  .chef-progress, .chef-tap-prep { margin-top: 4px; }
+  .chef-tap-prep { min-height: 36px; }
+}
+
+/* Crowd Hunt keeps round information out of the playable area. */
+.crowd-round { display: none; }
+.crowd-venue { color: #d0dee8; font-size: 12px; white-space: nowrap; }
+.crowd-role {
+  display: flex; align-items: center; gap: 10px; color: #f8edd6;
+  font-size: 13px; font-weight: 700; padding-inline: 3px;
+}
+.crowd-role strong { display: inline-flex; gap: 6px; align-items: center; color: #96e0b3; }
+.crowd-role svg { width: 17px; height: 17px; }
+.crowd-role[data-role="seeker"] strong { color: #ffce79; }
+.crowd-role[data-role="jailed"] strong { color: #ffa68b; }
+.crowd-role b { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; }
+.crowd-reveal { background: var(--paper); padding: 8px; border-radius: 12px; text-align: center; }
+.crowd-notice { top: 25%; width: max-content; max-width: calc(100% - 32px); text-align: center; }
+.crowd-scores { min-width: 0; overflow-x: auto; }
+.crowd-scores > div { display: flex; min-width: 60px; flex: 1 0 auto; max-width: 105px; }
+.crowd-actions { flex: none; }
+.crowd-actions button { min-height: 44px; touch-action: manipulation; font-size: 13px; }
+.crowd-actions button[aria-keyshortcuts="Shift"] { touch-action: none; user-select: none; }
+.crowd-actions button:disabled { filter: grayscale(.35); opacity: .65; }
+.crowd-actions > div { display: flex; gap: 6px; }
+.crowd-activities { display: flex; align-items: center; gap: 4px; }
+.crowd-activities button { min-width: 40px; padding-inline: 7px; font-size: 12px; }
+.crowd-activities button[aria-pressed="true"] { background: var(--pine); color: white; }
+.strike-count { display: none; }
+[data-tour="ch-controls"] { padding: 7px 10px; position: relative; }
+[data-tour="ch-controls"] > :first-child { min-width: 0; }
+[data-tour="ch-controls"] [aria-label="Move joystick"] { user-select: none; }
+@media (max-width: 1120px) {
+  .crowd-hints { display: none; }
+  .crowd-venue > span { display: none; }
+}
+@media (max-width: 960px) {
+  [data-tour="ch-hud"] { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px; padding: 5px 8px; }
+  [data-tour="ch-hud"] > :nth-child(2) { grid-row: 2; grid-column: 1/-1; justify-content: space-between; flex-wrap: nowrap; gap: 3px; }
+  .crowd-venue > span { display: inline; }
+}
+@media (max-width: 680px), (max-height: 540px) {
+  .crowd-venue { display: none; }
+  .crowd-round { display: inline; }
+  .crowd-role { font-size: 12px; gap: 6px; }
+  .crowd-role svg { width: 14px; height: 14px; }
+  .crowd-scores { display: none; }
+  .crowd-actions button { padding-inline: 10px; }
+  [data-tour="ch-strikes"] > :not(.strike-count) { display: none; }
+  [data-tour="ch-strikes"] .strike-count { display: inline; font-size: 11px; font-weight: 800; }
+  [data-tour="ch-hud"] > :nth-child(2) > div { padding-inline: 7px; white-space: nowrap; }
+}
+@media (max-width: 559px), (max-width: 639px) and (min-height: 541px) {
+  [data-tour="ch-controls"]:has(.crowd-activities) { padding-bottom: 53px; }
+  .crowd-activities { position: absolute; bottom: 7px; left: 9px; right: 9px; }
+  .crowd-activities button { flex: 1; min-height: 39px; }
+  .crowd-actions button[aria-keyshortcuts="E Space"] { min-width: 94px; }
+}
+@media (max-width: 365px) {
+  [data-tour="ch-hud"] .game-stamp, .crowd-role svg { display: none; }
+  [data-tour="ch-hud"] > :last-child { gap: 4px; }
+  [data-tour="ch-hud"] > :first-child .font-display { white-space: nowrap; font-size: 13px; }
+  .crowd-actions button { padding-inline: 7px; }
+  [data-tour="ch-controls"] { padding-inline: 6px; }
+  .crowd-role { font-size: 11px; }
+}
+@media (min-width: 560px) and (max-height: 540px) {
+  [data-tour="ch-hud"] { display: flex; flex-wrap: nowrap; padding: 4px 7px; }
+  [data-tour="ch-controls"] { padding-block: 3px; }
+  .crowd-reveal { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .crowd-reveal h2 { font-size: 14px; }
+}
+@media (min-width: 560px) and (max-width: 640px) and (max-height: 540px) {
+  [data-tour="bp-hud"], [data-tour="srush-hud"] { display: flex; flex-wrap: nowrap; }
+  [data-tour="bp-hud"] .game-stamp, .chef-wave-name { display: none; }
+  [data-tour="bp-hud"] > :nth-child(2), [data-tour="srush-hud"] > :nth-child(2) { gap: 4px; flex-wrap: nowrap; }
+  .crowd-actions button { padding-inline: 6px; }
+}
+
+/* One stationary set of shouts keeps both thumbs on the game. */
+[data-tour="srush-controls"] [aria-keyshortcuts="E"] { touch-action: none; user-select: none; }
+[data-tour="srush-shouts"] .shout-compact { display: none; }
+[data-tour="srush-shouts"] button { white-space: nowrap; }
+@media (max-width: 1199px), (max-height: 540px) {
+  [data-tour="srush-shouts"] { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); width: 100%; overflow: visible; }
+  [data-tour="srush-shouts"] > svg, [data-tour="srush-shouts"] button > span:first-child { display: none; }
+  [data-tour="srush-shouts"] button { padding-inline: 2px; font-size: 11px; border-radius: 10px; min-height: 36px; }
+}
+@media (max-width: 760px), (max-height: 540px) {
+  [data-tour="srush-shouts"] { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (max-width: 370px), (min-width: 761px) and (max-width: 880px), (max-height: 540px) {
+  [data-tour="srush-shouts"] .shout-label { display: none; }
+  [data-tour="srush-shouts"] .shout-compact { display: inline; }
+}
+@media (max-height: 540px) {
+  [data-tour="srush-shouts"] button { font-size: 10px; min-height: 32px; }
+  [data-tour="srush-controls"] > div:nth-child(2) button { font-size: 11px; }
+  [data-tour="srush-controls"] > div:nth-child(2) button:nth-child(2) svg { display: none; }
+}
+@media (max-width: 560px) and (max-height: 540px) {
+  main:has([data-tour="srush-kitchen"]) { flex-direction: column; }
+  [data-tour="srush-controls"] { height: auto; width: 100%; display: grid; grid-template-columns: auto 1fr; }
+  [data-tour="srush-controls"] > div:nth-child(2) { display: flex; }
+  [data-tour="srush-controls"] > div:nth-child(2) button { flex: 1; }
+  [data-tour="srush-shouts"] { grid-template-columns: repeat(6,minmax(0,1fr)); }
+  [data-tour="srush-shouts"] .kitchen-mark { display: none; }
+  .kitchen-preview { width: 100%; max-height: 104px; }
+}
+.game-chat { overflow-wrap: anywhere; max-width: calc(100vw - 24px); }
+.game-chat > :is(:first-child, form, .overflow-x-auto) { flex: none; }
+.game-chat :is(button, input) { min-height: 36px; }
+.game-chat button[aria-label] { min-width: 36px; }
+.game-chat [role="log"] { overscroll-behavior: contain; }
+@media (max-height: 430px) {
+  .game-chat.kitchen-chat { top: auto; bottom: 10px; max-height: calc(100dvh - 20px); }
+  .game-chat > :is(:first-child, form, .overflow-x-auto) { padding-block: 3px; }
+}
+
+@media (max-width: 400px) {
+  .chef-wave-name { display: none; }
+  [data-tour="bp-hud"] > :last-child { gap: 4px; }
+  [data-tour="bp-hud"] > :last-child > button { min-width: 32px; padding-inline: 4px; }
+  [data-tour="bp-hud"] > :nth-child(2) { gap: 3px; }
+  [data-tour="bp-hud"] > :nth-child(2) > div { padding-inline: 5px; }
+}
+@media (max-height: 380px) and (min-width: 560px) {
+  .chef-plate-wrap [data-tour="bp-ticket"] { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .chef-plate-wrap [data-tour="bp-ticket"] > div:first-child { flex: 1; min-width: 0; }
+  .chef-plate-wrap .chef-recipe { margin: 0; flex-wrap: nowrap; }
+  .chef-plate-wrap .chef-recipe button { flex-direction: column; padding: 2px 3px; gap: 1px; border-radius: 9px; }
+  .chef-plate-wrap .chef-recipe button > span { font-size: 12px; }
+  .chef-plate-wrap [data-tour="bp-ticket"] .w-28 { width: 100%; }
+  .chef-shouts button { min-height: 32px; }
+  .chef-shouts { padding-block: 2px; }
+}
+@media (min-width: 560px) and (max-height: 355px) {
+  main:has([data-tabletop="true"]) { padding-block: 2px; }
+  main > div:has(> [data-tabletop="true"]) { gap: 2px; }
+  .chef-surface { min-height: 120px; flex-basis: 120px; }
+  .chef-disc { height: 34px; width: 34px; }
+  .chef-shouts { flex-shrink: 0; }
+}
+.crowd-reveal { flex: none; }
+.crowd-reveal strong { display: flex; gap: 5px; align-items: center; justify-content: center; color: var(--ink-soft); font-size: 12px; }
+.crowd-reveal h2 { font-family: var(--book); font-size: 17px; font-weight: 700; }
+.crowd-reveal ul { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; margin-top: 7px; }
+.crowd-reveal li { display: flex; align-items: center; gap: 7px; padding: 5px 9px; font-size: 12px; font-weight: 700; background: #efe5d5; border-radius: 8px; }
+.crowd-reveal li[data-me="true"] { background: #d9efdd; color: var(--pine); }
+.crowd-reveal li span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; text-align: left; flex: 1; }
+.crowd-reveal small { font-size: 11px; }
+.crowd-reveal li b { font-variant-numeric: tabular-nums; }
+.crowd-match .crowd-results { right: 16px; top: 105px; bottom: auto; }
+@media (max-width: 940px) {
+  .crowd-reveal ul { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .crowd-reveal { overflow-y: auto; max-height: 48%; }
+  .crowd-reveal li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 0 4px; }
+  .crowd-reveal li small { text-align: left; grid-column: 1; }
+  .crowd-reveal li b { grid-column: 2; grid-row: 1 / 3; }
+}
+@media (max-height: 540px) and (min-width: 640px) {
+  .crowd-arena:has(.crowd-reveal) { flex-direction: row; }
+  .crowd-reveal { display: block; width: 35%; max-height: 100%; overflow: auto; }
+  .crowd-reveal ul { grid-template-columns: 1fr; }
+  .crowd-reveal li { display: flex; gap: 6px; }
+  .crowd-reveal h2 { font-size: 14px; }
+  .crowd-match .crowd-results { top: 57px; left: 14px; right: auto; }
+}

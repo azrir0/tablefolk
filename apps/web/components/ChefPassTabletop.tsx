@@ -25,6 +25,7 @@ import {
 } from "@tablefolk/game-bistro-pass";
 import { KitchenMark } from "./KitchenArt";
 import { ChefPassPrepPad, getPrepGestureKind } from "./ChefPassPrepPad";
+import { Dialog } from "./Dialog";
 import { soundEngine } from "@/lib/sound";
 
 type DropZoneId = "left" | "right" | "plate" | "prep" | "compost";
@@ -77,18 +78,8 @@ export interface ChefPassTabletopProps {
   onNotice: (text: string, tone?: "good" | "warn" | "info") => void;
 }
 
-// Organic spread anchor points across the open center oak tabletop (between pass edges,
-// below the serving plate, above the bottom Prep Board / Compost Crock row)
-const TABLE_SPOTS: ReadonlyArray<{ x: number; y: number }> = [
-  { x: 35, y: 55 },
-  { x: 50, y: 54 },
-  { x: 65, y: 55 },
-  { x: 38, y: 71 },
-  { x: 52, y: 72 },
-  { x: 64, y: 71 },
-  { x: 43, y: 63 },
-  { x: 58, y: 63 },
-];
+// Positions are relative to the free surface between the ticket, lanes and tools.
+const TABLE_SPOTS = [25, 75].flatMap(y => [100 / 6, 50, 500 / 6].map(x => ({ x, y })));
 
 function hashString(input: string): number {
   let h = 2166136261;
@@ -172,12 +163,18 @@ export function ChefPassTabletop({
   const [poses, setPoses] = useState<Record<string, TableItemPose>>({});
   const [drag, setDrag] = useState<ActiveDragState | null>(null);
   const [prepItemId, setPrepItemId] = useState<string | null>(null);
-  const [nudgeItemId, setNudgeItemId] = useState<string | null>(null);
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const menuItem = myPlayer.counter.find(item => item.id === menuId);
   const [ghosts, setGhosts] = useState<FlyingGhost[]>([]);
 
   const dragSamplesRef = useRef<Array<{ x: number; y: number; t: number }>>([]);
-  const dragStartTimeRef = useRef<number>(0);
+
   const ghostIdRef = useRef(1);
+
+  useEffect(() => {
+    if (!canPlay || !menuItem) setMenuId(null);
+    if (!canPlay || (drag && !myPlayer.counter.some(item => item.id === drag.itemId))) setDrag(null);
+  }, [canPlay, menuItem, drag, myPlayer.counter]);
 
   const activePrepItem = useMemo(
     () => (prepItemId ? myPlayer.counter.find((c) => c.id === prepItemId) ?? null : null),
@@ -236,15 +233,12 @@ export function ChefPassTabletop({
           }
         }
 
-        const jitterX = ((h % 7) - 3) * 0.85;
-        const jitterY = (((h >> 3) % 7) - 3) * 0.7;
-        const rotDeg = ((h >> 6) % 13) - 6;
-        const targetX = Math.max(28, Math.min(72, bestSpot.x + jitterX));
-        const targetY = Math.max(50, Math.min(76, bestSpot.y + jitterY));
+        const rotDeg = (h % 7) - 3;
+        const { x: targetX, y: targetY } = bestSpot;
 
         const from = arrivalDirections.get(item.id) ?? "chute";
-        const entryFromX = from === "left" ? 8 : from === "right" ? 92 : targetX;
-        const entryFromY = from === "chute" ? Math.max(38, targetY - 12) : targetY;
+        const entryFromX = from === "left" ? -8 : from === "right" ? 108 : targetX;
+        const entryFromY = from === "chute" ? targetY - 12 : targetY;
 
         next[item.id] = {
           xPct: targetX,
@@ -394,16 +388,14 @@ export function ChefPassTabletop({
     e: React.PointerEvent<HTMLDivElement>,
     item: CounterItem
   ) => {
-    if (!canPlay) return;
+    if (!canPlay || drag || !e.isPrimary) return;
     if (e.button !== 0 && e.pointerType === "mouse") return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
 
     const now = performance.now();
-    dragStartTimeRef.current = now;
     dragSamplesRef.current = [{ x: e.clientX, y: e.clientY, t: now }];
-    setNudgeItemId(null);
     setDrag({
       itemId: item.id,
       pointerId: e.pointerId,
@@ -453,34 +445,16 @@ export function ChefPassTabletop({
     e: React.PointerEvent<HTMLDivElement>,
     item: CounterItem
   ) => {
-    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (!drag || drag.pointerId !== e.pointerId || !canPlay) return;
     e.preventDefault();
     const currentDrag = drag;
     setDrag(null);
 
     const pose = poses[item.id] ?? { xPct: 50, yPct: 62, rotDeg: 0 };
     const selfStatus = privateState?.selfItemStatus[item.id] ?? "other";
-    const meta = INGREDIENT_CATALOG[item.ingredientId];
-    const duration = performance.now() - dragStartTimeRef.current;
-
-    // 1. Quick Tap on an item
-    if (!currentDrag.moved && duration < 320) {
-      if (!item.prepped && selfStatus === "needs_prep") {
-        setPrepItemId(item.id);
-        return;
-      }
-      // Show a crisp non-intrusive visual hint guiding the player to drag/flick
-      setNudgeItemId(item.id);
-      setTimeout(() => {
-        setNudgeItemId((cur) => (cur === item.id ? null : cur));
-      }, 1500);
-      if (selfStatus === "plate_ready") {
-        onNotice(`Drag ${meta.name} up onto your Serving Plate!`, "info");
-      } else if (!item.prepped && publicState.wave >= 2) {
-        onNotice(`Flick ← / → to pass, or drop on Prep Board to ${meta.prepVerb}!`, "info");
-      } else {
-        onNotice(`Flick ${meta.name} ← Left or Right → across the table!`, "info");
-      }
+    if (!currentDrag.moved) {
+      if (!item.prepped && selfStatus === "needs_prep") setPrepItemId(item.id);
+      else setMenuId(item.id);
       return;
     }
 
@@ -498,7 +472,7 @@ export function ChefPassTabletop({
     if (samples.length >= 2) {
       const first = samples[0]!;
       const last = samples[samples.length - 1]!;
-      const dt = Math.max(10, last.t - first.t);
+      const dt = Math.max(10, performance.now() - first.t);
       vx = (last.x - first.x) / dt;
       vy = (last.y - first.y) / dt;
     }
@@ -531,22 +505,23 @@ export function ChefPassTabletop({
       return;
     }
 
-    // 4. Otherwise let the item rest freely at its new spot on the wooden tabletop!
-    const tableRect = tableRef.current?.getBoundingClientRect();
-    if (tableRect && tableRect.width > 0 && tableRect.height > 0) {
-      const nextXPct = pose.xPct + (currentDrag.dx / tableRect.width) * 100;
-      const nextYPct = pose.yPct + (currentDrag.dy / tableRect.height) * 100;
-      const clampedX = Math.max(28, Math.min(72, nextXPct));
-      const clampedY = Math.max(48, Math.min(79, nextYPct));
-      setPoses((prev) => ({
-        ...prev,
-        [item.id]: {
-          xPct: clampedX,
-          yPct: clampedY,
-          rotDeg: Math.max(-10, Math.min(10, pose.rotDeg + currentDrag.tiltDeg * 0.3)),
-        },
-      }));
-    }
+    // Snap to a free place, or swap positions. Never bury another ingredient.
+    const rect = tableRef.current?.getBoundingClientRect();
+    if (!rect?.width || !rect.height) return;
+    const x = pose.xPct + currentDrag.dx * 100 / rect.width;
+    const y = pose.yPct + currentDrag.dy * 100 / rect.height;
+    const distance = (spot: typeof TABLE_SPOTS[number]) => Math.hypot(spot.x - x, spot.y - y);
+    const dest = TABLE_SPOTS.reduce((best, spot) => distance(spot) < distance(best) ? spot : best);
+    setPoses(prev => {
+      const next = { ...prev };
+      for (const [id, other] of Object.entries(prev)) {
+        if (other.xPct === dest.x && other.yPct === dest.y) {
+          next[id] = { ...other, xPct: pose.xPct, yPct: pose.yPct };
+        }
+      }
+      next[item.id] = { ...pose, xPct: dest.x, yPct: dest.y };
+      return next;
+    });
   };
 
   const handlePlateSlotTap = (
@@ -555,25 +530,16 @@ export function ChefPassTabletop({
     requiresPrep: boolean
   ) => {
     if (!canPlay || filled) return;
-    const rawMatch = myPlayer.counter.find(
-      (c) => c.ingredientId === ingredientId && requiresPrep && !c.prepped
+    const match = myPlayer.counter.find(c =>
+      c.ingredientId === ingredientId && (!requiresPrep || c.prepped)
     );
-    if (rawMatch) {
-      setPrepItemId(rawMatch.id);
+    if (match) {
+      executeZoneAction(match, "plate", poses[match.id] ?? { xPct: 50, yPct: 50, rotDeg: 0 });
       return;
     }
-    const readyMatch = myPlayer.counter.find(
-      (c) => c.ingredientId === ingredientId && (!requiresPrep || c.prepped)
-    );
-    if (readyMatch) {
-      setNudgeItemId(readyMatch.id);
-      setTimeout(() => {
-        setNudgeItemId((cur) => (cur === readyMatch.id ? null : cur));
-      }, 1500);
-      onNotice(
-        `You have ${INGREDIENT_CATALOG[ingredientId].name} on your table — drag it up onto the plate!`,
-        "info"
-      );
+    const raw = myPlayer.counter.find(c => c.ingredientId === ingredientId && !c.prepped);
+    if (raw) {
+      setPrepItemId(raw.id);
       return;
     }
     onAction({ type: "SHOUT", shoutKey: "need_ingredient", ingredientId });
@@ -609,6 +575,7 @@ export function ChefPassTabletop({
     return (
       <div
         ref={isLeft ? leftZoneRef : rightZoneRef}
+        data-pass-edge={direction}
         data-tour={isLeft ? "bp-pass" : undefined}
         data-request={canSupply && !lane.isCounterFull ? "available" : undefined}
         className={`absolute inset-y-0 z-10 flex w-[68px] flex-col justify-between p-1.5 transition-all duration-150 sm:w-[122px] sm:p-2.5 lg:w-[148px] short:w-[96px] short:p-1.5 ${
@@ -740,10 +707,9 @@ export function ChefPassTabletop({
 
   return (
     <section
-      ref={tableRef}
       data-tour="bp-counter"
       data-tabletop="true"
-      style={{ touchAction: "none" }}
+      data-lanes={Boolean(leftLane || rightLane)}
       className="relative flex min-h-[385px] flex-1 select-none flex-col justify-between overflow-hidden rounded-3xl border-y-4 border-x-2 border-[#9B6B3D] bg-[linear-gradient(180deg,#EDD6B3_0%,#E2C294_46%,#D6AF7B_100%)] shadow-cozy sm:min-h-[430px] short:min-h-[275px] short:rounded-2xl"
     >
       {/* Sunlit Oak Woodgrain Planks + Warm Overhead Lighting */}
@@ -762,7 +728,7 @@ export function ChefPassTabletop({
 
       {/* ================= TOP-CENTER: CERAMIC SERVING PLATE ================= */}
       <div
-        className={`relative z-10 flex justify-center pt-2.5 sm:pt-3 short:pt-1.5 ${
+        className={`chef-plate-wrap relative z-10 flex justify-center pt-2.5 sm:pt-3 short:pt-1.5 ${
           leftLane || rightLane
             ? "px-[74px] sm:px-[132px] lg:px-[160px] short:px-[104px]"
             : "px-3 sm:px-4"
@@ -817,7 +783,7 @@ export function ChefPassTabletop({
                     {isSpectator ? `${firstName(myPlayer.displayName)}'s Plate` : "Your Plate"}
                   </span>
                 </div>
-                <div className="mt-0.5 h-1.5 w-28 overflow-hidden rounded-full bg-oat-200 sm:w-44 short:w-24">
+                <div className="mt-0.5 h-1.5 w-28 max-w-full overflow-hidden rounded-full bg-oat-200 sm:w-44 short:w-24">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${timerStyle.bar}`}
                     style={{ width: `${Math.round(orderRatio * 100)}%` }}
@@ -841,7 +807,7 @@ export function ChefPassTabletop({
           </div>
 
           {/* Recipe Ingredient Medallions Right on the Ceramic Plate */}
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 short:mt-1 short:gap-1">
+          <div className="chef-recipe mt-2 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 short:mt-1 short:gap-1">
             {order.slots.map((slot) => {
               const meta = INGREDIENT_CATALOG[slot.ingredientId];
               const haveReady =
@@ -872,7 +838,7 @@ export function ChefPassTabletop({
                     slot.filled
                       ? `${meta.name} plated!`
                       : haveReady
-                        ? `Drag ${meta.name} from your table onto this plate!`
+                        ? `Add ${meta.name} to your plate`
                         : haveRaw
                           ? `Tap to ${meta.prepVerb} ${meta.name}!`
                           : `Tap to shout "Need ${meta.name}!"`
@@ -902,7 +868,7 @@ export function ChefPassTabletop({
                       {slot.filled
                         ? "Plated ✓"
                         : haveReady
-                          ? "Drag here ↑"
+                          ? "Tap to plate"
                           : haveRaw
                             ? `${meta.prepVerb} first`
                             : slot.requiresPrep
@@ -923,9 +889,9 @@ export function ChefPassTabletop({
       </div>
 
       {/* ================= LOOSE PHYSICAL INGREDIENTS ON THE OAK TABLE ================= */}
-      <div className="pointer-events-none absolute inset-0 z-20">
+      <div ref={tableRef} className="chef-surface pointer-events-none relative z-20">
         {myPlayer.counter.length === 0 && (
-          <div className="absolute left-1/2 top-[62%] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-dashed border-[#8E5F34]/40 bg-oat-50/45 px-4 py-2 text-center text-xs font-bold text-espresso/70">
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-dashed border-[#8E5F34]/40 bg-oat-50/45 px-4 py-2 text-center text-xs font-bold text-espresso/70">
             Table clear — ingredients from the pantry &amp; teammates land here!
           </div>
         )}
@@ -934,7 +900,6 @@ export function ChefPassTabletop({
           const meta = INGREDIENT_CATALOG[item.ingredientId];
           const pose = poses[item.id] ?? { xPct: 50, yPct: 62, rotDeg: 0 };
           const isDragging = drag?.itemId === item.id;
-          const isNudged = nudgeItemId === item.id;
           const selfStatus = privateState?.selfItemStatus[item.id] ?? "other";
           const hint = privateState?.itemHints[item.id];
 
@@ -958,7 +923,7 @@ export function ChefPassTabletop({
           const dx = isDragging ? drag.dx : 0;
           const dy = isDragging ? drag.dy : 0;
           const rot = isDragging ? drag.tiltDeg : pose.rotDeg;
-          const scale = isDragging ? 1.15 : isNudged ? 1.09 : 1;
+          const scale = isDragging ? 1.1 : 1;
 
           const haloRing =
             selfStatus === "plate_ready"
@@ -975,7 +940,16 @@ export function ChefPassTabletop({
               onPointerDown={(e) => handleItemPointerDown(e, item)}
               onPointerMove={handleItemPointerMove}
               onPointerUp={(e) => handleItemPointerUp(e, item)}
-              onPointerCancel={(e) => handleItemPointerUp(e, item)}
+              onPointerCancel={e => { if (e.pointerId === drag?.pointerId) setDrag(null); }}
+              onLostPointerCapture={e => { if (e.pointerId === drag?.pointerId) setDrag(null); }}
+              onKeyDown={e => {
+                if (canPlay && !e.repeat && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  setMenuId(item.id);
+                }
+              }}
+              aria-haspopup="dialog"
+              aria-disabled={!canPlay}
               style={{
                 left: `${displayX}%`,
                 top: `${displayY}%`,
@@ -985,7 +959,7 @@ export function ChefPassTabletop({
                   : "left 340ms cubic-bezier(0.22,1,0.36,1), top 340ms cubic-bezier(0.22,1,0.36,1), transform 220ms cubic-bezier(0.22,1,0.36,1)",
                 touchAction: "none",
               }}
-              className={`pointer-events-auto absolute flex flex-col items-center ${
+              className={`chef-token pointer-events-auto absolute flex flex-col items-center ${
                 isDragging
                   ? "z-40 cursor-grabbing"
                   : canPlay
@@ -1039,7 +1013,7 @@ export function ChefPassTabletop({
 
               {/* Physical Circular Kitchen Dish / Ingredient Token on the Wood */}
               <div
-                className={`relative flex h-[64px] w-[64px] items-center justify-center rounded-full border-2 bg-gradient-to-b sm:h-[76px] sm:w-[76px] short:h-[58px] short:w-[58px] ${coasterTone(meta.tone)} ${haloRing}`}
+                className={`chef-disc relative flex h-[64px] w-[64px] items-center justify-center rounded-full border-2 bg-gradient-to-b sm:h-[76px] sm:w-[76px] short:h-[58px] short:w-[58px] ${coasterTone(meta.tone)} ${haloRing}`}
               >
                 <span className="text-3xl leading-none sm:text-4xl short:text-2xl">
                   <KitchenMark symbol={meta.emoji} />
@@ -1057,7 +1031,7 @@ export function ChefPassTabletop({
               </div>
 
               {/* Clean Tabletop Name Label */}
-              <div className="mt-0.5 max-w-[92px] truncate rounded-full border border-espresso/15 bg-oat-50/95 px-2 py-0.5 text-center text-[10px] font-extrabold leading-none text-espresso shadow-sm short:text-[9px]">
+              <div className="chef-name mt-0.5 max-w-[92px] truncate rounded-full border border-espresso/15 bg-oat-50/95 px-2 py-0.5 text-center text-[10px] font-extrabold leading-none text-espresso shadow-sm short:text-[9px]">
                 {item.prepped ? meta.preppedLabel : meta.name}
               </div>
 
@@ -1092,7 +1066,7 @@ export function ChefPassTabletop({
 
       {/* ================= BOTTOM TABLE CORNERS: PREP BOARD + STATUS + COMPOST ================= */}
       <div
-        className={`relative z-10 flex items-end justify-between gap-2 pb-2.5 sm:pb-3 short:pb-1.5 ${
+        className={`chef-tools relative z-10 flex items-end justify-between gap-2 pb-2.5 sm:pb-3 short:pb-1.5 ${
           leftLane || rightLane
             ? "px-[74px] sm:px-[132px] lg:px-[160px] short:px-[104px]"
             : "px-3 sm:px-4"
@@ -1143,18 +1117,18 @@ export function ChefPassTabletop({
           >
             {myPlayer.isCounterFull ? (
               <>
-                <AlertTriangle className="h-3 w-3" /> Table Full (6/6)!
+                <AlertTriangle className="h-3 w-3" /> Full · 6/6
               </>
             ) : (
               <>
                 <UtensilsCrossed className="h-3 w-3 text-terracotta-700" />
-                On Table: {myPlayer.counterCount}/{MAX_COUNTER_SLOTS}
+                Table {myPlayer.counterCount}/{MAX_COUNTER_SLOTS}
               </>
             )}
           </div>
           <span className="hidden items-center gap-1 text-[9.5px] font-bold text-espresso/80 md:inline-flex short:hidden">
             <Hand className="h-3 w-3" />
-            Drag to Plate · Flick ← / → to Pass · Drop raw on Prep Board
+            Drag to a station or tap an ingredient
           </span>
         </div>
 
@@ -1192,6 +1166,32 @@ export function ChefPassTabletop({
           </div>
         </div>
       </div>
+
+      {menuItem && canPlay && (
+        <Dialog label="Ingredient actions" onClose={() => setMenuId(null)}>
+          <div className="chef-actions">
+            <h2><KitchenMark symbol={INGREDIENT_CATALOG[menuItem.ingredientId].emoji} /> {INGREDIENT_CATALOG[menuItem.ingredientId].name}</h2>
+            {(["plate", "prep", "left", "right", "compost"] as const).map(zone => {
+              const lane = zone === "left" ? leftLane : zone === "right" ? rightLane : null;
+              if (zone === "plate" && privateState?.selfItemStatus[menuItem.id] !== "plate_ready") return null;
+              if (zone === "prep" && menuItem.prepped) return null;
+              if ((zone === "left" || zone === "right") && !lane) return null;
+              return (
+                <button key={zone} type="button" disabled={lane?.isCounterFull}
+                  data-action={zone}
+                  onClick={() => {
+                    setMenuId(null);
+                    executeZoneAction(menuItem, zone, poses[menuItem.id] ?? { xPct: 50, yPct: 50, rotDeg: 0 });
+                  }}>
+                  {lane ? `Pass ${zone} · ${lane.displayName}${lane.isCounterFull ? " (full)" : ""}`
+                    : zone === "plate" ? "Add to plate" : zone === "prep" ? "Open prep board" : "Compost"}
+                </button>
+              );
+            })}
+            <button type="button" onClick={() => setMenuId(null)}>Cancel</button>
+          </div>
+        </Dialog>
+      )}
 
       {/* ================= ACTIVE TACTILE PREP GESTURE PAD ================= */}
       {activePrepItem && canPlay && (
