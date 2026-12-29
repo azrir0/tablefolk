@@ -398,6 +398,9 @@ const Thumbstick = React.memo(function Thumbstick({ mode, disabled = false, onMo
     (emitZero = true) => {
       const wasActive = pointerIdRef.current !== null;
       pointerIdRef.current = null;
+      if (zoneRef.current) {
+        delete zoneRef.current.dataset.active;
+      }
       setActive(false);
       applyKnobVisual(0, 0, 0, 0);
       if (ringRef.current) {
@@ -417,16 +420,25 @@ const Thumbstick = React.memo(function Thumbstick({ mode, disabled = false, onMo
     }
   }, [disabled, resetStick]);
 
-  // Reset cleanly on mode switch, blur, tab switch, or unmount
+  // Reset cleanly on mode switch, blur, tab switch, global pointer end, or unmount
   useEffect(() => {
     const onBlur = () => resetStick(true);
     const onVisibility = () => {
       if (document.visibilityState === "hidden") resetStick(true);
     };
+    const onWindowPointerEnd = (e: PointerEvent) => {
+      if (pointerIdRef.current !== null && pointerIdRef.current === e.pointerId) {
+        resetStick(true);
+      }
+    };
     window.addEventListener("blur", onBlur);
+    window.addEventListener("pointerup", onWindowPointerEnd, true);
+    window.addEventListener("pointercancel", onWindowPointerEnd, true);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("pointerup", onWindowPointerEnd, true);
+      window.removeEventListener("pointercancel", onWindowPointerEnd, true);
       document.removeEventListener("visibilitychange", onVisibility);
       if (pointerIdRef.current !== null) {
         pointerIdRef.current = null;
@@ -447,7 +459,7 @@ const Thumbstick = React.memo(function Thumbstick({ mode, disabled = false, onMo
     const ky = Math.sin(angle) * clamped;
 
     const ratio = maxR > 0 ? clamped / maxR : 0;
-    const deadzone = 0.08;
+    const deadzone = 0.05;
     if (ratio <= deadzone) {
       applyKnobVisual(kx, ky, 0, 0);
       onMoveRef.current(0, 0);
@@ -464,15 +476,24 @@ const Thumbstick = React.memo(function Thumbstick({ mode, disabled = false, onMo
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (disabled) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    if (pointerIdRef.current !== null) return;
 
     const el = zoneRef.current;
     if (!el) return;
+
+    // Recover automatically if an older pointer was dropped by mobile OS without firing pointerup
+    if (pointerIdRef.current !== null && pointerIdRef.current !== e.pointerId) {
+      if (!e.isPrimary) return;
+      resetStick(false);
+    }
 
     e.preventDefault();
     e.stopPropagation();
 
     pointerIdRef.current = e.pointerId;
+    // Set data-active synchronously BEFORE moving knob/ring so CSS `transition: none` applies on frame 0!
+    el.dataset.active = "true";
+    setActive(true);
+
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -480,7 +501,6 @@ const Thumbstick = React.memo(function Thumbstick({ mode, disabled = false, onMo
     }
 
     const rect = el.getBoundingClientRect();
-    setActive(true);
 
     if (mode === "portrait") {
       const cx = rect.left + rect.width / 2;

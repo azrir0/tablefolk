@@ -74,8 +74,10 @@ export function mountCafeEngine(
     scene: [scene],
   });
 
+  let targetMaxFps = initialFps;
   const applyMaxFps = (fps: number) => {
     const safeFps = Math.max(30, Math.min(120, Math.round(fps || 120)));
+    targetMaxFps = safeFps;
     const loop = game.loop as Phaser.Core.TimeStep & {
       _limitRate?: number;
       _target?: number;
@@ -84,10 +86,12 @@ export function mountCafeEngine(
     loop.fpsLimit = safeFps;
     loop.targetFps = safeFps;
     loop._target = 1000 / safeFps;
-    // Slight 1.5ms tolerance prevents sub-ms RAF jitter on 60/90/120Hz panels from halving FPS
-    loop._limitRate = Math.max(0, 1000 / safeFps - 1.5);
+    // At 120 (Max), run truly uncapped (0ms limit) so native VSync never drops a frame;
+    // below 120, apply 1.5ms tolerance so RAF jitter doesn't halve 60/90Hz refresh rates.
+    loop._limitRate = safeFps >= 120 ? 0 : Math.max(0, 1000 / safeFps - 1.5);
   };
   applyMaxFps(initialFps);
+  game.events.once(Phaser.Core.Events.READY, () => applyMaxFps(targetMaxFps));
 
   let destroyed = false;
   let lastW = 0;

@@ -491,8 +491,8 @@ export class CozyCafeScene extends Phaser.Scene {
     this.callbacks?.onFrameRendered?.(performance.now());
     const dt = Math.min(deltaMs / 1000, 0.05);
 
-    // Framerate-independent camera follow smoothing (consistent across 30/60/120Hz displays)
-    const camAlpha = this.motion.matches ? 1 : 1 - Math.exp(-10 * dt);
+    // Framerate-independent camera follow smoothing (tight & crisp across 30/60/120Hz displays)
+    const camAlpha = this.motion.matches ? 1 : 1 - Math.exp(-16 * dt);
     this.cameras.main.setLerp(camAlpha, camAlpha);
 
     this.updateLocalMovement(dt);
@@ -570,7 +570,8 @@ export class CozyCafeScene extends Phaser.Scene {
       if (this.keys.S.isDown || this.keys.DOWN.isDown) inputY += 1;
     }
 
-    if (Math.hypot(this.joystickVec.x, this.joystickVec.y) > 0.12) {
+    // Single deadzone already applied by MobileGamePad — accept any non-zero joystick tilt cleanly
+    if (Math.hypot(this.joystickVec.x, this.joystickVec.y) > 0.02) {
       inputX = this.joystickVec.x;
       inputY = this.joystickVec.y;
     }
@@ -580,7 +581,7 @@ export class CozyCafeScene extends Phaser.Scene {
     let targetVx = 0;
     let targetVy = 0;
 
-    if (Math.hypot(inputX, inputY) > 0.05) {
+    if (Math.hypot(inputX, inputY) > 0.02) {
       // Direct WASD / joystick input
       this.walkPath = [];
       this.pathIndicator?.setVisible(false);
@@ -618,14 +619,14 @@ export class CozyCafeScene extends Phaser.Scene {
       }
     }
 
-    // Silky framerate-independent acceleration & deceleration damping
+    // Crisp framerate-independent acceleration & immediate deceleration (zero icy coasting!)
     const hasTarget = Math.hypot(targetVx, targetVy) > 1;
-    const responseRate = hasTarget ? 18 : 15;
+    const responseRate = hasTarget ? 28 : 32;
     const smoothAlpha = 1 - Math.exp(-responseRate * dt);
     this.localVel.x += (targetVx - this.localVel.x) * smoothAlpha;
     this.localVel.y += (targetVy - this.localVel.y) * smoothAlpha;
 
-    if (!hasTarget && Math.hypot(this.localVel.x, this.localVel.y) < 4) {
+    if (!hasTarget && Math.hypot(this.localVel.x, this.localVel.y) < 10) {
       this.localVel.x = 0;
       this.localVel.y = 0;
     }

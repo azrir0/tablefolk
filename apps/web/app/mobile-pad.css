@@ -116,14 +116,14 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Invisible expanded thumb-grab zone extending slightly above top border */
+/* Invisible expanded thumb-grab zone centered above top border (never steals stick/button touches) */
 .tf-mpad__resize-bar::before {
   content: "";
   position: absolute;
-  left: 14%;
-  right: 14%;
-  top: -12px;
-  bottom: -4px;
+  left: 26%;
+  right: 26%;
+  top: -10px;
+  bottom: 0;
 }
 
 .tf-mpad__resize-pill {

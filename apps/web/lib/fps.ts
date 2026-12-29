@@ -41,10 +41,11 @@ function isValidTargetFps(n: number): n is TargetFps {
 
 /**
  * Returns the minimum frame interval in milliseconds for frame pacing.
- * Subtracts 1.5 ms tolerance so minor RAF timestamp jitter on 60/90/120 Hz
- * displays never skips a valid vsync frame.
+ * At 120 FPS (Max), returns 0 so native VSync runs completely uncapped with zero jitter.
+ * Below 120 FPS, subtracts 1.5 ms tolerance so minor RAF timestamp jitter never skips a valid frame.
  */
 export function fpsToMinFrameMs(fps: TargetFps): number {
+  if (fps >= 120) return 0;
   return Math.max(0, 1000 / fps - 1.5);
 }
 

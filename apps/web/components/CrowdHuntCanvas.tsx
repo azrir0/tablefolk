@@ -98,6 +98,8 @@ interface InterpActorState {
   vx: number;
   vy: number;
   lastSnapAt: number;
+  wasLocalMoving: boolean;
+  stopGraceUntilMs: number;
   facing: Direction;
   isMoving: boolean;
   sprinting: boolean;
@@ -682,6 +684,8 @@ export function CrowdHuntCanvas({
                   vx: actor.vx,
                   vy: actor.vy,
                   lastSnapAt: now,
+                  wasLocalMoving: false,
+                  stopGraceUntilMs: 0,
                   facing: actor.facing,
                   isMoving: actor.isMoving,
                   sprinting: actor.sprinting,
@@ -709,16 +713,18 @@ export function CrowdHuntCanvas({
                   insideJail,
                 };
                 const errFromServer = Math.hypot(cur.serverX - cur.x, cur.serverY - cur.y);
-                if (errFromServer > 3.2) {
+                if (errFromServer > 3.5) {
                   // Teleport / jail transfer / round reset
                   cur.x = cur.serverX;
                   cur.y = cur.serverY;
+                  cur.wasLocalMoving = false;
+                  cur.stopGraceUntilMs = 0;
                   cur.facing = actor.facing;
                   cur.isMoving = actor.isMoving;
                   cur.sprinting = actor.sprinting;
                 } else {
                   const inputMag = Math.hypot(localInput.dx, localInput.dy);
-                  const localMoving = inputMag > 0.06;
+                  const localMoving = inputMag > 0.02;
                   if (localMoving) {
                     const canSprint =
                       localInput.sprint && !insideJail && priv.mySprintEnergy > 4;
@@ -741,6 +747,8 @@ export function CrowdHuntCanvas({
                     );
                     cur.x = moved.x;
                     cur.y = moved.y;
+                    cur.wasLocalMoving = true;
+                    cur.stopGraceUntilMs = 0;
                     cur.facing =
                       Math.abs(localInput.dx) >= Math.abs(localInput.dy)
                         ? localInput.dx > 0
@@ -752,28 +760,56 @@ export function CrowdHuntCanvas({
                     cur.isMoving = true;
                     cur.sprinting = canSprint;
 
-                    // Gentle server reconciliation (absorbs actor-separation bumps without rubber-banding)
+                    // RTT-aware directional reconciliation:
+                    // Never tug backward within normal RTT forward lead (up to ~1.85 tiles);
+                    // only softly trim perpendicular bump error (>0.45) or excessive longitudinal lag (>1.85).
                     const leadSec = Math.min(0.11, Math.max(0, (now - cur.lastSnapAt) / 1000));
                     const srvLeadX = cur.serverX + cur.vx * leadSec;
                     const srvLeadY = cur.serverY + cur.vy * leadSec;
-                    const drift = Math.hypot(srvLeadX - cur.x, srvLeadY - cur.y);
-                    if (drift > 0.48) {
-                      const pullRate = drift > 1.35 ? 10 : 4.5;
-                      const pullAlpha = 1 - Math.exp(-pullRate * dt);
-                      const nextX = cur.x + (srvLeadX - cur.x) * pullAlpha;
-                      const nextY = cur.y + (srvLeadY - cur.y) * pullAlpha;
+                    const ex = srvLeadX - cur.x;
+                    const ey = srvLeadY - cur.y;
+                    const dirX = localInput.dx / inputMag;
+                    const dirY = localInput.dy / inputMag;
+                    const parallel = ex * dirX + ey * dirY; // negative = server trails behind us (normal RTT!)
+                    const perpX = ex - parallel * dirX;
+                    const perpY = ey - parallel * dirY;
+                    const perpDist = Math.hypot(perpX, perpY);
+
+                    let corrX = 0;
+                    let corrY = 0;
+                    if (perpDist > 0.45) {
+                      const pAlpha = 1 - Math.exp(-3.5 * dt);
+                      corrX += perpX * pAlpha;
+                      corrY += perpY * pAlpha;
+                    }
+                    if (parallel < -1.85 || parallel > 0.65) {
+                      const lAlpha = 1 - Math.exp(-2.8 * dt);
+                      corrX += parallel * dirX * lAlpha;
+                      corrY += parallel * dirY * lAlpha;
+                    }
+                    if (corrX !== 0 || corrY !== 0) {
+                      const nextX = cur.x + corrX;
+                      const nextY = cur.y + corrY;
                       if (canCrowdActorOccupy(venue, nextX, nextY, moveOpts)) {
                         cur.x = nextX;
                         cur.y = nextY;
                       }
                     }
                   } else {
-                    // Stopped: smoothly settle onto exact authoritative server tile (blend spots & tasks)
-                    cur.x += (cur.serverX - cur.x) * stopAlpha;
-                    cur.y += (cur.serverY - cur.y) * stopAlpha;
-                    cur.facing = actor.facing;
-                    cur.isMoving = actor.isMoving;
-                    cur.sprinting = actor.sprinting;
+                    // Just stopped: hold a brief 320ms grace window so in-flight packets finish on the server
+                    // without yanking the character backwards and then sliding forward!
+                    if (cur.wasLocalMoving) {
+                      cur.wasLocalMoving = false;
+                      cur.stopGraceUntilMs = now + 280;
+                    }
+                    const inStopGrace = now < cur.stopGraceUntilMs && actor.activity === "none";
+                    if (!inStopGrace) {
+                      cur.x += (cur.serverX - cur.x) * stopAlpha;
+                      cur.y += (cur.serverY - cur.y) * stopAlpha;
+                    }
+                    cur.facing = inStopGrace ? cur.facing : actor.facing;
+                    cur.isMoving = false;
+                    cur.sprinting = false;
                   }
                 }
               } else {

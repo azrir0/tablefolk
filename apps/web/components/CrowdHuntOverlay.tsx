@@ -372,7 +372,7 @@ export function CrowdHuntOverlay({
     let dx = joyVecRef.current.dx;
     let dy = joyVecRef.current.dy;
 
-    if (Math.hypot(dx, dy) < 0.1) {
+    if (Math.hypot(dx, dy) < 0.01) {
       dx = 0;
       dy = 0;
       if (keys.has("KeyW") || keys.has("ArrowUp")) dy -= 1;
@@ -401,9 +401,12 @@ export function CrowdHuntOverlay({
       }
       const cur = localInputRef.current;
       const prev = lastSentMoveRef.current;
+      const isStopTransition =
+        cur.dx === 0 && cur.dy === 0 && (prev.dx !== 0 || prev.dy !== 0);
       if (
-        Math.abs(prev.dx - cur.dx) <= 0.03 &&
-        Math.abs(prev.dy - cur.dy) <= 0.03 &&
+        !isStopTransition &&
+        Math.abs(prev.dx - cur.dx) <= 0.025 &&
+        Math.abs(prev.dy - cur.dy) <= 0.025 &&
         prev.sprint === cur.sprint
       ) {
         return;
@@ -421,8 +424,8 @@ export function CrowdHuntOverlay({
     const prev = lastSentMoveRef.current;
     const prevMag = Math.hypot(prev.dx, prev.dy);
     const curMag = Math.hypot(dx, dy);
-    const isMovingNow = curMag > 0.06;
-    const wasMoving = prevMag > 0.06;
+    const isMovingNow = curMag > 0.01;
+    const wasMoving = prevMag > 0.01;
     const dot =
       isMovingNow && wasMoving
         ? (prev.dx * dx + prev.dy * dy) / (prevMag * curMag)

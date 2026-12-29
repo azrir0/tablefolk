@@ -389,8 +389,8 @@ export function SkilletRushOverlay({
 
     const jx = joyVecRef.current.x;
     const jy = joyVecRef.current.y;
-    const moveX = Math.abs(jx) > 0.05 || Math.abs(jy) > 0.05 ? jx : kx;
-    const moveY = Math.abs(jx) > 0.05 || Math.abs(jy) > 0.05 ? jy : ky;
+    const moveX = Math.abs(jx) > 0.01 || Math.abs(jy) > 0.01 ? jx : kx;
+    const moveY = Math.abs(jx) > 0.01 || Math.abs(jy) > 0.01 ? jy : ky;
     const holdingAction = keys.has("KeyE") || holdActionBtnRef.current;
 
     // Immediately feed 60 FPS local chef prediction (zero input latency!)
@@ -406,9 +406,12 @@ export function SkilletRushOverlay({
       }
       const cur = pendingInputRef.current;
       const prev = lastSentInputRef.current;
+      const isStopTransition =
+        cur.moveX === 0 && cur.moveY === 0 && (prev.moveX !== 0 || prev.moveY !== 0);
       if (
-        Math.abs(prev.moveX - cur.moveX) <= 0.03 &&
-        Math.abs(prev.moveY - cur.moveY) <= 0.03 &&
+        !isStopTransition &&
+        Math.abs(prev.moveX - cur.moveX) <= 0.025 &&
+        Math.abs(prev.moveY - cur.moveY) <= 0.025 &&
         prev.holdingAction === cur.holdingAction
       ) {
         return;
@@ -430,8 +433,8 @@ export function SkilletRushOverlay({
     const prev = lastSentInputRef.current;
     const prevMag = Math.hypot(prev.moveX, prev.moveY);
     const curMag = Math.hypot(moveX, moveY);
-    const isMovingNow = curMag > 0.05;
-    const wasMoving = prevMag > 0.05;
+    const isMovingNow = curMag > 0.01;
+    const wasMoving = prevMag > 0.01;
     const dot =
       isMovingNow && wasMoving
         ? (prev.moveX * moveX + prev.moveY * moveY) / (prevMag * curMag)

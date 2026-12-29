@@ -73,6 +73,8 @@ interface InterpChefState {
   vx: number;
   vy: number;
   lastSnapAt: number;
+  wasLocalMoving: boolean;
+  stopGraceUntilMs: number;
   facingX: number;
   facingY: number;
   isMoving: boolean;
@@ -815,6 +817,8 @@ export function SkilletRushCanvas({
                 vx: chef.vx,
                 vy: chef.vy,
                 lastSnapAt: time,
+                wasLocalMoving: false,
+                stopGraceUntilMs: 0,
                 facingX: chef.facingX,
                 facingY: chef.facingY,
                 isMoving: Math.hypot(chef.vx, chef.vy) > 0.22 || chef.dashRemainingMs > 0,
@@ -832,9 +836,11 @@ export function SkilletRushCanvas({
               chef.userId === myUserId && st.phase === "SHIFT" && canPing && Boolean(localInput);
 
             if (isLocalControlled && localInput) {
-              if (Math.hypot(pos.serverX - pos.x, pos.serverY - pos.y) > 2.5) {
+              if (Math.hypot(pos.serverX - pos.x, pos.serverY - pos.y) > 3.2) {
                 pos.x = pos.serverX;
                 pos.y = pos.serverY;
+                pos.wasLocalMoving = false;
+                pos.stopGraceUntilMs = 0;
                 pos.facingX = chef.facingX;
                 pos.facingY = chef.facingY;
                 pos.isMoving = Math.hypot(chef.vx, chef.vy) > 0.22 || chef.dashRemainingMs > 0;
@@ -842,18 +848,24 @@ export function SkilletRushCanvas({
                 const mag = Math.hypot(localInput.moveX, localInput.moveY);
                 let dx = 0;
                 let dy = 0;
+                let dirX = 0;
+                let dirY = 0;
                 let movingNow = false;
 
                 if (chef.dashRemainingMs > 0) {
                   const dashSpeed = CHEF_SPEED_TILES_PER_SEC * CHEF_DASH_MULTIPLIER;
                   const dfx = pos.facingX === 0 && pos.facingY === 0 ? chef.facingX : pos.facingX;
                   const dfy = pos.facingX === 0 && pos.facingY === 0 ? chef.facingY : pos.facingY;
+                  dirX = dfx;
+                  dirY = dfy;
                   dx = dfx * dashSpeed * dt;
                   dy = dfy * dashSpeed * dt;
                   movingNow = true;
-                } else if (mag > 0.05) {
+                } else if (mag > 0.02) {
                   const nx = localInput.moveX / Math.max(1, mag);
                   const ny = localInput.moveY / Math.max(1, mag);
+                  dirX = localInput.moveX / mag;
+                  dirY = localInput.moveY / mag;
                   if (Math.abs(nx) >= Math.abs(ny)) {
                     pos.facingX = nx >= 0 ? 1 : -1;
                     pos.facingY = 0;
@@ -876,29 +888,59 @@ export function SkilletRushCanvas({
                   if (canChefOccupy(st, chef.team, pos.x, tryY)) {
                     pos.y = tryY;
                   }
+                  pos.wasLocalMoving = true;
+                  pos.stopGraceUntilMs = 0;
                   pos.isMoving = true;
 
-                  // Gentle server reconciliation (prevents drift from teammate bumps or latency spikes)
+                  // RTT-aware directional reconciliation:
+                  // Never tug backward within normal RTT lead (up to ~1.9 tiles at Cook Rush speed);
+                  // only softly trim perpendicular teammate bumps (>0.45) or excessive longitudinal lag (>1.9).
                   const leadSec = Math.min(0.11, Math.max(0, (time - pos.lastSnapAt) / 1000));
                   const srvLeadX = pos.serverX + pos.vx * leadSec;
                   const srvLeadY = pos.serverY + pos.vy * leadSec;
-                  const drift = Math.hypot(srvLeadX - pos.x, srvLeadY - pos.y);
-                  if (drift > 0.42) {
-                    const pullRate = drift > 1.25 ? 10 : 4.8;
-                    const pullAlpha = 1 - Math.exp(-pullRate * dt);
-                    const nextX = pos.x + (srvLeadX - pos.x) * pullAlpha;
-                    const nextY = pos.y + (srvLeadY - pos.y) * pullAlpha;
+                  const ex = srvLeadX - pos.x;
+                  const ey = srvLeadY - pos.y;
+                  const dLen = Math.hypot(dirX, dirY);
+                  const ux = dLen > 0.01 ? dirX / dLen : 1;
+                  const uy = dLen > 0.01 ? dirY / dLen : 0;
+                  const parallel = ex * ux + ey * uy;
+                  const perpX = ex - parallel * ux;
+                  const perpY = ey - parallel * uy;
+                  const perpDist = Math.hypot(perpX, perpY);
+
+                  let corrX = 0;
+                  let corrY = 0;
+                  if (perpDist > 0.45) {
+                    const pAlpha = 1 - Math.exp(-3.5 * dt);
+                    corrX += perpX * pAlpha;
+                    corrY += perpY * pAlpha;
+                  }
+                  if (parallel < -1.9 || parallel > 0.65) {
+                    const lAlpha = 1 - Math.exp(-2.8 * dt);
+                    corrX += parallel * ux * lAlpha;
+                    corrY += parallel * uy * lAlpha;
+                  }
+                  if (corrX !== 0 || corrY !== 0) {
+                    const nextX = pos.x + corrX;
+                    const nextY = pos.y + corrY;
                     if (canChefOccupy(st, chef.team, nextX, nextY)) {
                       pos.x = nextX;
                       pos.y = nextY;
                     }
                   }
                 } else {
-                  pos.x += (pos.serverX - pos.x) * stopAlpha;
-                  pos.y += (pos.serverY - pos.y) * stopAlpha;
-                  pos.facingX = chef.facingX;
-                  pos.facingY = chef.facingY;
-                  pos.isMoving = Math.hypot(chef.vx, chef.vy) > 0.22 || chef.dashRemainingMs > 0;
+                  if (pos.wasLocalMoving) {
+                    pos.wasLocalMoving = false;
+                    pos.stopGraceUntilMs = time + 280;
+                  }
+                  const inStopGrace = time < pos.stopGraceUntilMs;
+                  if (!inStopGrace) {
+                    pos.x += (pos.serverX - pos.x) * stopAlpha;
+                    pos.y += (pos.serverY - pos.y) * stopAlpha;
+                    pos.facingX = chef.facingX;
+                    pos.facingY = chef.facingY;
+                  }
+                  pos.isMoving = false;
                 }
               }
             } else {
@@ -1035,6 +1077,8 @@ export function SkilletRushCanvas({
                 vx: chef.vx,
                 vy: chef.vy,
                 lastSnapAt: time,
+                wasLocalMoving: false,
+                stopGraceUntilMs: 0,
                 facingX: chef.facingX,
                 facingY: chef.facingY,
                 isMoving: Math.hypot(chef.vx, chef.vy) > 0.22 || chef.dashRemainingMs > 0,
