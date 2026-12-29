@@ -69,9 +69,24 @@ export interface CrowdVenueMap {
   npcCount: number;
 }
 
+export type CrowdHuntSeconds = 90 | 120 | 135 | 150;
+
+export interface CrowdHiderTask {
+  id: string;
+  spotId: string;
+  roomName: string;
+  activity: Exclude<BlendActivity, "none">;
+  label: string;
+  x: number;
+  y: number;
+  progressMs: number;
+  requiredMs: number;
+  completed: boolean;
+}
+
 export interface CrowdConfig {
   totalRounds: 1 | 3;
-  huntSeconds: 90 | 105 | 120;
+  huntSeconds: CrowdHuntSeconds;
   maxStrikes: number;
   venueOverride?: CrowdVenueId | "random";
 }
@@ -113,6 +128,11 @@ export interface CrowdPlayer {
   jailed: boolean;
   jailedAtMs: number | null;
   speechBubble: { text: string; expiresAtMs: number } | null;
+  tasks: CrowdHiderTask[];
+  activeTaskId: string | null;
+  currentRoomName: string;
+  timeSinceTaskOrRoomMs: number;
+  antiCampNextBubbleMs: number;
   stats: CrowdPlayerStats;
 }
 
@@ -139,7 +159,7 @@ export interface RoundSummary {
   venueId: CrowdVenueId;
   venueName: string;
   winner: "seekers" | "hiders";
-  reason: "all_jailed" | "time_up" | "out_of_strikes";
+  reason: "all_jailed" | "time_up" | "out_of_strikes" | "tasks_completed";
   seekerIds: string[];
   escapedHiderIds: string[];
   jailedHiderIds: string[];
@@ -220,6 +240,8 @@ export interface CrowdPublicState {
   maxStrikes: number;
   hidersTotal: number;
   hidersJailed: number;
+  teamTasksCompleted: number;
+  teamTasksTotal: number;
   guestPool: AvatarConfig[];
   actors: PublicCrowdActor[];
   scoreboard: PublicPlayerScoreRow[];
@@ -239,6 +261,8 @@ export interface CrowdPrivateState {
   nearbyActivitySpotId: string | null;
   nearbyActivityKind: Exclude<BlendActivity, "none"> | null;
   fellowHiderActorIds: string[];
+  myTasks: CrowdHiderTask[];
+  activeTaskId: string | null;
 }
 
 export const CrowdClientActionSchema = z.discriminatedUnion("type", [
@@ -278,6 +302,14 @@ export type CrowdEvent =
       hiderName: string;
       x: number;
       y: number;
+      timeBonusMs: number;
+    }
+  | {
+      type: "TASK_COMPLETED";
+      hiderId?: string;
+      taskId: string;
+      tasksCompleted: number;
+      tasksTotal: number;
     }
   | {
       type: "FALSE_ARREST";
@@ -301,6 +333,17 @@ export const CROWD_QUICK_LINES = [
 ] as const;
 
 export const CROWD_MAX_STRIKES = 5;
+export const CROWD_DEFAULT_HUNT_SECONDS: CrowdHuntSeconds = 135;
+export const CROWD_CAPTURE_TIME_BONUS_MS = 20_000;
+export const CROWD_CAPTURE_TIME_CAP_OVERAGE_MS = 40_000;
+export const CROWD_MIN_ACTOR_SEPARATION = 0.62; // tiles
+export const CROWD_SPOT_OCCUPANCY_RADIUS = 0.65; // tiles
+export const CROWD_TASKS_PER_HIDER = 3;
+export const CROWD_TASK_REQUIRED_MS = 2_400;
+export const CROWD_TASK_RANGE = 1.15; // tiles
+export const CROWD_TASK_POINTS = 45;
+export const CROWD_ANTI_CAMP_THRESHOLD_MS = 32_000;
+export const CROWD_ANTI_CAMP_REPEAT_MS = 12_000;
 export const CROWD_HEAD_START_MS = 7_000;
 export const CROWD_ROUND_END_MS = 7_500;
 export const CROWD_TILE_SIZE = 48;

@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import type { GameResultSummary } from "@tablefolk/game-engine";
 import {
+  DASH_COOLDOWN_MS,
   SKILLET_INGREDIENTS,
   SKILLET_QUICK_LINES,
   SKILLET_ROLE_IDS,
@@ -47,6 +48,11 @@ import { buildSkilletRushGuide } from "@/lib/guides/skillet-rush";
 import { soundEngine } from "@/lib/sound";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
+import {
+  MobileGamePad,
+  type MobilePadAction,
+  type MobilePadMode,
+} from "./MobileGamePad";
 import { SkilletRushCanvas } from "./SkilletRushCanvas";
 
 interface SkilletRushOverlayProps {
@@ -213,18 +219,18 @@ export function SkilletRushOverlay({
     needed: 1,
   });
 
-  // Chat state
+  // Chat & mobile pad state
   const [showBothKitchens, setShowBothKitchens] = useState(false);
   const [choosingRole, setChoosingRole] = useState(false);
+  const [shoutPickerOpen, setShoutPickerOpen] = useState(false);
+  const [padMode, setPadMode] = useState<MobilePadMode>("desktop");
+  const [chopHeld, setChopHeld] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<GameChatEntry[]>([]);
   const [chatDraft, setChatDraft] = useState("");
   const [unreadChat, setUnreadChat] = useState(0);
 
-  // Touch Virtual Joystick state
-  const joyBaseRef = useRef<HTMLDivElement | null>(null);
-  const joyPointerIdRef = useRef<number | null>(null);
-  const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  // Mobile thumbstick vector ref
   const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   // Keyboard held state
@@ -290,7 +296,10 @@ export function SkilletRushOverlay({
             setIsSpectator(Boolean(payload.isSpectator));
             setResults(payload.results ?? null);
 
-            if (payload.publicState.phase !== "SHIFT" || payload.isSpectator) setChoosingRole(false);
+            if (payload.publicState.phase !== "SHIFT" || payload.isSpectator) {
+              setChoosingRole(false);
+              setShoutPickerOpen(false);
+            }
             for (const ev of payload.events ?? []) {
               if ("team" in ev && payload.publicState.config.mode === "versus" && ev.team !== payload.privateState?.team) continue;
               if (ev.type === "SHIFT_STARTED") {
@@ -437,10 +446,9 @@ export function SkilletRushOverlay({
 
     const onBlur = () => {
       keysRef.current.clear();
-      joyPointerIdRef.current = null;
       joyVecRef.current = { x: 0, y: 0 };
       holdActionBtnRef.current = false;
-      setJoyKnob({ x: 0, y: 0 });
+      setChopHeld(false);
       flushInput();
     };
 
@@ -461,28 +469,23 @@ export function SkilletRushOverlay({
     };
   }, [flushInput, isSpectator, sendAction, disconnected, pub?.phase]);
 
-  // Touch joystick pointer handlers
-  const updateJoystickFromPointer = (clientX: number, clientY: number) => {
-    const base = joyBaseRef.current;
-    if (!base) return;
-    const rect = base.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const maxR = rect.width * 0.36;
-    const dx = clientX - cx;
-    const dy = clientY - cy;
-    const dist = Math.hypot(dx, dy);
-    const clamped = Math.min(dist, maxR);
-    const angle = Math.atan2(dy, dx);
-    const kx = Math.cos(angle) * clamped;
-    const ky = Math.sin(angle) * clamped;
-    setJoyKnob({ x: kx, y: ky });
-    joyVecRef.current = {
-      x: maxR > 0 ? kx / maxR : 0,
-      y: maxR > 0 ? ky / maxR : 0,
-    };
-    flushInput();
-  };
+  // MobileGamePad continuous thumbstick vector handler
+  const handlePadMove = useCallback(
+    (dx: number, dy: number) => {
+      joyVecRef.current = { x: dx, y: dy };
+      flushInput();
+    },
+    [flushInput]
+  );
+
+  const handleChopHoldChange = useCallback(
+    (held: boolean) => {
+      holdActionBtnRef.current = held;
+      setChopHeld(held);
+      flushInput();
+    },
+    [flushInput]
+  );
 
   const myChef = useMemo(
     () => pub?.chefs.find((c) => c.userId === myUserId) ?? null,
@@ -582,6 +585,98 @@ export function SkilletRushOverlay({
   const [s1, s2, s3] = pub.metrics.starThresholds;
   const coopScore = pub.teams.coop?.score ?? 0;
   const liveCoopStars = coopScore >= s3 ? 3 : coopScore >= s2 ? 2 : coopScore >= s1 ? 1 : 0;
+
+  const targetTile = priv?.targetTile
+    ? pub.tiles[priv.targetTile.y * pub.width + priv.targetTile.x] ?? null
+    : null;
+  const facingServeWithPlate =
+    targetTile?.kind === "serve" && myChef?.held?.kind === "plate";
+  const facingFire =
+    myChef?.held?.kind === "extinguisher" || Boolean(targetTile?.onFire);
+  const facingDirtySink =
+    targetTile?.kind === "sink" &&
+    ((targetTile.dirtyPlatesQueued ?? 0) > 0 ||
+      (myChef?.held?.kind === "plate" && !myChef.held.clean));
+  const facingRawChop =
+    targetTile?.kind === "chop_board" &&
+    targetTile.item?.kind === "ingredient" &&
+    targetTile.item.state === "raw";
+
+  const dashCooldownMs = myChef?.dashCooldownMs ?? 0;
+  const dashReadyRatio =
+    dashCooldownMs > 0
+      ? Math.max(0, 1 - dashCooldownMs / Math.max(1, DASH_COOLDOWN_MS))
+      : 1;
+
+  const padMainAction: MobilePadAction = {
+    id: "interact",
+    label: facingServeWithPlate ? "Serve!" : "Grab/Serve",
+    ariaLabel: "Grab, place, or serve dish",
+    keyShortcut: "Space",
+    icon: <Hand />,
+    tone: "sage",
+    active: Boolean(myChef?.held),
+    pulse: facingServeWithPlate,
+    onPress: () => sendAction({ type: "INTERACT" }),
+  };
+
+  const padSkills: MobilePadAction[] = [
+    {
+      id: "action",
+      label: facingFire
+        ? "Spray!"
+        : facingDirtySink
+          ? "Wash"
+          : facingRawChop
+            ? "Chop"
+            : "Chop/Throw",
+      ariaLabel: "Hold to chop, wash, or extinguish; tap to throw",
+      keyShortcut: "E",
+      icon: facingFire ? <Flame /> : <Sparkles />,
+      tone: facingFire ? "crimson" : facingDirtySink ? "ocean" : "amber",
+      active: chopHeld,
+      pulse: facingFire || facingDirtySink || facingRawChop,
+      onPress: () => sendAction({ type: "ACTION_TAP" }),
+      onHoldChange: handleChopHoldChange,
+    },
+    {
+      id: "dash",
+      label: "Dash",
+      ariaLabel: "Dash forward",
+      keyShortcut: "Shift",
+      icon: <Wind />,
+      tone: "ocean",
+      disabled: dashCooldownMs > 0,
+      progress: dashReadyRatio,
+      onPress: () => sendAction({ type: "DASH" }),
+    },
+    {
+      id: "shout",
+      label: "Shout",
+      ariaLabel: "Open quick kitchen shouts",
+      icon: <Megaphone />,
+      tone: "neutral",
+      active: shoutPickerOpen,
+      onPress: () => setShoutPickerOpen((o) => !o),
+    },
+  ];
+
+  const heldBadgeLabel = (() => {
+    const held = myChef?.held;
+    if (!held) return "Hands free";
+    if (held.kind === "extinguisher") return "Extinguisher";
+    if (held.kind === "plate") {
+      return held.clean
+        ? held.ingredients.length > 0
+          ? `Plate (${held.ingredients.length})`
+          : "Clean Plate"
+        : "Dirty Plate";
+    }
+    if (held.kind === "cookware") {
+      return held.tool === "pot" ? "Pot" : "Pan";
+    }
+    return SKILLET_INGREDIENTS[held.ingredientId]?.name ?? "Ingredient";
+  })();
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#2D201B] text-espresso select-none">
@@ -800,10 +895,20 @@ export function SkilletRushOverlay({
       </div>
 
       {/* MAIN OPEN KITCHEN STAGE */}
-      <main className="relative flex min-h-0 flex-1 flex-col items-center justify-center p-2 sm:p-3 short:flex-row short:gap-2 short:p-1.5">
+      <main
+        className={`relative flex min-h-0 flex-1 flex-col items-center justify-center ${
+          pub.phase === "PREVIEW"
+            ? "p-2 sm:p-3 short:flex-row short:gap-2 short:p-1.5"
+            : padMode === "desktop"
+              ? "p-2 sm:p-3"
+              : "p-0"
+        }`}
+      >
         <div
           data-tour="srush-kitchen"
-          className="relative flex h-full w-full min-h-0 flex-1 items-center justify-center"
+          className={`relative flex h-full w-full min-h-0 flex-1 items-center justify-center ${
+            pub.phase === "SHIFT" && padMode === "portrait" ? "p-1.5" : ""
+          }`}
         >
           <SkilletRushCanvas
             state={pub}
@@ -825,9 +930,53 @@ export function SkilletRushOverlay({
             }
           />
 
+          {/* Mobile Quick Shout Picker Popover */}
+          {shoutPickerOpen && !isSpectator && pub.phase === "SHIFT" && padMode !== "desktop" && (
+            <div
+              role="region"
+              aria-label="Quick kitchen shouts"
+              className={`z-30 flex flex-col gap-1.5 rounded-2xl border border-[#F2B749]/60 bg-[#231915]/95 p-2 text-oat-50 shadow-2xl backdrop-blur ${
+                padMode === "landscape"
+                  ? "fixed bottom-3 left-1/2 w-[min(320px,calc(100vw-24px))] -translate-x-1/2"
+                  : "absolute bottom-2 left-1/2 w-[min(336px,calc(100%-16px))] -translate-x-1/2"
+              }`}
+            >
+              <div className="flex items-center justify-between px-1">
+                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-[#FDE68A]">
+                  <Megaphone className="h-3 w-3" /> Quick Shout
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close quick shouts"
+                  onClick={() => setShoutPickerOpen(false)}
+                  className="rounded-lg p-1 text-oat-200 hover:bg-white/15"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {SKILLET_SHOUT_KEYS.map((key: SkilletShoutKey) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-label={SKILLET_SHOUT_TEXT[key].label}
+                    onClick={() => {
+                      sendAction({ type: "SHOUT", key });
+                      setShoutPickerOpen(false);
+                    }}
+                    className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-white/15 bg-white/10 px-2 py-1.5 text-[11px] font-extrabold text-oat-50 transition hover:bg-white/20 active:scale-95"
+                  >
+                    <KitchenMark symbol={SKILLET_SHOUT_TEXT[key].emoji} />
+                    <span>{SHORT_SHOUTS[key]}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Toast Pill */}
           {toast && (
-            <div className="pointer-events-none absolute bottom-3 left-1/2 w-max max-w-full -translate-x-1/2 rounded-full border border-[#F2B749]/60 bg-[#231915]/95 px-4 py-1.5 text-xs font-extrabold text-[#FDE68A] shadow-lg">
+            <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 w-max max-w-full -translate-x-1/2 rounded-full border border-[#F2B749]/60 bg-[#231915]/95 px-4 py-1.5 text-xs font-extrabold text-[#FDE68A] shadow-lg">
               {toast}
             </div>
           )}
@@ -871,139 +1020,119 @@ export function SkilletRushOverlay({
           </div>
         )}
 
-        {/* CONTROL BAR & SHOUTS (Bottom on desktop/portrait, side panel on mobile landscape) */}
+        {/* MOBILE GAMEPAD (Portrait Game Boy Deck / Landscape MLBB Radial) + DESKTOP BAR */}
         {!isSpectator && pub.phase === "SHIFT" && (
-          <div
-            data-tour="srush-controls"
-            className="mt-1.5 flex w-full shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-oat-300/20 bg-[#231915]/95 px-3 py-2 text-oat-50 short:mt-0 short:h-full short:w-52 short:flex-nowrap short:flex-col short:justify-between short:gap-1.5 short:overflow-y-auto short:p-2"
-          >
-            {/* Mobile / Touch Virtual Joystick + Desktop Hint */}
-            <div className="flex items-center gap-3">
-              <div
-                ref={joyBaseRef}
-                onPointerDown={(e) => {
-                  if (joyPointerIdRef.current !== null || e.button !== 0) return;
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  joyPointerIdRef.current = e.pointerId;
-                  updateJoystickFromPointer(e.clientX, e.clientY);
-                }}
-                onPointerMove={(e) => {
-                  if (joyPointerIdRef.current !== e.pointerId) return;
-                  updateJoystickFromPointer(e.clientX, e.clientY);
-                }}
-                onLostPointerCapture={(e) => {
-                  if (joyPointerIdRef.current !== e.pointerId) return;
-                  joyPointerIdRef.current = null;
-                  setJoyKnob({ x: 0, y: 0 });
-                  joyVecRef.current = { x: 0, y: 0 };
-                  flushInput();
-                }}
-                onPointerCancel={() => {
-                  joyPointerIdRef.current = null;
-                  setJoyKnob({ x: 0, y: 0 });
-                  joyVecRef.current = { x: 0, y: 0 };
-                  flushInput();
-                }}
-                style={{ touchAction: "none" }}
-                aria-label="Virtual movement joystick"
-                className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-oat-300/35 bg-white/10 sm:h-12 sm:w-12 short:h-11 short:w-11"
-              >
-                <div
-                  style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }}
-                  className="h-6 w-6 rounded-full bg-[#F2B749] shadow-md"
-                />
-              </div>
-
-              <div className="hidden text-[11px] leading-snug text-oat-200/85 lg:block short:hidden">
-                <div>
-                  <kbd className="rounded bg-white/15 px-1 font-bold text-white">WASD</kbd> Move ·{" "}
-                  <kbd className="rounded bg-white/15 px-1 font-bold text-white">Space</kbd> Grab/Serve ·{" "}
-                  <kbd className="rounded bg-white/15 px-1 font-bold text-white">E</kbd> Chop/Throw
-                </div>
-                <div className="mt-0.5">
-                  <kbd className="rounded bg-white/15 px-1 font-bold text-white">Shift</kbd> Dash ·{" "}
-                  <kbd className="rounded bg-white/15 px-1 font-bold text-white">Click Tile</kbd> Ping ·{" "}
-                  <kbd className="rounded bg-white/15 px-1 font-bold text-white">1–6</kbd> Shout
-                </div>
-              </div>
-            </div>
-
-            {/* 3 Big Tactile Action Buttons (clickable on both touch & desktop!) */}
-            <div className="flex flex-wrap items-center gap-1.5 short:grid short:w-full short:grid-cols-2 short:gap-1">
-              <button
-                type="button"
-                onClick={() => sendAction({ type: "INTERACT" })}
-                className="inline-flex items-center justify-center gap-1 rounded-xl bg-sage-500 px-3 py-2 text-xs font-extrabold text-white shadow hover:bg-sage-700 active:scale-95 short:col-span-2 short:py-1.5 short:text-[11px]"
-              >
-                <Hand className="h-3.5 w-3.5" /> Grab / Serve
-              </button>
-              <button
-                type="button"
-                onClick={(event) => {
-                  if (event.detail === 0) sendAction({ type: "ACTION_TAP" });
-                }}
-                onPointerCancel={() => {
-                  holdActionBtnRef.current = false;
-                  flushInput();
-                }}
-                aria-label="Hold to chop or tap to throw"
-                aria-keyshortcuts="E"
-                onPointerDown={event => {
-                  if (event.button !== 0) return;
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                  holdActionBtnRef.current = true;
-                  sendAction({ type: "ACTION_TAP" });
-                  flushInput();
-                }}
-                onPointerUp={() => {
-                  holdActionBtnRef.current = false;
-                  flushInput();
-                }}
-                onLostPointerCapture={() => {
-                  if (holdActionBtnRef.current) {
-                    holdActionBtnRef.current = false;
-                    flushInput();
-                  }
-                }}
-                className="inline-flex items-center justify-center gap-1 rounded-xl bg-amberwarm-600 px-3 py-2 text-xs font-extrabold text-white shadow hover:brightness-110 active:scale-95 short:px-2 short:py-1.5 short:text-[11px]"
-              >
-                <Sparkles className="h-3.5 w-3.5" /> Chop / Throw
-              </button>
-              <button
-                type="button"
-                disabled={(myChef?.dashCooldownMs ?? 0) > 0}
-                onClick={() => sendAction({ type: "DASH" })}
-                className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-600 px-3 py-2 text-xs font-extrabold text-white shadow hover:bg-sky-500 active:scale-95 disabled:opacity-45 short:px-2 short:py-1.5 short:text-[11px]"
-              >
-                <Wind className="h-3.5 w-3.5" /> Dash
-              </button>
-            </div>
-
-            {/* 1-Click Shout Pills */}
-            <div
-              data-tour="srush-shouts"
-              className="flex items-center gap-1 overflow-x-auto short:w-full short:flex-wrap"
-            >
-              <Megaphone className="h-3.5 w-3.5 shrink-0 text-amberwarm-400 short:hidden" />
-              {SKILLET_SHOUT_KEYS.map((key: SkilletShoutKey, idx: number) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-label={SKILLET_SHOUT_TEXT[key].label}
-                  aria-keyshortcuts={String(idx + 1)}
-                  title={SKILLET_SHOUT_TEXT[key].label}
-                  onClick={() => sendAction({ type: "SHOUT", key })}
-                  className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-bold text-oat-100 hover:bg-white/20"
-                >
-                  <span className="mr-1 hidden rounded bg-white/15 px-1 text-[9px] text-[#FDE68A] lg:inline">
-                    {idx + 1}
+          <MobileGamePad
+            theme="kitchen"
+            dataTour="srush-controls"
+            ariaLabel="Cook Rush kitchen controls"
+            onMove={handlePadMove}
+            onModeChange={setPadMode}
+            mainAction={padMainAction}
+            skills={padSkills}
+            centerSlot={
+              <div className="flex flex-col items-center gap-1 text-center">
+                <span className="max-w-[92px] truncate rounded-full border border-[#F2B749]/35 bg-white/10 px-2 py-0.5 text-[10px] font-extrabold text-[#FDE68A]">
+                  {heldBadgeLabel}
+                </span>
+                {(myTeamState?.tipStreak ?? 0) > 0 && (
+                  <span className="rounded-full bg-sage-500/90 px-2 py-0.5 text-[9.5px] font-black text-white">
+                    Streak ×{(myTeamState?.tipStreak ?? 0) + 1}
                   </span>
-                  <KitchenMark symbol={SKILLET_SHOUT_TEXT[key].emoji} /> <span className="shout-label">{SKILLET_SHOUT_TEXT[key].label}</span>
-                  <span className="shout-compact">{SHORT_SHOUTS[key]}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+                )}
+              </div>
+            }
+            desktopBar={
+              <div className="mt-1.5 flex w-full shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-oat-300/20 bg-[#231915]/95 px-3 py-2 text-oat-50">
+                {/* Desktop Keyboard Hints */}
+                <div className="text-[11px] leading-snug text-oat-200/85">
+                  <div>
+                    <kbd className="rounded bg-white/15 px-1 font-bold text-white">WASD</kbd> Move ·{" "}
+                    <kbd className="rounded bg-white/15 px-1 font-bold text-white">Space</kbd> Grab/Serve ·{" "}
+                    <kbd className="rounded bg-white/15 px-1 font-bold text-white">E</kbd> Chop/Throw
+                  </div>
+                  <div className="mt-0.5">
+                    <kbd className="rounded bg-white/15 px-1 font-bold text-white">Shift</kbd> Dash ·{" "}
+                    <kbd className="rounded bg-white/15 px-1 font-bold text-white">Click Tile</kbd> Ping ·{" "}
+                    <kbd className="rounded bg-white/15 px-1 font-bold text-white">1–6</kbd> Shout
+                  </div>
+                </div>
+
+                {/* Desktop Action Buttons */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => sendAction({ type: "INTERACT" })}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-sage-500 px-3 py-2 text-xs font-extrabold text-white shadow hover:bg-sage-700 active:scale-95"
+                  >
+                    <Hand className="h-3.5 w-3.5" /> Grab / Serve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      if (event.detail === 0) sendAction({ type: "ACTION_TAP" });
+                    }}
+                    onPointerCancel={() => {
+                      handleChopHoldChange(false);
+                    }}
+                    aria-label="Hold to chop or tap to throw"
+                    aria-keyshortcuts="E"
+                    onPointerDown={(event) => {
+                      if (event.button !== 0) return;
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      sendAction({ type: "ACTION_TAP" });
+                      handleChopHoldChange(true);
+                    }}
+                    onPointerUp={() => {
+                      handleChopHoldChange(false);
+                    }}
+                    onLostPointerCapture={() => {
+                      if (holdActionBtnRef.current) {
+                        handleChopHoldChange(false);
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-amberwarm-600 px-3 py-2 text-xs font-extrabold text-white shadow hover:brightness-110 active:scale-95"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" /> Chop / Throw
+                  </button>
+                  <button
+                    type="button"
+                    disabled={dashCooldownMs > 0}
+                    onClick={() => sendAction({ type: "DASH" })}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-600 px-3 py-2 text-xs font-extrabold text-white shadow hover:bg-sky-500 active:scale-95 disabled:opacity-45"
+                  >
+                    <Wind className="h-3.5 w-3.5" /> Dash
+                  </button>
+                </div>
+
+                {/* Desktop 1-Click Shout Pills */}
+                <div
+                  data-tour="srush-shouts"
+                  className="flex items-center gap-1 overflow-x-auto"
+                >
+                  <Megaphone className="h-3.5 w-3.5 shrink-0 text-amberwarm-400" />
+                  {SKILLET_SHOUT_KEYS.map((key: SkilletShoutKey, idx: number) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-label={SKILLET_SHOUT_TEXT[key].label}
+                      aria-keyshortcuts={String(idx + 1)}
+                      title={SKILLET_SHOUT_TEXT[key].label}
+                      onClick={() => sendAction({ type: "SHOUT", key })}
+                      className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-bold text-oat-100 hover:bg-white/20"
+                    >
+                      <span className="mr-1 hidden rounded bg-white/15 px-1 text-[9px] text-[#FDE68A] lg:inline">
+                        {idx + 1}
+                      </span>
+                      <KitchenMark symbol={SKILLET_SHOUT_TEXT[key].emoji} />{" "}
+                      <span className="shout-label">{SKILLET_SHOUT_TEXT[key].label}</span>
+                      <span className="shout-compact">{SHORT_SHOUTS[key]}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            }
+          />
         )}
       </main>
 

@@ -1,17 +1,56 @@
 import { describe, expect, it } from "vitest";
 import type { GamePlayerSeed } from "@tablefolk/game-engine";
 import {
+  CROWD_ANTI_CAMP_REPEAT_MS,
+  CROWD_ANTI_CAMP_THRESHOLD_MS,
+  CROWD_CAPTURE_TIME_BONUS_MS,
+  CROWD_CAPTURE_TIME_CAP_OVERAGE_MS,
+  CROWD_DEFAULT_HUNT_SECONDS,
   CROWD_HEAD_START_MS,
   CROWD_MAX_STRIKES,
+  CROWD_MIN_ACTOR_SEPARATION,
   CROWD_ROUND_END_MS,
+  CROWD_TASKS_PER_HIDER,
+  CROWD_TASK_POINTS,
+  CROWD_TASK_REQUIRED_MS,
   CROWD_VENUE_LIST,
   CrowdHuntModule,
   computeCrowdBotActions,
   computeSeekerCount,
   findVenuePath,
   getCrowdVenue,
+  getVenueTile,
+  isVenueTileSolid,
   type CrowdHuntState,
+  type CrowdVenueMap,
 } from "../index.js";
+
+function isWalkableCenter(
+  venue: CrowdVenueMap,
+  x: number,
+  y: number,
+  options: { allowGuardGate: boolean; insideJail: boolean }
+): boolean {
+  const r = 0.28;
+  for (const [ox, oy] of [
+    [-r, -r],
+    [r, -r],
+    [-r, r],
+    [r, r],
+  ] as const) {
+    const kind = getVenueTile(venue, Math.floor(x + ox), Math.floor(y + oy));
+    if (isVenueTileSolid(kind, options)) return false;
+  }
+  return true;
+}
+
+function advanceToHunting(state: CrowdHuntState): CrowdHuntState {
+  let s = state;
+  for (let i = 0; i < 40 && s.phase === "HEAD_START"; i++) {
+    s = CrowdHuntModule.applyAction(s, "system", { type: "TICK", dtMs: 200 }).state;
+  }
+  return s;
+}
 
 function makePlayers(count: number): GamePlayerSeed[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -213,5 +252,523 @@ describe("CrowdHuntModule — Venues, Anti-Cheat, Strikes, Jail & 3-Round Rotati
     expect(results!.players.some((p) => p.isWinner)).toBe(true);
     expect(results!.players).toHaveLength(4);
     void CROWD_ROUND_END_MS;
+  });
+
+  it("enforces solid soft-circle actor separation so Hiders can never stack inside NPCs or get pushed into walls", () => {
+    let state = advanceToHunting(
+      CrowdHuntModule.createInitialState(makePlayers(4), { venueOverride: "grand-bistro" }, 5150)
+    );
+    const venue = getCrowdVenue(state.venueId);
+    const hider = state.players.find((p) => p.role === "hider")!;
+    const npc = state.npcs[0]!;
+
+    // 1. Place Hider directly inside NPC at exact same coordinates right next to a wall corner (1.35, 1.35)
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.userId === hider.userId
+          ? { ...p, x: 1.35, y: 1.35, inputDx: 0, inputDy: 0, activity: "none", activitySpotId: null }
+          : p
+      ),
+      npcs: state.npcs.map((n, idx) =>
+        idx === 0
+          ? {
+              ...n,
+              x: 1.35,
+              y: 1.35,
+              state: "pause",
+              stateTimerMs: 5000,
+              path: [],
+              activity: "none",
+              activitySpotId: null,
+            }
+          : n
+      ),
+    };
+
+    // One TICK must separate them cleanly >= 0.62 tiles while keeping BOTH inside walkable bounds!
+    state = CrowdHuntModule.applyAction(state, "system", { type: "TICK", dtMs: 80 }).state;
+    const hAfter = state.players.find((p) => p.userId === hider.userId)!;
+    const nAfter = state.npcs.find((n) => n.actorId === npc.actorId)!;
+
+    expect(Math.hypot(hAfter.x - nAfter.x, hAfter.y - nAfter.y)).toBeGreaterThanOrEqual(
+      CROWD_MIN_ACTOR_SEPARATION - 0.01
+    );
+    expect(isWalkableCenter(venue, hAfter.x, hAfter.y, { allowGuardGate: false, insideJail: false })).toBe(true);
+    expect(isWalkableCenter(venue, nAfter.x, nAfter.y, { allowGuardGate: false, insideJail: false })).toBe(true);
+
+    // 2. Try driving the Hider straight into an anchored NPC for 12 ticks — separation must hold!
+    const anchoredSpot = venue.activitySpots[0]!;
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.userId === hider.userId
+          ? { ...p, x: anchoredSpot.x + 0.9, y: anchoredSpot.y, activity: "none", activitySpotId: null }
+          : p
+      ),
+      npcs: state.npcs.map((n, idx) =>
+        idx === 0
+          ? {
+              ...n,
+              x: anchoredSpot.x,
+              y: anchoredSpot.y,
+              state: "activity",
+              stateTimerMs: 6000,
+              activity: anchoredSpot.activity,
+              activitySpotId: anchoredSpot.id,
+              path: [],
+            }
+          : n
+      ),
+    };
+    state = CrowdHuntModule.applyAction(state, hider.userId, {
+      type: "MOVE_INPUT",
+      dx: -1,
+      dy: 0,
+      sprint: true,
+    }).state;
+
+    for (let i = 0; i < 12; i++) {
+      state = CrowdHuntModule.applyAction(state, "system", { type: "TICK", dtMs: 80 }).state;
+      const curH = state.players.find((p) => p.userId === hider.userId)!;
+      const curN = state.npcs.find((n) => n.actorId === npc.actorId)!;
+      expect(Math.hypot(curH.x - curN.x, curH.y - curN.y)).toBeGreaterThanOrEqual(
+        CROWD_MIN_ACTOR_SEPARATION - 0.02
+      );
+      expect(
+        isWalkableCenter(venue, curH.x, curH.y, { allowGuardGate: false, insideJail: false })
+      ).toBe(true);
+    }
+  });
+
+  it("enforces ActivitySpot exclusivity for both Hider BLEND_ACTION and strolling NPCs, and favors front-most guest on untargeted CAPTURE", () => {
+    let state = advanceToHunting(
+      CrowdHuntModule.createInitialState(makePlayers(3), { venueOverride: "grand-bistro" }, 6060)
+    );
+    const venue = getCrowdVenue(state.venueId);
+    const spot = venue.activitySpots[0]!;
+    const seeker = state.players.find((p) => p.role === "seeker")!;
+    const hider = state.players.find((p) => p.role === "hider")!;
+    const npc = state.npcs[0]!;
+
+    // Place NPC directly on `spot`, and Hider 0.85 tiles away
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.userId === hider.userId
+          ? { ...p, x: spot.x + 0.85, y: spot.y, activity: "none", activitySpotId: null }
+          : p
+      ),
+      npcs: state.npcs.map((n, idx) =>
+        idx === 0
+          ? {
+              ...n,
+              x: spot.x,
+              y: spot.y,
+              state: "activity",
+              stateTimerMs: 6000,
+              activity: spot.activity,
+              activitySpotId: spot.id,
+              path: [],
+            }
+          : n
+      ),
+    };
+
+    // Hider presses BLEND_ACTION ("auto") — must NOT snap onto the occupied spot!
+    const afterAuto = CrowdHuntModule.applyAction(state, hider.userId, {
+      type: "BLEND_ACTION",
+      activity: "auto",
+    }).state;
+    const hAuto = afterAuto.players.find((p) => p.userId === hider.userId)!;
+    expect(Math.hypot(hAuto.x - spot.x, hAuto.y - spot.y)).toBeGreaterThanOrEqual(0.65);
+    expect(hAuto.activitySpotId).not.toBe(spot.id);
+
+    // Same for explicit matching activity
+    const afterSpecific = CrowdHuntModule.applyAction(state, hider.userId, {
+      type: "BLEND_ACTION",
+      activity: spot.activity,
+    }).state;
+    const hSpec = afterSpecific.players.find((p) => p.userId === hider.userId)!;
+    expect(Math.hypot(hSpec.x - spot.x, hSpec.y - spot.y)).toBeGreaterThanOrEqual(0.65);
+    expect(hSpec.activitySpotId).not.toBe(spot.id);
+
+    // Now place Hider on `spot`, and send an NPC on its final step toward `spot` — NPC must abort and not claim it!
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.userId === hider.userId
+          ? { ...p, x: spot.x, y: spot.y, activity: spot.activity, activitySpotId: spot.id }
+          : p
+      ),
+      npcs: state.npcs.map((n, idx) =>
+        idx === 0
+          ? {
+              ...n,
+              x: spot.x + 1.0,
+              y: spot.y,
+              state: "stroll",
+              stateTimerMs: 0,
+              activity: "none",
+              activitySpotId: null,
+              targetSpotId: spot.id,
+              path: [{ x: spot.x, y: spot.y }],
+            }
+          : n
+      ),
+    };
+    state = CrowdHuntModule.applyAction(state, "system", { type: "TICK", dtMs: 80 }).state;
+    const npcChecked = state.npcs.find((n) => n.actorId === npc.actorId)!;
+    expect(npcChecked.activitySpotId).not.toBe(spot.id);
+    expect(Math.hypot(npcChecked.x - spot.x, npcChecked.y - spot.y)).toBeGreaterThanOrEqual(
+      CROWD_MIN_ACTOR_SEPARATION - 0.01
+    );
+
+    // Untargeted CAPTURE favors the guest directly in front of the Seeker over a slightly closer guest behind!
+    state = {
+      ...state,
+      players: state.players.map((p) => {
+        if (p.userId === seeker.userId) {
+          return { ...p, x: 7.5, y: 8.5, facing: "east", captureCooldownMs: 0 };
+        }
+        if (p.userId === hider.userId) {
+          // Directly in front (east) at distance 1.15
+          return { ...p, x: 8.65, y: 8.5, jailed: false };
+        }
+        return p;
+      }),
+      npcs: state.npcs.map((n, idx) =>
+        idx === 0
+          ? { ...n, x: 6.5, y: 8.5 } // Directly behind (west) at distance 1.0
+          : { ...n, x: 2.5, y: 15.5 }
+      ),
+    };
+    const capRes = CrowdHuntModule.applyAction(state, seeker.userId, { type: "CAPTURE" });
+    expect(capRes.events.some((e) => e.type === "HIDER_CAPTURED" && e.hiderId === hider.userId)).toBe(true);
+  });
+
+  it("defaults huntSeconds to 135s and awards +20s time bonus (capped) on real Hider captures only", () => {
+    const defaultState = CrowdHuntModule.createInitialState(makePlayers(4), {}, 8080);
+    expect(defaultState.config.huntSeconds).toBe(CROWD_DEFAULT_HUNT_SECONDS);
+    expect(defaultState.config.huntSeconds).toBe(135);
+
+    let state = advanceToHunting(defaultState);
+    expect(state.phase).toBe("HUNTING");
+    expect(state.phaseRemainingMs).toBe(135_000);
+
+    const seeker = state.players.find((p) => p.role === "seeker")!;
+    const hiders = state.players.filter((p) => p.role === "hider");
+    expect(hiders.length).toBe(3);
+
+    // 1. False NPC arrest must NOT add any time bonus!
+    const npc = state.npcs[0]!;
+    state = {
+      ...state,
+      phaseRemainingMs: 100_000,
+      players: state.players.map((p) =>
+        p.userId === seeker.userId
+          ? { ...p, x: npc.x + 0.7, y: npc.y, captureCooldownMs: 0 }
+          : p
+      ),
+    };
+    const missRes = CrowdHuntModule.applyAction(state, seeker.userId, {
+      type: "CAPTURE",
+      targetActorId: npc.actorId,
+    });
+    expect(missRes.events.some((e) => e.type === "FALSE_ARREST")).toBe(true);
+    expect(missRes.state.phaseRemainingMs).toBe(100_000);
+    state = missRes.state;
+
+    // 2. First real Hider capture adds +20_000 ms and logs "+20s bonus!"
+    const h1 = state.players.find((p) => p.userId === hiders[0]!.userId)!;
+    state = {
+      ...state,
+      phaseRemainingMs: 100_000,
+      players: state.players.map((p) =>
+        p.userId === seeker.userId
+          ? { ...p, x: h1.x + 0.7, y: h1.y, captureCooldownMs: 0 }
+          : p
+      ),
+    };
+    const cap1 = CrowdHuntModule.applyAction(state, seeker.userId, {
+      type: "CAPTURE",
+      targetActorId: h1.actorId,
+    });
+    const ev1 = cap1.events.find((e) => e.type === "HIDER_CAPTURED");
+    expect(ev1?.type === "HIDER_CAPTURED" && ev1.timeBonusMs).toBe(CROWD_CAPTURE_TIME_BONUS_MS);
+    expect(cap1.state.phaseRemainingMs).toBe(120_000);
+    expect(cap1.state.log[cap1.state.log.length - 1]?.text).toContain("+20s bonus!");
+    state = cap1.state;
+
+    // 3. Second capture near the cap is cleanly capped at huntSeconds * 1000 + 40_000
+    const maxCap = state.config.huntSeconds * 1000 + CROWD_CAPTURE_TIME_CAP_OVERAGE_MS;
+    const h2 = state.players.find((p) => p.userId === hiders[1]!.userId)!;
+    state = {
+      ...state,
+      phaseRemainingMs: maxCap - 5_000,
+      players: state.players.map((p) =>
+        p.userId === seeker.userId
+          ? { ...p, x: h2.x + 0.7, y: h2.y, captureCooldownMs: 0 }
+          : p
+      ),
+    };
+    const cap2 = CrowdHuntModule.applyAction(state, seeker.userId, {
+      type: "CAPTURE",
+      targetActorId: h2.actorId,
+    });
+    const ev2 = cap2.events.find((e) => e.type === "HIDER_CAPTURED");
+    expect(ev2?.type === "HIDER_CAPTURED" && ev2.timeBonusMs).toBe(5_000);
+    expect(cap2.state.phaseRemainingMs).toBe(maxCap);
+    state = cap2.state;
+
+    // 4. Final Hider capture ends the round immediately with timeBonusMs === 0
+    const h3 = state.players.find((p) => p.userId === hiders[2]!.userId)!;
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.userId === seeker.userId
+          ? { ...p, x: h3.x + 0.7, y: h3.y, captureCooldownMs: 0 }
+          : p
+      ),
+    };
+    const cap3 = CrowdHuntModule.applyAction(state, seeker.userId, {
+      type: "CAPTURE",
+      targetActorId: h3.actorId,
+    });
+    const ev3 = cap3.events.find((e) => e.type === "HIDER_CAPTURED");
+    expect(ev3?.type === "HIDER_CAPTURED" && ev3.timeBonusMs).toBe(0);
+    expect(cap3.state.phase).toBe("ROUND_END");
+    expect(cap3.state.lastRoundSummary?.reason).toBe("all_jailed");
+  });
+
+  it("assigns 3 cross-room tasks, progresses & awards +45 pts, triggers early tasks_completed victory, pops anti-camp tells, and never leaks tasks in publicState", () => {
+    // Verify 3 distinct rooms across every single venue!
+    for (const venueId of CROWD_VENUE_LIST) {
+      const s = CrowdHuntModule.createInitialState(
+        makePlayers(4),
+        { venueOverride: venueId },
+        3030
+      );
+      const venue = getCrowdVenue(venueId);
+      const validSpotIds = new Set(venue.activitySpots.map((sp) => sp.id));
+      for (const p of s.players) {
+        const priv = CrowdHuntModule.getPrivateState(s, p.userId);
+        if (p.role === "seeker") {
+          expect(priv.myTasks).toHaveLength(0);
+          expect(priv.activeTaskId).toBeNull();
+        } else {
+          expect(priv.myTasks).toHaveLength(CROWD_TASKS_PER_HIDER);
+          const distinctRooms = new Set(priv.myTasks.map((t) => t.roomName));
+          expect(distinctRooms.size).toBe(CROWD_TASKS_PER_HIDER);
+          for (const task of priv.myTasks) {
+            expect(validSpotIds.has(task.spotId)).toBe(true);
+            expect(task.requiredMs).toBe(CROWD_TASK_REQUIRED_MS);
+            expect(task.label.length).toBeGreaterThan(4);
+          }
+        }
+      }
+    }
+
+    // 2-player match (1 Seeker, 1 Hider) to test full task progression + early victory + anti-camp + zero leak
+    let state = advanceToHunting(
+      CrowdHuntModule.createInitialState(makePlayers(2), { venueOverride: "grand-bistro" }, 9001)
+    );
+    const hider = state.players.find((p) => p.role === "hider")!;
+    const seeker = state.players.find((p) => p.role === "seeker")!;
+
+    // Anti-cheat check: publicState exposes ONLY aggregate teamTasksCompleted/teamTasksTotal, NEVER task spots or Hider identities!
+    const pubBefore = CrowdHuntModule.getPublicState(state);
+    expect(pubBefore.teamTasksCompleted).toBe(0);
+    expect(pubBefore.teamTasksTotal).toBe(3);
+    const serializedPub = JSON.stringify(pubBefore);
+    for (const task of hider.tasks) {
+      expect(serializedPub).not.toContain(task.id);
+      expect(serializedPub).not.toContain(task.spotId);
+      expect(serializedPub).not.toContain(task.label);
+    }
+    expect(
+      pubBefore.actors
+        .filter((a) => a.kind === "guest")
+        .every((a) => a.userId === undefined && a.displayName === undefined)
+    ).toBe(true);
+
+    // Anti-camp tell: freeze NPCs/seeker far away and keep Hider idle in one room for 32s + 12s!
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.userId === seeker.userId ? { ...p, x: 19.5, y: 2.5 } : p
+      ),
+    };
+    const antiCampLines = new Set(["*ahem*", "*checks watch*", "*fidgets*"]);
+    let firstTellAtMs: number | null = null;
+    let secondTellAtMs: number | null = null;
+    const huntStartElapsed = state.elapsedMs;
+
+    for (let step = 0; step < 240; step++) {
+      state = CrowdHuntModule.applyAction(state, "system", { type: "TICK", dtMs: 200 }).state;
+      const curH = state.players.find((p) => p.userId === hider.userId)!;
+      if (curH.speechBubble && antiCampLines.has(curH.speechBubble.text)) {
+        const sinceHunt = state.elapsedMs - huntStartElapsed;
+        if (firstTellAtMs === null) {
+          firstTellAtMs = sinceHunt;
+        } else if (sinceHunt - firstTellAtMs >= 8_000 && secondTellAtMs === null) {
+          secondTellAtMs = sinceHunt;
+          break;
+        }
+      }
+    }
+    expect(firstTellAtMs).not.toBeNull();
+    expect(firstTellAtMs!).toBeGreaterThanOrEqual(CROWD_ANTI_CAMP_THRESHOLD_MS);
+    expect(firstTellAtMs!).toBeLessThanOrEqual(CROWD_ANTI_CAMP_THRESHOLD_MS + 400);
+    expect(secondTellAtMs).not.toBeNull();
+    expect(secondTellAtMs! - firstTellAtMs!).toBeGreaterThanOrEqual(CROWD_ANTI_CAMP_REPEAT_MS);
+    expect(secondTellAtMs! - firstTellAtMs!).toBeLessThanOrEqual(CROWD_ANTI_CAMP_REPEAT_MS + 400);
+
+    // Complete all 3 tasks (including completing task 1 while an NPC sits right on task 1's spot!)
+    let completedEvents = 0;
+    for (let idx = 0; idx < hider.tasks.length; idx++) {
+      const task = state.players.find((p) => p.userId === hider.userId)!.tasks[idx]!;
+      const scoreBefore = state.players.find((p) => p.userId === hider.userId)!.stats.score;
+
+      if (idx === 0) {
+        // Put an NPC right on top of task 0's spot and position Hider 0.85 tiles away!
+        state = {
+          ...state,
+          npcs: state.npcs.map((n, nIdx) =>
+            nIdx === 0
+              ? {
+                  ...n,
+                  x: task.x,
+                  y: task.y,
+                  state: "activity",
+                  stateTimerMs: 10_000,
+                  activity: task.activity,
+                  activitySpotId: task.spotId,
+                  path: [],
+                }
+              : n
+          ),
+          players: state.players.map((p) =>
+            p.userId === hider.userId
+              ? {
+                  ...p,
+                  x: task.x + 0.85,
+                  y: task.y,
+                  activity: "none",
+                  activitySpotId: null,
+                  inputDx: 0,
+                  inputDy: 0,
+                }
+              : p
+          ),
+        };
+      } else {
+        // Move Hider directly to task spot (clear any NPC near it)
+        state = {
+          ...state,
+          npcs: state.npcs.map((n) =>
+            Math.hypot(n.x - task.x, n.y - task.y) < 1.5
+              ? { ...n, x: 25.5, y: 15.5, activitySpotId: null, path: [] }
+              : n
+          ),
+          players: state.players.map((p) =>
+            p.userId === hider.userId
+              ? {
+                  ...p,
+                  x: task.x,
+                  y: task.y,
+                  activity: "none",
+                  activitySpotId: null,
+                  inputDx: 0,
+                  inputDy: 0,
+                }
+              : p
+          ),
+        };
+      }
+
+      // Press auto BLEND_ACTION to start the task
+      state = CrowdHuntModule.applyAction(state, hider.userId, {
+        type: "BLEND_ACTION",
+        activity: "auto",
+      }).state;
+
+      // Advance 1 tick -> activeTaskId must be set in privateState & anti-camp timer reset!
+      const midRes = CrowdHuntModule.applyAction(state, "system", { type: "TICK", dtMs: 200 });
+      state = midRes.state;
+      const privMid = CrowdHuntModule.getPrivateState(state, hider.userId);
+      expect(privMid.activeTaskId).toBe(task.id);
+      expect(state.players.find((p) => p.userId === hider.userId)!.timeSinceTaskOrRoomMs).toBe(0);
+
+      // Finish remaining 2200ms (11 ticks of 200ms)
+      let sawDoneEvent = false;
+      for (let t = 0; t < 12; t++) {
+        const res = CrowdHuntModule.applyAction(state, "system", { type: "TICK", dtMs: 200 });
+        state = res.state;
+        if (res.events.some((e) => e.type === "TASK_COMPLETED" && e.taskId === task.id)) {
+          sawDoneEvent = true;
+          completedEvents += 1;
+          break;
+        }
+      }
+      expect(sawDoneEvent).toBe(true);
+
+      const hAfter = state.players.find((p) => p.userId === hider.userId)!;
+      expect(hAfter.tasks[idx]!.completed).toBe(true);
+
+      if (idx < hider.tasks.length - 1) {
+        // +45 task points (+ ~2s survival points)
+        expect(hAfter.stats.score).toBeGreaterThanOrEqual(scoreBefore + CROWD_TASK_POINTS);
+        expect(CrowdHuntModule.getPublicState(state).teamTasksCompleted).toBe(idx + 1);
+      } else {
+        // Final task -> immediate Early Hider Victory (+45 task pts + 150 Escape Bonus)!
+        expect(state.phase).toBe("ROUND_END");
+        expect(state.lastRoundSummary?.winner).toBe("hiders");
+        expect(state.lastRoundSummary?.reason).toBe("tasks_completed");
+        expect(hAfter.stats.score).toBeGreaterThanOrEqual(scoreBefore + CROWD_TASK_POINTS + 150);
+      }
+    }
+
+    expect(completedEvents).toBe(3);
+    // Log must never leak the Hider's display name on task completion!
+    const taskLogs = state.log.filter((l) => l.text.includes("venue task"));
+    expect(taskLogs.length).toBeGreaterThan(0);
+    for (const entry of taskLogs) {
+      expect(entry.text).not.toContain(hider.displayName);
+    }
+  });
+
+  it("guides Hider bots to walk across rooms and complete assigned tasks naturally", () => {
+    const players = makePlayers(3);
+    let state = CrowdHuntModule.createInitialState(
+      players,
+      { totalRounds: 1, huntSeconds: 135, venueOverride: "sunlit-library" },
+      4444
+    );
+    const hiderBots = new Set(
+      state.players.filter((p) => p.role === "hider").map((p) => p.userId)
+    );
+
+    // Let ONLY Hider bots act (Seeker stays parked in Guard Post) to confirm bots complete tasks!
+    let sawTaskProgress = false;
+    for (let tick = 0; tick < 400 && state.phase !== "ROUND_END"; tick++) {
+      if (tick % 2 === 0) {
+        const actions = computeCrowdBotActions(state, hiderBots);
+        for (const a of actions) {
+          if (CrowdHuntModule.validateAction(state, a.userId, a.action).valid) {
+            state = CrowdHuntModule.applyAction(state, a.userId, a.action).state;
+          }
+        }
+      }
+      state = CrowdHuntModule.applyAction(state, "system", { type: "TICK", dtMs: 200 }).state;
+      if (CrowdHuntModule.getPublicState(state).teamTasksCompleted > 0) {
+        sawTaskProgress = true;
+      }
+    }
+
+    expect(sawTaskProgress).toBe(true);
+    expect(state.phase).toBe("ROUND_END");
+    expect(state.lastRoundSummary?.winner).toBe("hiders");
+    expect(state.lastRoundSummary?.reason).toBe("tasks_completed");
   });
 });

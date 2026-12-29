@@ -5,6 +5,7 @@ import { z } from "zod";
 import { eq, gamePlayers, gameSessions, getDb } from "@tablefolk/db";
 import { censorChatMessage, type AvatarConfig } from "@tablefolk/shared";
 import {
+  CROWD_DEFAULT_HUNT_SECONDS,
   CROWD_MAX_STRIKES,
   CROWD_QUICK_LINES,
   CrowdClientActionSchema,
@@ -12,6 +13,7 @@ import {
   computeCrowdBotActions,
   type CrowdConfig,
   type CrowdEvent,
+  type CrowdHuntSeconds,
   type CrowdHuntState,
 } from "@tablefolk/game-crowd-hunt";
 import { verifyAuthToken } from "../services/auth.js";
@@ -28,7 +30,7 @@ interface CrowdHuntRoomCreateOptions {
   gameSlug: string;
   config?: Partial<CrowdConfig> & {
     crowdRounds?: 1 | 3;
-    crowdHuntSeconds?: 90 | 105 | 120;
+    crowdHuntSeconds?: CrowdHuntSeconds | 105;
     isTutorial?: boolean;
     tutorialMode?: boolean;
   };
@@ -92,8 +94,18 @@ export class CrowdHuntRoom extends Room {
 
     const totalRounds: 1 | 3 =
       (options.config?.totalRounds ?? options.config?.crowdRounds) === 1 ? 1 : 3;
-    const rawSec = options.config?.huntSeconds ?? options.config?.crowdHuntSeconds ?? 105;
-    const huntSeconds: 90 | 105 | 120 = rawSec === 90 ? 90 : rawSec === 120 ? 120 : 105;
+    const rawSec =
+      options.config?.huntSeconds ??
+      options.config?.crowdHuntSeconds ??
+      CROWD_DEFAULT_HUNT_SECONDS;
+    const huntSeconds: CrowdHuntSeconds =
+      rawSec === 90
+        ? 90
+        : rawSec === 120
+          ? 120
+          : rawSec === 150
+            ? 150
+            : CROWD_DEFAULT_HUNT_SECONDS;
 
     this.initialConfig = {
       totalRounds,
@@ -161,6 +173,7 @@ export class CrowdHuntRoom extends Room {
         (ev) =>
           ev.type === "HUNT_STARTED" ||
           ev.type === "HIDER_CAPTURED" ||
+          ev.type === "TASK_COMPLETED" ||
           ev.type === "FALSE_ARREST" ||
           ev.type === "ROUND_ENDED" ||
           ev.type === "MATCH_FINISHED"
@@ -467,6 +480,25 @@ export class CrowdHuntRoom extends Room {
     });
   }
 
+  private sanitizeEventsForClient(
+    events: CrowdEvent[],
+    auth: CrowdAuthedClient
+  ): CrowdEvent[] {
+    if (events.length === 0) return events;
+    return events.map((ev) => {
+      if (ev.type !== "TASK_COMPLETED") return ev;
+      if (!auth.isSpectator && ev.hiderId && auth.userId === ev.hiderId) {
+        return ev;
+      }
+      return {
+        type: "TASK_COMPLETED",
+        taskId: "",
+        tasksCompleted: ev.tasksCompleted,
+        tasksTotal: ev.tasksTotal,
+      };
+    });
+  }
+
   private broadcastStateAndEvents(events: CrowdEvent[]) {
     const publicState = CrowdHuntModule.getPublicState(this.gameState);
     const results = CrowdHuntModule.getResults(this.gameState);
@@ -480,7 +512,7 @@ export class CrowdHuntRoom extends Room {
           : CrowdHuntModule.getPrivateState(this.gameState, auth.userId),
         isSpectator: auth.isSpectator,
         results,
-        events,
+        events: this.sanitizeEventsForClient(events, auth),
       });
     }
   }

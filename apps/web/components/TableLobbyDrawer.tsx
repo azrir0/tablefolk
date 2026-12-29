@@ -47,7 +47,7 @@ interface TableLobbyDrawerProps {
     skilletMode: "coop" | "versus";
     skilletShiftSeconds: 120 | 180;
     crowdRounds?: 1 | 3;
-    crowdHuntSeconds?: 90 | 105 | 120;
+    crowdHuntSeconds?: 120 | 135 | 150;
   }) => void;
   onResumeGame?: (gameRoomId: string) => void;
   onShareInvite?: () => void;
@@ -93,7 +93,7 @@ export function TableLobbyDrawer({
   const [skilletMode, setSkilletMode] = useState<"coop" | "versus">("coop");
   const [skilletShiftSeconds, setSkilletShiftSeconds] = useState<120 | 180>(120);
   const [crowdRounds, setCrowdRounds] = useState<1 | 3>(3);
-  const [crowdHuntSeconds, setCrowdHuntSeconds] = useState<90 | 105 | 120>(105);
+  const [crowdHuntSeconds, setCrowdHuntSeconds] = useState<120 | 135 | 150>(135);
   const [turnSeconds, setTurnSeconds] = useState<30 | 45 | 60 | 90>(45);
   const [mysteryRoles, setMysteryRoles] = useState(false);
 
@@ -285,14 +285,16 @@ export function TableLobbyDrawer({
                   <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
                     {(
                       [
-                        [90, "90s"],
-                        [105, "105s"],
                         [120, "120s"],
+                        [135, "135s"],
+                        [150, "150s"],
                       ] as const
                     ).map(([sec, label]) => (
                       <button
                         key={sec}
                         type="button"
+                        aria-pressed={crowdHuntSeconds === sec}
+                        title={`${sec}s hunt timer · Seekers gain +20s for every real Hider captured`}
                         onClick={() => setCrowdHuntSeconds(sec)}
                         className={`rounded-md px-2 py-1 ${
                           crowdHuntSeconds === sec
@@ -305,7 +307,7 @@ export function TableLobbyDrawer({
                     ))}
                   </div>
                   <span className="rounded-lg bg-oat-200/80 px-2 py-1 text-[10px] font-extrabold text-espresso">
-                    {occupied.length >= 6 ? "2 Seekers" : "1 Seeker"} · 5 Strikes
+                    {occupied.length >= 6 ? "2 Seekers" : "1 Seeker"} · 5 Strikes · +20s / capture
                   </span>
                 </>
               ) : isSkilletRush ? (

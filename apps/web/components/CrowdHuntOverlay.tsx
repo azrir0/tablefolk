@@ -8,6 +8,7 @@ import {
   Coffee,
   Eye,
   Heart,
+  ListChecks,
   Lock,
   MessageCircle,
   Search,
@@ -22,10 +23,13 @@ import {
 } from "lucide-react";
 import type { GameResultSummary } from "@tablefolk/game-engine";
 import {
+  CROWD_CAPTURE_RANGE,
   CROWD_QUICK_LINES,
+  CROWD_TASK_RANGE,
   type BlendActivity,
   type CrowdClientAction,
   type CrowdEvent,
+  type CrowdHiderTask,
   type CrowdPrivateState,
   type CrowdPublicState,
 } from "@tablefolk/game-crowd-hunt";
@@ -36,6 +40,7 @@ import { CrowdHuntCanvas, type CrowdBurstFx } from "./CrowdHuntCanvas";
 import { GameStamp } from "./GameStamp";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
+import { MobileGamePad, type MobilePadAction } from "./MobileGamePad";
 import { VoiceChatDock } from "./VoiceChatDock";
 
 interface CrowdHuntOverlayProps {
@@ -59,6 +64,14 @@ function formatSec(ms: number): string {
   const m = Math.floor(s / 60);
   const r = s % 60;
   return m > 0 ? `${m}:${String(r).padStart(2, "0")}` : `${r}s`;
+}
+
+/** Longest Seeker recovery window (false arrest) used to normalize the cooldown ring. */
+const CAPTURE_COOLDOWN_MAX_MS = 1_400;
+const POSTURE_CYCLE = ["sit", "sip", "browse", "wave"] as const;
+
+function capitalize(text: string): string {
+  return text ? text[0]!.toUpperCase() + text.slice(1) : text;
 }
 
 export function CrowdHuntOverlay({
@@ -96,11 +109,60 @@ export function CrowdHuntOverlay({
     publicState?.phase === "HUNTING" && privateState.myCaptureCooldownMs <= 0;
   const blending = !!privateState && privateState.myActivity !== "none";
   const [sprintHeldTouch, setSprintHeldTouch] = useState(false);
+  const [timeBonus, setTimeBonus] = useState<{ id: number; ms: number } | null>(null);
 
-  // Virtual touch joystick state
-  const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  // Private task guidance + Seeker range check derived from the latest snapshot.
+  const taskInfo = useMemo(() => {
+    const empty = {
+      readyTask: null as CrowdHiderTask | null,
+      nextTask: null as CrowdHiderTask | null,
+      activeTask: null as CrowdHiderTask | null,
+      done: 0,
+      total: 0,
+      targetInRange: false,
+    };
+    if (!publicState || !privateState) return empty;
+    const me = publicState.actors.find((a) => a.actorId === privateState.myActorId);
+    if (privateState.myRole === "seeker") {
+      if (!me || publicState.phase !== "HUNTING") return empty;
+      const targetInRange = publicState.actors.some(
+        (a) => a.kind === "guest" && Math.hypot(a.x - me.x, a.y - me.y) <= CROWD_CAPTURE_RANGE
+      );
+      return { ...empty, targetInRange };
+    }
+    const tasks = privateState.myTasks ?? [];
+    const open = tasks.filter((t) => !t.completed);
+    let readyTask: CrowdHiderTask | null = null;
+    let nextTask: CrowdHiderTask | null = open[0] ?? null;
+    if (me && !privateState.myJailed) {
+      let nearestD = Infinity;
+      let readyD = CROWD_TASK_RANGE;
+      for (const task of open) {
+        const d = Math.hypot(task.x - me.x, task.y - me.y);
+        if (d < nearestD) {
+          nearestD = d;
+          nextTask = task;
+        }
+        if (d <= readyD) {
+          readyD = d;
+          readyTask = task;
+        }
+      }
+    }
+    return {
+      ...empty,
+      readyTask,
+      nextTask: readyTask ?? nextTask,
+      activeTask: open.find((t) => t.id === privateState.activeTaskId) ?? null,
+      done: tasks.length - open.length,
+      total: tasks.length,
+    };
+  }, [publicState, privateState]);
+  const readyTask = taskInfo.readyTask;
+  const taskSwitch = Boolean(readyTask && privateState?.myActivity !== readyTask.activity);
+
+  // Movement input refs (keyboard + MobileGamePad joystick)
   const joyVecRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
-  const joyOriginRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const keysRef = useRef<Set<string>>(new Set());
   const sprintTouchRef = useRef(false);
   const lastSentMoveRef = useRef<{ dx: number; dy: number; sprint: boolean }>({
@@ -113,6 +175,7 @@ export function CrowdHuntOverlay({
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const chatOpenRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bonusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevPhaseRef = useRef<string>("");
   const prevRoundRef = useRef<number>(1);
   const burstIdRef = useRef(1);
@@ -203,7 +266,28 @@ export function CrowdHuntOverlay({
                   ...prev.slice(-6),
                   { id, x: ev.x, y: ev.y, tone: "capture", createdAt: performance.now() },
                 ]);
-                showNotice(`${ev.seekerName} jailed ${ev.hiderName}!`, "good");
+                const bonusMs = ev.timeBonusMs ?? 0;
+                if (bonusMs > 0) {
+                  setTimeBonus({ id, ms: bonusMs });
+                  if (bonusTimerRef.current) clearTimeout(bonusTimerRef.current);
+                  bonusTimerRef.current = setTimeout(() => setTimeBonus(null), 2_800);
+                  showNotice(
+                    `${ev.seekerName} jailed ${ev.hiderName}! +${Math.round(bonusMs / 1000)}s hunt time!`,
+                    "good"
+                  );
+                } else {
+                  showNotice(`${ev.seekerName} jailed ${ev.hiderName}!`, "good");
+                }
+              } else if (ev.type === "TASK_COMPLETED") {
+                if (ev.taskId) {
+                  soundEngine.playTurnChime();
+                  showNotice(
+                    `Task complete! +45 pts · Team ${ev.tasksCompleted}/${ev.tasksTotal}`,
+                    "good"
+                  );
+                } else {
+                  showNotice(`A Hider finished a task · Team ${ev.tasksCompleted}/${ev.tasksTotal}`, "info");
+                }
               } else if (ev.type === "FALSE_ARREST") {
                 soundEngine.playHazard();
                 const id = burstIdRef.current++;
@@ -256,6 +340,7 @@ export function CrowdHuntOverlay({
     return () => {
       active = false;
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (bonusTimerRef.current) clearTimeout(bonusTimerRef.current);
       void roomRef.current?.leave();
       roomRef.current = null;
     };
@@ -265,9 +350,13 @@ export function CrowdHuntOverlay({
   const mainAction = useCallback(() => {
     if (canCapture) sendAction({ type: "CAPTURE" });
     else if (canControl && privateState?.myRole === "hider" && !privateState.myJailed) {
-      sendAction({ type: "BLEND_ACTION", activity: blending ? "none" : "auto" });
+      if (readyTask && privateState.myActivity !== readyTask.activity) {
+        sendAction({ type: "BLEND_ACTION", activity: readyTask.activity });
+      } else {
+        sendAction({ type: "BLEND_ACTION", activity: blending ? "none" : "auto" });
+      }
     }
-  }, [canCapture, canControl, privateState?.myRole, privateState?.myJailed, blending, sendAction]);
+  }, [canCapture, canControl, privateState?.myRole, privateState?.myJailed, privateState?.myActivity, readyTask, blending, sendAction]);
 
   const flushMovement = useCallback(() => {
     if (isSpectator || !roomRef.current) return;
@@ -307,6 +396,15 @@ export function CrowdHuntOverlay({
       });
     }
   }, [isSpectator]);
+
+  // MobileGamePad (Game Boy portrait / MLBB landscape) joystick output
+  const handlePadMove = useCallback(
+    (dx: number, dy: number) => {
+      joyVecRef.current = { dx, dy };
+      flushMovement();
+    },
+    [flushMovement]
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -353,11 +451,9 @@ export function CrowdHuntOverlay({
 
     const onBlur = () => {
       keysRef.current.clear();
-      joyOriginRef.current = null;
       sprintTouchRef.current = false;
       setSprintHeldTouch(false);
       joyVecRef.current = { dx: 0, dy: 0 };
-      setJoyKnob({ x: 0, y: 0 });
       flushMovement();
     };
 
@@ -383,48 +479,6 @@ export function CrowdHuntOverlay({
   useEffect(() => {
     flushMovement();
   }, [sprintHeldTouch, flushMovement]);
-
-  // Virtual touch joystick handlers
-  const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!canControl || joyOriginRef.current || e.button !== 0) return;
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const rect = e.currentTarget.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    joyOriginRef.current = { x: cx, y: cy, pointerId: e.pointerId };
-    updateJoy(e.clientX, e.clientY);
-  };
-
-  const updateJoy = (clientX: number, clientY: number) => {
-    const origin = joyOriginRef.current;
-    if (!origin) return;
-    const maxR = 28;
-    let dx = clientX - origin.x;
-    let dy = clientY - origin.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist > maxR) {
-      dx = (dx / dist) * maxR;
-      dy = (dy / dist) * maxR;
-    }
-    setJoyKnob({ x: dx * .65, y: dy * .65 });
-    joyVecRef.current = { dx: dx / maxR, dy: dy / maxR };
-    flushMovement();
-  };
-
-  const handleJoyMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!joyOriginRef.current || joyOriginRef.current.pointerId !== e.pointerId) return;
-    e.preventDefault();
-    updateJoy(e.clientX, e.clientY);
-  };
-
-  const handleJoyUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!joyOriginRef.current || joyOriginRef.current.pointerId !== e.pointerId) return;
-    joyOriginRef.current = null;
-    setJoyKnob({ x: 0, y: 0 });
-    joyVecRef.current = { dx: 0, dy: 0 };
-    flushMovement();
-  };
 
   const toggleSound = () => {
     const next = !soundEnabled;
@@ -453,8 +507,13 @@ export function CrowdHuntOverlay({
       maxStrikes: publicState.maxStrikes,
       hidersJailed: publicState.hidersJailed,
       hidersTotal: publicState.hidersTotal,
+      myTasksCompleted: taskInfo.done,
+      myTasksTotal: taskInfo.total,
+      nextTaskLabel: taskInfo.nextTask?.label ?? null,
+      teamTasksCompleted: publicState.teamTasksCompleted ?? 0,
+      teamTasksTotal: publicState.teamTasksTotal ?? 0,
     });
-  }, [publicState, privateState]);
+  }, [publicState, privateState, taskInfo]);
 
   if (connectError) {
     return (
@@ -494,13 +553,149 @@ export function CrowdHuntOverlay({
   const myRole = privateState?.myRole ?? "hider";
   const myJailed = Boolean(privateState?.myJailed);
   const nearby = privateState?.nearbyActivityKind;
-  const blendLabel = blending ? "Stop" : nearby ? nearby[0]!.toUpperCase() + nearby.slice(1) : "Blend";
+  const blendLabel = taskSwitch ? "Do Task!" : blending ? "Stop" : nearby ? capitalize(nearby) : "Blend";
   const myScore = publicState.scoreboard.find(row => row.userId === myUserId)?.score;
   const cycleCamera = () => {
     setCameraMode((cur) =>
       cur === "self" ? "seeker" : cur === "seeker" ? "overview" : "self"
     );
   };
+  const teamTasksTotal = publicState.teamTasksTotal ?? 0;
+  const teamTasksCompleted = publicState.teamTasksCompleted ?? 0;
+  const showTaskChip = myRole === "hider" && !myJailed && taskInfo.total > 0;
+  const activeTaskRatio = taskInfo.activeTask
+    ? Math.min(1, taskInfo.activeTask.progressMs / Math.max(1, taskInfo.activeTask.requiredMs))
+    : 0;
+  const camNextLabel = cameraMode === "self" ? "Watch seeker" : cameraMode === "seeker" ? "Full map" : "My cell";
+  const camCurrentLabel = cameraMode === "self" ? "My cell" : cameraMode === "seeker" ? "Seeker cam" : "Full map";
+
+  // ================= MOBILE GAMEPAD ACTIONS =================
+  const sprintEnergy = privateState?.mySprintEnergy ?? 0;
+  const sprintPadAction: MobilePadAction = {
+    id: "sprint",
+    label: "Sprint",
+    ariaLabel: `Hold to sprint, ${Math.round(sprintEnergy)}% energy`,
+    keyShortcut: "Shift",
+    icon: <Zap />,
+    tone: "amber",
+    active: sprintHeldTouch,
+    progress: sprintEnergy / 100,
+    disabled: !canControl,
+    onHoldChange: setSprintHeldTouch,
+  };
+  const chatPadAction: MobilePadAction = {
+    id: "chat",
+    label: "Chat",
+    ariaLabel: myRole === "seeker" ? "Chat and quick emotes" : "Venue chat",
+    icon: <MessageCircle />,
+    tone: "neutral",
+    active: chatOpen,
+    badge: unreadChat > 0 ? unreadChat : undefined,
+    onPress: () => setChatOpen((v) => !v),
+  };
+  const postureIdx = POSTURE_CYCLE.indexOf(privateState?.myActivity as (typeof POSTURE_CYCLE)[number]);
+  const nextPosture = POSTURE_CYCLE[(postureIdx + 1) % POSTURE_CYCLE.length]!;
+  const cooldownMs = privateState?.myCaptureCooldownMs ?? 0;
+
+  let padMain: MobilePadAction;
+  let padSkills: MobilePadAction[];
+  let padStatus: React.ReactNode;
+  if (myRole === "seeker") {
+    const ready = canCapture && taskInfo.targetInRange;
+    padMain = {
+      id: "capture",
+      label:
+        publicState.phase === "HEAD_START"
+          ? `Wait ${formatSec(publicState.phaseRemainingMs)}`
+          : cooldownMs > 0
+            ? "Recover"
+            : "Capture",
+      ariaLabel: ready ? "Capture nearest guest (target in range)" : "Capture nearest guest",
+      keyShortcut: "Space",
+      icon: <Search />,
+      tone: "crimson",
+      disabled: publicState.phase !== "HUNTING" || cooldownMs > 0,
+      active: ready,
+      pulse: ready,
+      progress: cooldownMs > 0 ? 1 - Math.min(1, cooldownMs / CAPTURE_COOLDOWN_MAX_MS) : undefined,
+      onPress: mainAction,
+    };
+    padSkills = [sprintPadAction, chatPadAction];
+    padStatus = (
+      <div className="crowd-pad-status" data-tone={ready ? "hot" : undefined}>
+        <b>{ready ? "Target in range!" : "Seeker"}</b>
+        <span>Strikes {publicState.strikesRemaining}/{publicState.maxStrikes}</span>
+      </div>
+    );
+  } else if (myJailed) {
+    padMain = {
+      id: "watch-cam",
+      label: camNextLabel,
+      ariaLabel: `Watch Cam: switch to ${camNextLabel}`,
+      icon: <Eye />,
+      tone: "ocean",
+      onPress: cycleCamera,
+    };
+    padSkills = [
+      {
+        id: "emote",
+        label: "Emote",
+        ariaLabel: "Shout from jail",
+        icon: <Sparkles />,
+        tone: "neutral",
+        onPress: () => sendAction({ type: "EMOTE_BUBBLE", text: "Let me out! 🔒" }),
+      },
+    ];
+    padStatus = (
+      <div className="crowd-pad-status">
+        <b>🔒 In Jail</b>
+        <span>Viewing: {camCurrentLabel}</span>
+      </div>
+    );
+  } else {
+    padMain = {
+      id: "blend",
+      label: blendLabel,
+      ariaLabel: taskSwitch && readyTask ? `Do task: ${readyTask.label}` : blending ? "Stop blending" : blendLabel,
+      keyShortcut: "E",
+      icon: <Coffee />,
+      tone: taskSwitch || blending ? "amber" : "sage",
+      active: blending,
+      pulse: taskSwitch,
+      progress: activeTaskRatio > 0 ? activeTaskRatio : undefined,
+      progressColor: "#FFE08A",
+      disabled: !canControl,
+      onPress: mainAction,
+    };
+    padSkills = [
+      sprintPadAction,
+      {
+        id: "posture",
+        label: capitalize(nextPosture),
+        ariaLabel: `Cycle posture: ${nextPosture}`,
+        tone: "sage",
+        disabled: !canControl,
+        onPress: () => sendAction({ type: "BLEND_ACTION", activity: nextPosture }),
+      },
+      chatPadAction,
+    ];
+    padStatus = (
+      <div className="crowd-pad-status" data-tone={taskSwitch ? "task" : undefined}>
+        <b>
+          {taskInfo.total > 0
+            ? `Tasks ${taskInfo.done}/${taskInfo.total}`
+            : "Hider"}
+        </b>
+        <span>
+          {taskInfo.nextTask
+            ? `${taskSwitch ? "Here: " : "Next: "}${taskInfo.nextTask.label}`
+            : taskInfo.total > 0
+              ? "All tasks done!"
+              : "Blend in"}
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div className="crowd-match fixed inset-0 z-40 flex flex-col overflow-hidden bg-oat-100 text-espresso">
@@ -539,8 +734,10 @@ export function CrowdHuntOverlay({
         <div className="flex flex-wrap items-center gap-2 short:flex-nowrap short:gap-1.5">
           {/* Phase Countdown */}
           <div
-            className={`rounded-xl border px-2.5 py-1 font-mono text-xs font-black short:px-2 short:py-0.5 short:text-[10.5px] ${
-              publicState.phase === "HEAD_START"
+            className={`relative rounded-xl border px-2.5 py-1 font-mono text-xs font-black short:px-2 short:py-0.5 short:text-[10.5px] ${
+              timeBonus
+                ? "crowd-timer-boost border-amberwarm-400 bg-amberwarm-400/30 text-white"
+                : publicState.phase === "HEAD_START"
                 ? "animate-pulse border-amberwarm-400 bg-amberwarm-400/25 text-amberwarm-100"
                 : publicState.phase === "HUNTING" && publicState.phaseRemainingMs <= 15_000
                   ? "animate-pulse border-rose-400 bg-rose-600/40 text-white"
@@ -554,6 +751,11 @@ export function CrowdHuntOverlay({
                 : publicState.phase === "ROUND_END"
                   ? `${publicState.roundNumber === publicState.totalRounds ? "Results" : "Next"} · ${formatSec(publicState.phaseRemainingMs)}`
                   : "Finished"}
+            {timeBonus && (
+              <span key={timeBonus.id} className="crowd-bonus" role="status" aria-label={`Seekers gained ${Math.round(timeBonus.ms / 1000)} seconds`}>
+                +{Math.round(timeBonus.ms / 1000)}s!
+              </span>
+            )}
           </div>
 
           {/* 5 Shared Seeker Strikes */}
@@ -590,6 +792,17 @@ export function CrowdHuntOverlay({
             <Lock className="h-3 w-3 text-amberwarm-400" />
             Jailed {publicState.hidersJailed}/{publicState.hidersTotal}
           </div>
+
+          {/* Aggregate team task progress (never reveals who or where) */}
+          {teamTasksTotal > 0 && (
+            <div
+              title="Hider team tasks — if every free Hider finishes all tasks, Hiders win!"
+              className="crowd-team-tasks inline-flex items-center gap-1 rounded-xl border border-white/15 bg-black/25 px-2 py-1 text-[11px] font-extrabold text-oat-50 short:px-1.5 short:py-0.5 short:text-[10px]"
+            >
+              <ListChecks className="h-3 w-3 text-amberwarm-400" />
+              Tasks {teamTasksCompleted}/{teamTasksTotal}
+            </div>
+          )}
         </div>
 
         {/* Right Controls */}
@@ -668,6 +881,17 @@ export function CrowdHuntOverlay({
             <span>{myJailed ? "Watch until the next round"
               : myRole === "seeker" ? publicState.phase === "HEAD_START" ? "Wait for the gate to open" : "Catch hiders. Spare the guests."
               : blending ? "Blending in · Move to stop" : "Blend in with the guests"}</span>
+            {showTaskChip && (
+              <span className="crowd-task-chip" data-ready={taskSwitch || undefined} title={taskInfo.nextTask?.label}>
+                <ListChecks aria-hidden="true" />
+                Tasks {taskInfo.done}/{taskInfo.total}
+                <em>
+                  {taskInfo.nextTask
+                    ? ` · ${taskSwitch ? "Press E: " : "Next: "}${taskInfo.nextTask.label}`
+                    : " · All done!"}
+                </em>
+              </span>
+            )}
             <b><span className="crowd-round">R{publicState.roundNumber}/{publicState.totalRounds} · </span>{myScore ?? 0} pts</b>
           </div>
         )}
@@ -688,7 +912,9 @@ export function CrowdHuntOverlay({
               <strong><Sparkles size={14} /> Round {publicState.roundNumber} · {publicState.venueName}</strong>
               <h2>{publicState.lastRoundSummary.winner === "seekers"
                 ? "Seekers caught every hider"
-                : publicState.lastRoundSummary.reason === "out_of_strikes"
+                : publicState.lastRoundSummary.reason === "tasks_completed"
+                  ? "All Tasks Completed — Hiders Win!"
+                  : publicState.lastRoundSummary.reason === "out_of_strikes"
                   ? "Hiders win • No strikes left"
                   : "Time’s up • Hiders win"}</h2>
             </div>
@@ -704,32 +930,24 @@ export function CrowdHuntOverlay({
           </section>
         )}
 
-        {/* ================= BOTTOM CONTROLS DOCK (JOYSTICK + ACTIONS) ================= */}
-        {canControl && privateState && (
-          <div
-            data-tour="ch-controls"
-            className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-oat-300/35 bg-oat-50/95 px-3 py-2 shadow-cozy short:py-1"
-          >
-            {/* Left: Touch Virtual Joystick + Desktop Hint */}
-            <div className="flex items-center gap-3">
-              <div
-                onPointerDown={handleJoyDown}
-                onPointerMove={handleJoyMove}
-                onPointerUp={handleJoyUp}
-                onPointerCancel={handleJoyUp}
-                onLostPointerCapture={handleJoyUp}
-                style={{ touchAction: "none" }}
-                aria-label="Move joystick"
-                className="relative flex h-16 w-16 shrink-0 touch-none items-center justify-center rounded-full border-2 border-oat-300 bg-oat-200/90 shadow-inner sm:h-14 sm:w-14 short:h-12 short:w-12"
-              >
-                <div
-                  className="h-7 w-7 rounded-full border-2 border-espresso/30 bg-espresso text-oat-50 shadow-md"
-                  style={{
-                    transform: `translate3d(${joyKnob.x}px, ${joyKnob.y}px, 0)`,
-                  }}
-                />
-              </div>
-              <div className="crowd-hints hidden sm:block">
+      </main>
+
+      {/* ================= CONTROLS: DESKTOP BAR / GAME BOY PORTRAIT / MLBB LANDSCAPE ================= */}
+      {canControl && privateState && (
+        <MobileGamePad
+          theme="slate"
+          dataTour="ch-controls"
+          ariaLabel="Crowd Hunt controls"
+          className="crowd-pad"
+          onMove={handlePadMove}
+          moveDisabled={!canControl}
+          mainAction={padMain}
+          skills={padSkills}
+          centerSlot={padStatus}
+          desktopBar={
+            <div className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-oat-300/35 bg-oat-50/95 px-3 py-2 shadow-cozy short:py-1">
+              {/* Left: Desktop Keyboard Hints */}
+              <div className="crowd-hints min-w-0">
                 <div className="text-[11px] font-black text-espresso">
                   Move: WASD / Arrows
                 </div>
@@ -738,139 +956,141 @@ export function CrowdHuntOverlay({
                     ? "Space or click guest to Capture · Shift to Sprint"
                     : myJailed
                       ? "Stroll inside Jail or switch Watch Cam!"
-                      : "E / Space to Blend · Shift to Sprint"}
+                      : "E to Blend / Do Task · Shift to Sprint"}
                 </div>
               </div>
-            </div>
 
-            {/* Center: Mini Scoreboard Strip (Desktop) */}
-            <div className="crowd-scores hidden items-center gap-1.5 lg:flex">
-              {publicState.scoreboard.map((row) => (
-                <div
-                  key={row.userId}
-                  className={`rounded-xl border px-2 py-1 text-[10.5px] font-extrabold ${
-                    row.userId === myUserId
-                      ? "border-amberwarm-400 bg-amberwarm-100 text-espresso"
-                      : "border-oat-300 bg-white text-espresso-soft"
-                  }`}
-                >
-                  <span className="truncate" title={row.displayName}>{row.displayName.split(" ")[0]}</span>
-                  <span className="ml-1 font-mono text-espresso">{row.score}</span>
-                </div>
-              ))}
-            </div>
-
-            {/* Right: Tactile Action Buttons */}
-            <div className="crowd-actions flex items-center gap-1.5 sm:gap-2">
-              {!myJailed && (
-                <button
-                  type="button"
-                  disabled={!canControl}
-                  aria-label={`Hold to sprint, ${privateState.mySprintEnergy}% energy`}
-                  aria-keyshortcuts="Shift"
-                  onPointerDown={e => {
-                    if (e.button !== 0) return;
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    setSprintHeldTouch(true);
-                  }}
-                  onLostPointerCapture={() => setSprintHeldTouch(false)}
-                  onPointerUp={() => setSprintHeldTouch(false)}
-                  onPointerCancel={() => setSprintHeldTouch(false)}
-                  className={`flex flex-col items-center justify-center rounded-2xl border-2 px-3 py-1.5 text-xs font-black transition active:scale-95 ${
-                    sprintHeldTouch
-                      ? "border-amberwarm-400 bg-amberwarm-400 text-espresso shadow-inner"
-                      : "border-oat-300 bg-white text-espresso hover:bg-amberwarm-100"
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-1">
-                    <Zap className="h-3.5 w-3.5 text-amberwarm-600" /> Sprint
-                  </span>
-                  <div className="mt-1 h-1.5 w-12 overflow-hidden rounded-full bg-oat-200">
-                    <div
-                      className="h-full rounded-full bg-amberwarm-400 transition-all"
-                      style={{ width: `${privateState.mySprintEnergy}%` }}
-                    />
+              {/* Center: Mini Scoreboard Strip (Desktop) */}
+              <div className="crowd-scores hidden items-center gap-1.5 lg:flex">
+                {publicState.scoreboard.map((row) => (
+                  <div
+                    key={row.userId}
+                    className={`rounded-xl border px-2 py-1 text-[10.5px] font-extrabold ${
+                      row.userId === myUserId
+                        ? "border-amberwarm-400 bg-amberwarm-100 text-espresso"
+                        : "border-oat-300 bg-white text-espresso-soft"
+                    }`}
+                  >
+                    <span className="truncate" title={row.displayName}>{row.displayName.split(" ")[0]}</span>
+                    <span className="ml-1 font-mono text-espresso">{row.score}</span>
                   </div>
-                </button>
-              )}
+                ))}
+              </div>
 
-              {myRole === "seeker" ? (
-                <button
-                  type="button"
-                  disabled={
-                    publicState.phase !== "HUNTING" || privateState.myCaptureCooldownMs > 0
-                  }
-                  onClick={mainAction} aria-keyshortcuts="Space E"
-                  className="inline-flex items-center gap-1.5 rounded-2xl bg-terracotta-500 px-4 py-3 font-display text-sm font-black text-white shadow-md transition hover:bg-terracotta-700 active:scale-95 disabled:opacity-45 short:px-3 short:py-2 short:text-xs"
-                >
-                  <Search className="h-4 w-4" />
-                  {publicState.phase === "HEAD_START"
-                    ? `Wait ${formatSec(publicState.phaseRemainingMs)}`
-                    : privateState.myCaptureCooldownMs > 0
-                      ? "Recovering"
-                      : "Capture"}
-                </button>
-              ) : myJailed ? (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={cycleCamera}
-                    className="inline-flex items-center gap-1 rounded-2xl bg-espresso px-3.5 py-2.5 text-xs font-extrabold text-amberwarm-100 shadow-sm hover:brightness-110"
-                  >
-                    <Eye className="h-3.5 w-3.5" /> {cameraMode === "self" ? "Watch seeker" : cameraMode === "seeker" ? "Full map" : "My cell"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => sendAction({ type: "EMOTE_BUBBLE", text: "Let me out! 🔒" })}
-                    className="rounded-2xl border border-oat-300 bg-white px-3 py-2.5 text-xs font-extrabold text-espresso hover:bg-oat-200"
-                  >
-                    Emote
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1.5">
+              {/* Right: Desktop Action Buttons */}
+              <div className="crowd-actions flex items-center gap-1.5 sm:gap-2">
+                {!myJailed && (
                   <button
                     type="button"
                     disabled={!canControl}
-                    onClick={mainAction} aria-keyshortcuts="E Space" aria-label={blending ? "Stop blending" : blendLabel}
-                    className={`inline-flex items-center gap-1.5 rounded-2xl px-4 py-3 font-display text-sm font-black text-white shadow-md transition active:scale-95 short:px-3 short:py-2 short:text-xs ${
-                      privateState.myActivity !== "none"
-                        ? "bg-amberwarm-600 hover:brightness-110"
-                        : "bg-sage-500 hover:bg-sage-700"
+                    aria-label={`Hold to sprint, ${privateState.mySprintEnergy}% energy`}
+                    aria-keyshortcuts="Shift"
+                    onPointerDown={e => {
+                      if (e.button !== 0) return;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setSprintHeldTouch(true);
+                    }}
+                    onLostPointerCapture={() => setSprintHeldTouch(false)}
+                    onPointerUp={() => setSprintHeldTouch(false)}
+                    onPointerCancel={() => setSprintHeldTouch(false)}
+                    className={`flex flex-col items-center justify-center rounded-2xl border-2 px-3 py-1.5 text-xs font-black transition active:scale-95 ${
+                      sprintHeldTouch
+                        ? "border-amberwarm-400 bg-amberwarm-400 text-espresso shadow-inner"
+                        : "border-oat-300 bg-white text-espresso hover:bg-amberwarm-100"
                     }`}
                   >
-                    <Coffee className="h-4 w-4" />
-                    {blendLabel}
+                    <span className="inline-flex items-center gap-1">
+                      <Zap className="h-3.5 w-3.5 text-amberwarm-600" /> Sprint
+                    </span>
+                    <div className="mt-1 h-1.5 w-12 overflow-hidden rounded-full bg-oat-200">
+                      <div
+                        className="h-full rounded-full bg-amberwarm-400 transition-all"
+                        style={{ width: `${privateState.mySprintEnergy}%` }}
+                      />
+                    </div>
                   </button>
-                  <div className="crowd-activities">
-                    {(["sit", "sip", "browse", "wave"] as const).map((act) => (
-                      <button
-                        key={act}
-                        aria-pressed={privateState.myActivity === act}
-                        type="button"
-                        disabled={!canControl}
-                        onClick={() =>
-                          sendAction({
-                            type: "BLEND_ACTION",
-                            activity: act as Exclude<BlendActivity, "none">,
-                          })
-                        }
-                        className={`rounded-xl border px-2 py-1.5 text-[10.5px] font-extrabold capitalize transition ${
-                          privateState.myActivity === act
-                            ? "border-sage-500 bg-sage-100 text-sage-700"
-                            : "border-oat-300 bg-white text-espresso hover:bg-oat-200"
-                        }`}
-                      >
-                        {act}
-                      </button>
-                    ))}
+                )}
+
+                {myRole === "seeker" ? (
+                  <button
+                    type="button"
+                    disabled={
+                      publicState.phase !== "HUNTING" || privateState.myCaptureCooldownMs > 0
+                    }
+                    onClick={mainAction} aria-keyshortcuts="Space E"
+                    className="inline-flex items-center gap-1.5 rounded-2xl bg-terracotta-500 px-4 py-3 font-display text-sm font-black text-white shadow-md transition hover:bg-terracotta-700 active:scale-95 disabled:opacity-45 short:px-3 short:py-2 short:text-xs"
+                  >
+                    <Search className="h-4 w-4" />
+                    {publicState.phase === "HEAD_START"
+                      ? `Wait ${formatSec(publicState.phaseRemainingMs)}`
+                      : privateState.myCaptureCooldownMs > 0
+                        ? "Recovering"
+                        : "Capture"}
+                  </button>
+                ) : myJailed ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={cycleCamera}
+                      className="inline-flex items-center gap-1 rounded-2xl bg-espresso px-3.5 py-2.5 text-xs font-extrabold text-amberwarm-100 shadow-sm hover:brightness-110"
+                    >
+                      <Eye className="h-3.5 w-3.5" /> {camNextLabel}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => sendAction({ type: "EMOTE_BUBBLE", text: "Let me out! 🔒" })}
+                      className="rounded-2xl border border-oat-300 bg-white px-3 py-2.5 text-xs font-extrabold text-espresso hover:bg-oat-200"
+                    >
+                      Emote
+                    </button>
                   </div>
-                </div>
-              )}
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!canControl}
+                      onClick={mainAction} aria-keyshortcuts="E Space" aria-label={taskSwitch && readyTask ? `Do task: ${readyTask.label}` : blending ? "Stop blending" : blendLabel}
+                      className={`inline-flex items-center gap-1.5 rounded-2xl px-4 py-3 font-display text-sm font-black text-white shadow-md transition active:scale-95 short:px-3 short:py-2 short:text-xs ${
+                        taskSwitch
+                          ? "crowd-task-ready bg-amberwarm-600 hover:brightness-110"
+                          : privateState.myActivity !== "none"
+                          ? "bg-amberwarm-600 hover:brightness-110"
+                          : "bg-sage-500 hover:bg-sage-700"
+                      }`}
+                    >
+                      <Coffee className="h-4 w-4" />
+                      {blendLabel}
+                    </button>
+                    <div className="crowd-activities">
+                      {(["sit", "sip", "browse", "wave"] as const).map((act) => (
+                        <button
+                          key={act}
+                          aria-pressed={privateState.myActivity === act}
+                          type="button"
+                          disabled={!canControl}
+                          onClick={() =>
+                            sendAction({
+                              type: "BLEND_ACTION",
+                              activity: act as Exclude<BlendActivity, "none">,
+                            })
+                          }
+                          className={`rounded-xl border px-2 py-1.5 text-[10.5px] font-extrabold capitalize transition ${
+                            privateState.myActivity === act
+                              ? "border-sage-500 bg-sage-100 text-sage-700"
+                              : "border-oat-300 bg-white text-espresso hover:bg-oat-200"
+                          }`}
+                        >
+                          {act}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        )}
-      </main>
+          }
+        />
+      )}
 
       {/* ================= CHAT DRAWER ================= */}
       {chatOpen && (

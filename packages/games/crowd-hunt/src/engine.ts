@@ -14,25 +14,40 @@ import {
 } from "@tablefolk/shared";
 import {
   CROWD_VENUE_LIST,
+  buildCrowdTaskLabel,
   findVenuePath,
   getCrowdVenue,
+  getRoomNameAt,
   getVenueTile,
   isVenueTileSolid,
 } from "./maps.js";
 import {
+  CROWD_ANTI_CAMP_REPEAT_MS,
+  CROWD_ANTI_CAMP_THRESHOLD_MS,
   CROWD_CAPTURE_RANGE,
+  CROWD_CAPTURE_TIME_BONUS_MS,
+  CROWD_CAPTURE_TIME_CAP_OVERAGE_MS,
+  CROWD_DEFAULT_HUNT_SECONDS,
   CROWD_HEAD_START_MS,
   CROWD_HIDER_SPRINT_SPEED,
   CROWD_MAX_STRIKES,
+  CROWD_MIN_ACTOR_SEPARATION,
   CROWD_ROUND_END_MS,
   CROWD_SEEKER_SPRINT_SPEED,
   CROWD_SEEKER_WALK_SPEED,
+  CROWD_SPOT_OCCUPANCY_RADIUS,
+  CROWD_TASKS_PER_HIDER,
+  CROWD_TASK_POINTS,
+  CROWD_TASK_RANGE,
+  CROWD_TASK_REQUIRED_MS,
   CROWD_WALK_SPEED,
   type ActivitySpot,
   type BlendActivity,
   type CrowdAction,
   type CrowdConfig,
   type CrowdEvent,
+  type CrowdHiderTask,
+  type CrowdHuntSeconds,
   type CrowdHuntState,
   type CrowdNpc,
   type CrowdPlayer,
@@ -55,7 +70,14 @@ const NPC_SCOLD_LINES = [
   "Not me!",
 ] as const;
 
-const NPC_CHAT_ICONS = ["☕", "📖", "✨", "👋", "🎵"] as const;
+const ANTI_CAMP_BUBBLES = ["*ahem*", "*checks watch*", "*fidgets*"] as const;
+
+const NPC_ACTIVITY_BUBBLES: Record<Exclude<BlendActivity, "none">, readonly string[]> = {
+  sip: ["☕", "🍵"],
+  browse: ["📖", "✨"],
+  sit: ["🪑", "☕", "✨"],
+  wave: ["👋", "🎵"],
+};
 
 export function computeSeekerCount(playerCount: number): number {
   return playerCount >= 6 ? 2 : 1;
@@ -89,6 +111,393 @@ function dirFromVector(dx: number, dy: number, fallback: Direction): Direction {
     return dx > 0 ? "east" : "west";
   }
   return dy > 0 ? "south" : "north";
+}
+
+function facingUnitVector(dir: Direction): { x: number; y: number } {
+  switch (dir) {
+    case "north":
+      return { x: 0, y: -1 };
+    case "south":
+      return { x: 0, y: 1 };
+    case "east":
+      return { x: 1, y: 0 };
+    case "west":
+      return { x: -1, y: 0 };
+  }
+}
+
+interface ActorPositionRef {
+  actorId: string;
+  x: number;
+  y: number;
+  activitySpotId: string | null;
+}
+
+function collectActiveUnjailedActorRefs(
+  players: readonly CrowdPlayer[],
+  npcs: readonly CrowdNpc[]
+): ActorPositionRef[] {
+  const refs: ActorPositionRef[] = [];
+  for (const p of players) {
+    if (p.jailed) continue;
+    refs.push({
+      actorId: p.actorId,
+      x: p.x,
+      y: p.y,
+      activitySpotId: p.activitySpotId,
+    });
+  }
+  for (const n of npcs) {
+    refs.push({
+      actorId: n.actorId,
+      x: n.x,
+      y: n.y,
+      activitySpotId: n.activitySpotId,
+    });
+  }
+  return refs;
+}
+
+function isSpotOccupiedByOther(
+  spot: ActivitySpot,
+  actors: readonly ActorPositionRef[],
+  excludeActorId: string,
+  radius = CROWD_SPOT_OCCUPANCY_RADIUS
+): boolean {
+  for (const a of actors) {
+    if (a.actorId === excludeActorId) continue;
+    if (a.activitySpotId === spot.id) return true;
+    if (Math.hypot(a.x - spot.x, a.y - spot.y) <= radius) return true;
+  }
+  return false;
+}
+
+function findNearestAvailableActivitySpot(
+  venue: CrowdVenueMap,
+  x: number,
+  y: number,
+  actors: readonly ActorPositionRef[],
+  excludeActorId: string,
+  maxDist = 1.25,
+  requiredActivity?: Exclude<BlendActivity, "none">
+): ActivitySpot | null {
+  let best: ActivitySpot | null = null;
+  let bestD = maxDist;
+  for (const spot of venue.activitySpots) {
+    if (requiredActivity && spot.activity !== requiredActivity) continue;
+    const d = Math.hypot(spot.x - x, spot.y - y);
+    if (d <= bestD && !isSpotOccupiedByOther(spot, actors, excludeActorId)) {
+      bestD = d;
+      best = spot;
+    }
+  }
+  return best;
+}
+
+function findNearestIncompleteTask(
+  player: CrowdPlayer,
+  maxDist = CROWD_TASK_RANGE
+): CrowdHiderTask | null {
+  let best: CrowdHiderTask | null = null;
+  let bestD = maxDist;
+  for (const task of player.tasks) {
+    if (task.completed) continue;
+    const d = Math.hypot(task.x - player.x, task.y - player.y);
+    if (d <= bestD) {
+      bestD = d;
+      best = task;
+    }
+  }
+  return best;
+}
+
+function computeTeamTaskProgress(players: readonly CrowdPlayer[]): {
+  completed: number;
+  total: number;
+} {
+  const hiders = players.filter((p) => p.role === "hider");
+  const living = hiders.filter((p) => !p.jailed);
+  const cohort = living.length > 0 ? living : hiders;
+  let completed = 0;
+  let total = 0;
+  for (const h of cohort) {
+    for (const t of h.tasks) {
+      total += 1;
+      if (t.completed) completed += 1;
+    }
+  }
+  return { completed, total };
+}
+
+interface SepBody {
+  kind: "player" | "npc";
+  index: number;
+  x: number;
+  y: number;
+  allowGuardGate: boolean;
+  insideJail: boolean;
+  anchored: boolean;
+}
+
+function pushBodySafe(
+  venue: CrowdVenueMap,
+  body: SepBody,
+  dx: number,
+  dy: number
+): void {
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1e-6) return;
+  const maxChunk = 0.22;
+  const steps = Math.max(1, Math.ceil(dist / maxChunk));
+  const sx = dx / steps;
+  const sy = dy / steps;
+  const opts = { allowGuardGate: body.allowGuardGate, insideJail: body.insideJail };
+  for (let s = 0; s < steps; s++) {
+    const moved = moveWithSlide(venue, body.x, body.y, sx, sy, opts);
+    body.x = moved.x;
+    body.y = moved.y;
+  }
+}
+
+function separateBodies(
+  venue: CrowdVenueMap,
+  bodies: SepBody[],
+  minSep: number
+): void {
+  const n = bodies.length;
+  if (n < 2) return;
+
+  for (let iter = 0; iter < 8; iter++) {
+    let hadOverlap = false;
+    for (let i = 0; i < n; i++) {
+      const a = bodies[i]!;
+      for (let j = i + 1; j < n; j++) {
+        const b = bodies[j]!;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        if (Math.abs(dx) >= minSep || Math.abs(dy) >= minSep) continue;
+
+        const dist = Math.hypot(dx, dy);
+        if (dist >= minSep) continue;
+        hadOverlap = true;
+
+        let nx: number;
+        let ny: number;
+        if (dist >= 0.001) {
+          nx = dx / dist;
+          ny = dy / dist;
+        } else {
+          const angle = (((i * 7 + j * 13 + iter * 5) % 8) * Math.PI) / 4;
+          nx = Math.cos(angle);
+          ny = Math.sin(angle);
+        }
+
+        const overlap = minSep - dist + 0.008;
+
+        if (a.anchored && !b.anchored) {
+          pushBodySafe(venue, b, nx * overlap, ny * overlap);
+          const rem = minSep - Math.hypot(b.x - a.x, b.y - a.y);
+          if (rem > 0.002) {
+            pushBodySafe(venue, a, -nx * (rem + 0.004), -ny * (rem + 0.004));
+          }
+        } else if (b.anchored && !a.anchored) {
+          pushBodySafe(venue, a, -nx * overlap, -ny * overlap);
+          const rem = minSep - Math.hypot(b.x - a.x, b.y - a.y);
+          if (rem > 0.002) {
+            pushBodySafe(venue, b, nx * (rem + 0.004), ny * (rem + 0.004));
+          }
+        } else {
+          const half = overlap * 0.5;
+          pushBodySafe(venue, a, -nx * half, -ny * half);
+          pushBodySafe(venue, b, nx * half, ny * half);
+          const rem = minSep - Math.hypot(b.x - a.x, b.y - a.y);
+          if (rem > 0.002) {
+            const extra = rem * 0.7 + 0.004;
+            pushBodySafe(venue, a, -nx * extra, -ny * extra);
+            pushBodySafe(venue, b, nx * extra, ny * extra);
+          }
+        }
+
+        // Narrow corridor perpendicular slide fallback if wall-blocked along separation axis
+        const afterDist = Math.hypot(b.x - a.x, b.y - a.y);
+        if (afterDist < minSep - 0.005) {
+          const px = -ny;
+          const py = nx;
+          const perpPush = (minSep - afterDist) * 0.65 + 0.06;
+          pushBodySafe(venue, a, -px * perpPush, -py * perpPush);
+          pushBodySafe(venue, b, px * perpPush, py * perpPush);
+        }
+      }
+    }
+    if (!hadOverlap) break;
+  }
+}
+
+function resolveActorSeparation(
+  venue: CrowdVenueMap,
+  players: CrowdPlayer[],
+  npcs: CrowdNpc[],
+  allowGuardGate: boolean
+): { players: CrowdPlayer[]; npcs: CrowdNpc[] } {
+  const unjailedBodies: SepBody[] = [];
+  const jailedBodies: SepBody[] = [];
+
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i]!;
+    if (p.jailed) {
+      jailedBodies.push({
+        kind: "player",
+        index: i,
+        x: p.x,
+        y: p.y,
+        allowGuardGate: false,
+        insideJail: true,
+        anchored: false,
+      });
+    } else {
+      unjailedBodies.push({
+        kind: "player",
+        index: i,
+        x: p.x,
+        y: p.y,
+        allowGuardGate: p.role === "seeker" ? allowGuardGate : false,
+        insideJail: false,
+        anchored: !p.isMoving && p.activity !== "none",
+      });
+    }
+  }
+
+  for (let i = 0; i < npcs.length; i++) {
+    const n = npcs[i]!;
+    unjailedBodies.push({
+      kind: "npc",
+      index: i,
+      x: n.x,
+      y: n.y,
+      allowGuardGate: false,
+      insideJail: false,
+      anchored: !n.isMoving && n.state === "activity",
+    });
+  }
+
+  separateBodies(venue, unjailedBodies, CROWD_MIN_ACTOR_SEPARATION);
+  separateBodies(venue, jailedBodies, 0.56);
+
+  const spotById = new Map<string, ActivitySpot>();
+  for (const s of venue.activitySpots) {
+    spotById.set(s.id, s);
+  }
+
+  const outPlayers = [...players];
+  const outNpcs = [...npcs];
+
+  for (const b of [...unjailedBodies, ...jailedBodies]) {
+    if (b.kind === "player") {
+      const p = outPlayers[b.index]!;
+      let nextSpotId = p.activitySpotId;
+      if (nextSpotId) {
+        const sp = spotById.get(nextSpotId);
+        if (!sp || Math.hypot(b.x - sp.x, b.y - sp.y) > 0.72) {
+          nextSpotId = null;
+        }
+      }
+      if (b.x !== p.x || b.y !== p.y || nextSpotId !== p.activitySpotId) {
+        outPlayers[b.index] = {
+          ...p,
+          x: b.x,
+          y: b.y,
+          activitySpotId: nextSpotId,
+        };
+      }
+    } else {
+      const n = outNpcs[b.index]!;
+      let nextSpotId = n.activitySpotId;
+      if (nextSpotId) {
+        const sp = spotById.get(nextSpotId);
+        if (!sp || Math.hypot(b.x - sp.x, b.y - sp.y) > 0.72) {
+          nextSpotId = null;
+        }
+      }
+      if (b.x !== n.x || b.y !== n.y || nextSpotId !== n.activitySpotId) {
+        outNpcs[b.index] = {
+          ...n,
+          x: b.x,
+          y: b.y,
+          activitySpotId: nextSpotId,
+        };
+      }
+    }
+  }
+
+  return { players: outPlayers, npcs: outNpcs };
+}
+
+function assignTasksForHider(
+  venue: CrowdVenueMap,
+  roundNumber: number,
+  seatIndex: number,
+  spawnRoomName: string,
+  spawnSpotId: string | null,
+  usedTaskSpotIds: Set<string>,
+  rng: { rngState: number }
+): CrowdHiderTask[] {
+  const spotsByRoom = new Map<string, ActivitySpot[]>();
+  for (const spot of venue.activitySpots) {
+    const list = spotsByRoom.get(spot.roomName) ?? [];
+    list.push(spot);
+    spotsByRoom.set(spot.roomName, list);
+  }
+
+  const allRooms = Array.from(spotsByRoom.keys());
+  const otherRooms = shuffleArray(
+    allRooms.filter((r) => r !== spawnRoomName),
+    rng
+  );
+  const candidateRooms =
+    otherRooms.length >= CROWD_TASKS_PER_HIDER
+      ? otherRooms
+      : [...otherRooms, ...allRooms.filter((r) => r === spawnRoomName)];
+
+  const chosenRooms = candidateRooms.slice(
+    0,
+    Math.min(CROWD_TASKS_PER_HIDER, candidateRooms.length)
+  );
+  const tasks: CrowdHiderTask[] = [];
+
+  for (let i = 0; i < chosenRooms.length; i++) {
+    const room = chosenRooms[i]!;
+    const roomSpots = spotsByRoom.get(room) ?? [];
+    if (roomSpots.length === 0) continue;
+
+    const freshSpots = roomSpots.filter(
+      (s) => s.id !== spawnSpotId && !usedTaskSpotIds.has(s.id)
+    );
+    const nonSpawnSpots = roomSpots.filter((s) => s.id !== spawnSpotId);
+    const pool =
+      freshSpots.length > 0
+        ? freshSpots
+        : nonSpawnSpots.length > 0
+          ? nonSpawnSpots
+          : roomSpots;
+
+    const chosen = pool[randInt(rng, pool.length)]!;
+    usedTaskSpotIds.add(chosen.id);
+
+    tasks.push({
+      id: `t_${roundNumber}_${seatIndex}_${i + 1}`,
+      spotId: chosen.id,
+      roomName: chosen.roomName,
+      activity: chosen.activity,
+      label: buildCrowdTaskLabel(venue.id, chosen),
+      x: chosen.x,
+      y: chosen.y,
+      progressMs: 0,
+      requiredMs: CROWD_TASK_REQUIRED_MS,
+      completed: false,
+    });
+  }
+
+  return tasks;
 }
 
 function canOccupy(
@@ -250,6 +659,7 @@ function buildRoundState(
   };
 
   let guardSpawnIdx = 0;
+  const usedTaskSpotIds = new Set<string>();
   const players: CrowdPlayer[] = prevPlayers.map((p, idx) => {
     const isSeeker = seekerSet.has(p.userId);
     const role: CrowdRole = isSeeker ? "seeker" : "hider";
@@ -284,6 +694,11 @@ function buildRoundState(
         jailed: false,
         jailedAtMs: null,
         speechBubble: null,
+        tasks: [],
+        activeTaskId: null,
+        currentRoomName: "",
+        timeSinceTaskOrRoomMs: 0,
+        antiCampNextBubbleMs: CROWD_ANTI_CAMP_THRESHOLD_MS,
         stats: {
           ...p.stats,
           roundsAsSeeker: p.stats.roundsAsSeeker + 1,
@@ -294,6 +709,16 @@ function buildRoundState(
     // Hider spawns scattered right inside the active crowd!
     const spawn = claimSpawn();
     const actorId = opaqueGuestIds[nextGuestIdIdx++] ?? `g_${roundNumber}_h${idx}`;
+    const spawnRoomName = spawn.spot?.roomName ?? getRoomNameAt(venue, spawn.x, spawn.y);
+    const tasks = assignTasksForHider(
+      venue,
+      roundNumber,
+      p.seatIndex,
+      spawnRoomName,
+      spawn.spot?.id ?? null,
+      usedTaskSpotIds,
+      rng
+    );
     return {
       ...p,
       role,
@@ -317,6 +742,11 @@ function buildRoundState(
       jailed: false,
       jailedAtMs: null,
       speechBubble: null,
+      tasks,
+      activeTaskId: null,
+      currentRoomName: spawnRoomName,
+      timeSinceTaskOrRoomMs: 0,
+      antiCampNextBubbleMs: CROWD_ANTI_CAMP_THRESHOLD_MS,
       stats: {
         ...p.stats,
         roundsAsHider: p.stats.roundsAsHider + 1,
@@ -331,7 +761,7 @@ function buildRoundState(
     // Ensure every Hider's disguise appears on multiple NPCs!
     const disguiseIndex = i % guestPool.length;
     const spawn = claimSpawn();
-    const startWithActivity = spawn.spot && randFloat(rng) < 0.55;
+    const startWithActivity = Boolean(spawn.spot) && randFloat(rng) < 0.65;
     npcs.push({
       actorId,
       disguiseIndex,
@@ -346,7 +776,9 @@ function buildRoundState(
       activity: startWithActivity && spawn.spot ? spawn.spot.activity : "none",
       activitySpotId: startWithActivity && spawn.spot ? spawn.spot.id : null,
       state: startWithActivity ? "activity" : "pause",
-      stateTimerMs: 1200 + randInt(rng, 5500),
+      stateTimerMs: startWithActivity
+        ? 3000 + randInt(rng, 4000)
+        : 1000 + randInt(rng, 3200),
       path: [],
       targetSpotId: null,
       speechBubble: null,
@@ -372,7 +804,8 @@ function advanceNpc(
   dtMs: number,
   elapsedMs: number,
   rng: { rngState: number },
-  occupiedSpots: Set<string>
+  occupiedSpots: Set<string>,
+  actorRefs: readonly ActorPositionRef[]
 ): CrowdNpc {
   let speechBubble = npc.speechBubble;
   if (speechBubble && elapsedMs >= speechBubble.expiresAtMs) {
@@ -382,6 +815,26 @@ function advanceNpc(
   const dtSec = dtMs / 1000;
 
   if (npc.state === "stroll" && npc.path.length > 0) {
+    // Prevent NPC from walking onto a spot that became occupied by a Hider or another NPC!
+    if (npc.path.length === 1 && npc.targetSpotId) {
+      const targetSpot = venue.activitySpots.find((s) => s.id === npc.targetSpotId) ?? null;
+      if (targetSpot && isSpotOccupiedByOther(targetSpot, actorRefs, npc.actorId)) {
+        return {
+          ...npc,
+          vx: 0,
+          vy: 0,
+          isMoving: false,
+          activity: "none",
+          activitySpotId: null,
+          state: "pause",
+          stateTimerMs: 700 + randInt(rng, 1000),
+          path: [],
+          targetSpotId: null,
+          speechBubble,
+        };
+      }
+    }
+
     const wp = npc.path[0]!;
     const dx = wp.x - npc.x;
     const dy = wp.y - npc.y;
@@ -396,12 +849,13 @@ function advanceNpc(
         const spot = npc.targetSpotId
           ? venue.activitySpots.find((s) => s.id === npc.targetSpotId) ?? null
           : null;
-        if (spot) {
+        if (spot && !isSpotOccupiedByOther(spot, actorRefs, npc.actorId)) {
           occupiedSpots.add(spot.id);
+          const icons = NPC_ACTIVITY_BUBBLES[spot.activity];
           return {
             ...npc,
-            x: wp.x,
-            y: wp.y,
+            x: spot.x,
+            y: spot.y,
             vx: 0,
             vy: 0,
             facing: spot.facing,
@@ -409,13 +863,13 @@ function advanceNpc(
             activity: spot.activity,
             activitySpotId: spot.id,
             state: "activity",
-            stateTimerMs: 3600 + randInt(rng, 6400),
+            stateTimerMs: 3000 + randInt(rng, 4000),
             path: [],
             targetSpotId: null,
             speechBubble:
-              randFloat(rng) < 0.25
+              randFloat(rng) < 0.35
                 ? {
-                    text: NPC_CHAT_ICONS[randInt(rng, NPC_CHAT_ICONS.length)]!,
+                    text: icons[randInt(rng, icons.length)]!,
                     expiresAtMs: elapsedMs + 2200,
                   }
                 : speechBubble,
@@ -423,8 +877,8 @@ function advanceNpc(
         }
         return {
           ...npc,
-          x: wp.x,
-          y: wp.y,
+          x: spot ? npc.x : wp.x,
+          y: spot ? npc.y : wp.y,
           vx: 0,
           vy: 0,
           facing,
@@ -432,7 +886,7 @@ function advanceNpc(
           activity: "none",
           activitySpotId: null,
           state: "pause",
-          stateTimerMs: 1400 + randInt(rng, 3200),
+          stateTimerMs: spot ? 700 + randInt(rng, 1100) : 1400 + randInt(rng, 2800),
           path: [],
           targetSpotId: null,
           speechBubble,
@@ -486,13 +940,15 @@ function advanceNpc(
     };
   }
 
-  // Pick next destination (80% an open room activity spot, 20% a brief casual stroll/turn)
+  // Pick next destination (88% an open room activity spot, 12% a brief casual look/wave)
   if (npc.activitySpotId) {
     occupiedSpots.delete(npc.activitySpotId);
   }
 
-  const openSpots = venue.activitySpots.filter((s) => !occupiedSpots.has(s.id));
-  if (openSpots.length > 0 && randFloat(rng) < 0.84) {
+  const openSpots = venue.activitySpots.filter(
+    (s) => !occupiedSpots.has(s.id) && !isSpotOccupiedByOther(s, actorRefs, npc.actorId)
+  );
+  if (openSpots.length > 0 && randFloat(rng) < 0.88) {
     const target = openSpots[randInt(rng, openSpots.length)]!;
     const path = findVenuePath(venue, npc.x, npc.y, target.x, target.y, false);
     if (path.length > 0) {
@@ -524,7 +980,7 @@ function advanceNpc(
     activity: randFloat(rng) < 0.35 ? "wave" : "none",
     activitySpotId: null,
     state: "pause",
-    stateTimerMs: 1800 + randInt(rng, 2800),
+    stateTimerMs: 1800 + randInt(rng, 2600),
     path: [],
     targetSpotId: null,
     speechBubble,
@@ -588,7 +1044,9 @@ function finalizeRound(
       ? `Round ${state.roundNumber}: Seekers jailed every Hider!`
       : reason === "out_of_strikes"
         ? `Round ${state.roundNumber}: Seekers ran out of Strikes — Hiders win!`
-        : `Round ${state.roundNumber}: ${escapedHiderIds.length} Hider${escapedHiderIds.length === 1 ? "" : "s"} escaped untouched!`;
+        : reason === "tasks_completed"
+          ? `Round ${state.roundNumber}: Hiders completed all venue tasks and escaped!`
+          : `Round ${state.roundNumber}: ${escapedHiderIds.length} Hider${escapedHiderIds.length === 1 ? "" : "s"} escaped untouched!`;
 
   events.push({ type: "ROUND_ENDED", summary });
 
@@ -642,9 +1100,15 @@ export const CrowdHuntModule: GameModule<
 
     const rng = { rngState: (seed >>> 0) || 1337 };
     const totalRounds: 1 | 3 = rawConfig?.totalRounds === 1 ? 1 : 3;
-    const rawHuntSec = Number(rawConfig?.huntSeconds ?? 105);
-    const huntSeconds: 90 | 105 | 120 =
-      rawHuntSec === 90 ? 90 : rawHuntSec === 120 ? 120 : 105;
+    const rawHuntSec = Number(rawConfig?.huntSeconds ?? CROWD_DEFAULT_HUNT_SECONDS);
+    const huntSeconds: CrowdHuntSeconds =
+      rawHuntSec === 90
+        ? 90
+        : rawHuntSec === 120
+          ? 120
+          : rawHuntSec === 150
+            ? 150
+            : CROWD_DEFAULT_HUNT_SECONDS;
     const maxStrikes =
       typeof rawConfig?.maxStrikes === "number" && rawConfig.maxStrikes >= 3 && rawConfig.maxStrikes <= 8
         ? Math.floor(rawConfig.maxStrikes)
@@ -697,6 +1161,11 @@ export const CrowdHuntModule: GameModule<
         jailed: false,
         jailedAtMs: null,
         speechBubble: null,
+        tasks: [],
+        activeTaskId: null,
+        currentRoomName: "",
+        timeSinceTaskOrRoomMs: 0,
+        antiCampNextBubbleMs: CROWD_ANTI_CAMP_THRESHOLD_MS,
         stats: {
           score: 0,
           captures: 0,
@@ -827,6 +1296,7 @@ export const CrowdHuntModule: GameModule<
           // Moving immediately exits a sitting/sipping blend pose just like real NPCs
           activity: movingNow ? "none" : p.activity,
           activitySpotId: movingNow ? null : p.activitySpotId,
+          activeTaskId: movingNow ? null : p.activeTaskId,
         };
       });
       return { state: { ...state, players: nextPlayers }, events };
@@ -834,33 +1304,92 @@ export const CrowdHuntModule: GameModule<
 
     // ==================== HIDER BLEND ACTION ====================
     if (action.type === "BLEND_ACTION") {
+      const activeRefs = collectActiveUnjailedActorRefs(state.players, state.npcs);
       const nextPlayers = state.players.map((p) => {
         if (p.userId !== playerId) return p;
         if (action.activity === "none") {
-          return { ...p, activity: "none" as BlendActivity, activitySpotId: null };
+          return {
+            ...p,
+            activity: "none" as BlendActivity,
+            activitySpotId: null,
+            activeTaskId: null,
+          };
         }
-        const spot = findNearestActivitySpot(venue, p.x, p.y, 1.25);
+
         const requested = action.activity ?? "auto";
         if (requested === "auto") {
-          if (spot) {
+          // Prefer completing a nearby assigned task spot first without ever overlapping an occupant!
+          const nearTask = findNearestIncompleteTask(p, CROWD_TASK_RANGE);
+          if (nearTask) {
+            const taskSpot =
+              venue.activitySpots.find((s) => s.id === nearTask.spotId) ?? null;
+            if (taskSpot && !isSpotOccupiedByOther(taskSpot, activeRefs, p.actorId)) {
+              return {
+                ...p,
+                x: taskSpot.x,
+                y: taskSpot.y,
+                facing: taskSpot.facing,
+                inputDx: 0,
+                inputDy: 0,
+                vx: 0,
+                vy: 0,
+                isMoving: false,
+                sprinting: false,
+                activity: taskSpot.activity,
+                activitySpotId: taskSpot.id,
+              };
+            }
+            // Task spot is occupied — perform the matching activity in place beside it!
             return {
               ...p,
-              x: spot.x,
-              y: spot.y,
-              facing: spot.facing,
+              facing: dirFromVector(nearTask.x - p.x, nearTask.y - p.y, p.facing),
               inputDx: 0,
               inputDy: 0,
               vx: 0,
               vy: 0,
               isMoving: false,
               sprinting: false,
-              activity: spot.activity,
-              activitySpotId: spot.id,
+              activity: nearTask.activity,
+              activitySpotId: null,
             };
           }
-          // Toggle casual standing sip/wave anywhere on the floor
-          const fallbackAct: BlendActivity =
-            p.activity === "sip" ? "wave" : p.activity === "wave" ? "none" : "sip";
+
+          const availSpot = findNearestAvailableActivitySpot(
+            venue,
+            p.x,
+            p.y,
+            activeRefs,
+            p.actorId,
+            1.25
+          );
+          if (availSpot) {
+            return {
+              ...p,
+              x: availSpot.x,
+              y: availSpot.y,
+              facing: availSpot.facing,
+              inputDx: 0,
+              inputDy: 0,
+              vx: 0,
+              vy: 0,
+              isMoving: false,
+              sprinting: false,
+              activity: availSpot.activity,
+              activitySpotId: availSpot.id,
+            };
+          }
+
+          // Nearby spot is occupied or none within range — perform posture in place without snapping!
+          const nearestAny = findNearestActivitySpot(venue, p.x, p.y, 1.25);
+          const fallbackAct: BlendActivity = nearestAny
+            ? p.activity === nearestAny.activity
+              ? "none"
+              : nearestAny.activity
+            : p.activity === "sip"
+              ? "wave"
+              : p.activity === "wave"
+                ? "none"
+                : "sip";
           return {
             ...p,
             inputDx: 0,
@@ -871,10 +1400,35 @@ export const CrowdHuntModule: GameModule<
             sprinting: false,
             activity: fallbackAct,
             activitySpotId: null,
+            activeTaskId: fallbackAct === "none" ? null : p.activeTaskId,
           };
         }
 
-        const snapSpot = spot && spot.activity === requested ? spot : null;
+        const togglingOff = p.activity === requested;
+        if (togglingOff) {
+          return {
+            ...p,
+            inputDx: 0,
+            inputDy: 0,
+            vx: 0,
+            vy: 0,
+            isMoving: false,
+            sprinting: false,
+            activity: "none" as BlendActivity,
+            activitySpotId: null,
+            activeTaskId: null,
+          };
+        }
+
+        const snapSpot = findNearestAvailableActivitySpot(
+          venue,
+          p.x,
+          p.y,
+          activeRefs,
+          p.actorId,
+          1.25,
+          requested
+        );
         return {
           ...p,
           x: snapSpot ? snapSpot.x : p.x,
@@ -886,7 +1440,7 @@ export const CrowdHuntModule: GameModule<
           vy: 0,
           isMoving: false,
           sprinting: false,
-          activity: (p.activity === requested ? "none" : requested) as BlendActivity,
+          activity: requested as BlendActivity,
           activitySpotId: snapSpot ? snapSpot.id : null,
         };
       });
@@ -943,9 +1497,18 @@ export const CrowdHuntModule: GameModule<
               : c.npc.actorId === action.targetActorId
           ) ?? null;
       }
-      // A tap selects one guest. Only untargeted grabs use the nearest guest.
+      // A tap selects one guest. Only untargeted grabs favor the closest guest in front/nearest.
       if (!action.targetActorId && candidates.length > 0) {
-        candidates.sort((a, b) => a.dist - b.dist);
+        const fv = facingUnitVector(seeker.facing);
+        const scoreCandidate = (c: Candidate): number => {
+          const cx = c.kind === "hider" ? c.player.x : c.npc.x;
+          const cy = c.kind === "hider" ? c.player.y : c.npc.y;
+          const dx = cx - seeker.x;
+          const dy = cy - seeker.y;
+          const dot = c.dist > 0.001 ? (dx * fv.x + dy * fv.y) / c.dist : 1;
+          return c.dist - (dot > 0.2 ? dot * 0.45 : 0);
+        };
+        candidates.sort((a, b) => scoreCandidate(a) - scoreCandidate(b) || a.dist - b.dist);
         chosen = candidates[0]!;
       }
 
@@ -982,6 +1545,7 @@ export const CrowdHuntModule: GameModule<
               sprinting: false,
               activity: "none" as BlendActivity,
               activitySpotId: null,
+              activeTaskId: null,
               facing: "south" as Direction,
               speechBubble: { text: "Busted!", expiresAtMs: state.elapsedMs + 3000 },
               stats: {
@@ -1005,6 +1569,25 @@ export const CrowdHuntModule: GameModule<
           return p;
         });
 
+        const livingHiders = nextPlayers.filter((p) => p.role === "hider" && !p.jailed);
+        const remainingFree = livingHiders.length;
+        const allRemainingTasksDone =
+          remainingFree > 0 &&
+          livingHiders.every((h) => h.tasks.length > 0 && h.tasks.every((t) => t.completed));
+
+        let timeBonusMs = 0;
+        let nextPhaseRemainingMs = state.phaseRemainingMs;
+        if (remainingFree > 0 && !allRemainingTasksDone) {
+          const maxPhaseMs =
+            state.config.huntSeconds * 1000 + CROWD_CAPTURE_TIME_CAP_OVERAGE_MS;
+          const boosted = Math.min(
+            maxPhaseMs,
+            state.phaseRemainingMs + CROWD_CAPTURE_TIME_BONUS_MS
+          );
+          timeBonusMs = Math.max(0, boosted - state.phaseRemainingMs);
+          nextPhaseRemainingMs = boosted;
+        }
+
         events.push({
           type: "HIDER_CAPTURED",
           seekerId: seeker.userId,
@@ -1013,25 +1596,31 @@ export const CrowdHuntModule: GameModule<
           hiderName: caught.displayName,
           x: caught.x,
           y: caught.y,
+          timeBonusMs,
         });
+
+        const bonusText =
+          timeBonusMs > 0 ? ` (+${Math.round(timeBonusMs / 1000)}s bonus!)` : "";
 
         let nextState: CrowdHuntState = {
           ...state,
           rngState: rng.rngState,
+          phaseRemainingMs: nextPhaseRemainingMs,
           players: nextPlayers,
           log: [
             ...state.log.slice(-24),
             {
               id: `cap_${state.elapsedMs}_${caught.userId}`,
-              text: `${seeker.displayName} captured ${caught.displayName} and sent them to Jail!`,
+              text: `${seeker.displayName} captured ${caught.displayName}${bonusText} and sent them to Jail!`,
               atMs: state.elapsedMs,
             },
           ],
         };
 
-        const remainingFree = nextPlayers.filter((p) => p.role === "hider" && !p.jailed).length;
         if (remainingFree === 0) {
           nextState = finalizeRound(nextState, "seekers", "all_jailed", events);
+        } else if (allRemainingTasksDone) {
+          nextState = finalizeRound(nextState, "hiders", "tasks_completed", events);
         }
 
         return { state: nextState, events };
@@ -1208,7 +1797,7 @@ export const CrowdHuntModule: GameModule<
         };
       });
 
-      // Advance autonomous NPCs during HEAD_START and HUNTING
+      // Advance autonomous NPCs during HEAD_START and HUNTING with live spot exclusivity
       const occupiedSpots = new Set<string>();
       for (const p of nextPlayers) {
         if (p.activitySpotId) occupiedSpots.add(p.activitySpotId);
@@ -1218,18 +1807,159 @@ export const CrowdHuntModule: GameModule<
         if (n.targetSpotId) occupiedSpots.add(n.targetSpotId);
       }
 
-      const nextNpcs =
-        state.phase === "ROUND_END"
-          ? state.npcs
-          : state.npcs.map((n) => advanceNpc(n, venue, dtMs, nextElapsed, rng, occupiedSpots));
+      let resolvedNpcs: CrowdNpc[];
+      if (state.phase === "ROUND_END") {
+        resolvedNpcs = state.npcs;
+      } else {
+        const liveRefs = collectActiveUnjailedActorRefs(nextPlayers, state.npcs);
+        const refById = new Map<string, ActorPositionRef>();
+        for (const r of liveRefs) refById.set(r.actorId, r);
+
+        resolvedNpcs = state.npcs.map((n) => {
+          const updated = advanceNpc(n, venue, dtMs, nextElapsed, rng, occupiedSpots, liveRefs);
+          const ref = refById.get(updated.actorId);
+          if (ref) {
+            ref.x = updated.x;
+            ref.y = updated.y;
+            ref.activitySpotId = updated.activitySpotId;
+          }
+          return updated;
+        });
+      }
+
+      // Soft-circle actor-to-actor separation physics so Hiders, NPCs, and Seekers never stack!
+      let finalPlayers = nextPlayers;
+      let finalNpcs = resolvedNpcs;
+      if (state.phase === "HEAD_START" || state.phase === "HUNTING") {
+        const separated = resolveActorSeparation(
+          venue,
+          finalPlayers,
+          finalNpcs,
+          allowGuardGate
+        );
+        finalPlayers = separated.players;
+        finalNpcs = separated.npcs;
+      }
+
+      // Update Hider tasks & gentle anti-camp tells
+      const newlyCompletedTasks: Array<{ hiderId: string; taskId: string }> = [];
+      let nextLog = state.log;
+
+      if (state.phase === "HEAD_START") {
+        finalPlayers = finalPlayers.map((p) => {
+          if (p.role !== "hider" || p.jailed) return p;
+          return {
+            ...p,
+            activeTaskId: null,
+            currentRoomName: getRoomNameAt(venue, p.x, p.y),
+            timeSinceTaskOrRoomMs: 0,
+            antiCampNextBubbleMs: CROWD_ANTI_CAMP_THRESHOLD_MS,
+          };
+        });
+      } else if (state.phase === "HUNTING") {
+        finalPlayers = finalPlayers.map((p) => {
+          if (p.role !== "hider" || p.jailed) {
+            return p.activeTaskId ? { ...p, activeTaskId: null } : p;
+          }
+
+          let matchedTaskIdx = -1;
+          let matchedDist = CROWD_TASK_RANGE;
+          if (p.activity !== "none") {
+            for (let i = 0; i < p.tasks.length; i++) {
+              const t = p.tasks[i]!;
+              if (t.completed || t.activity !== p.activity) continue;
+              const d = Math.hypot(t.x - p.x, t.y - p.y);
+              if (d <= matchedDist) {
+                matchedDist = d;
+                matchedTaskIdx = i;
+              }
+            }
+          }
+
+          let nextTasks = p.tasks;
+          let activeTaskId: string | null = null;
+          let score = p.stats.score;
+          let progressedTask = false;
+
+          if (matchedTaskIdx >= 0) {
+            const target = p.tasks[matchedTaskIdx]!;
+            const nextProgress = Math.min(target.requiredMs, target.progressMs + dtMs);
+            const completedNow = nextProgress >= target.requiredMs;
+            progressedTask = true;
+            nextTasks = p.tasks.map((t, idx) =>
+              idx === matchedTaskIdx
+                ? { ...t, progressMs: nextProgress, completed: completedNow }
+                : t
+            );
+            if (completedNow) {
+              score += CROWD_TASK_POINTS;
+              activeTaskId = null;
+              newlyCompletedTasks.push({ hiderId: p.userId, taskId: target.id });
+            } else {
+              activeTaskId = target.id;
+            }
+          }
+
+          const roomNow = getRoomNameAt(venue, p.x, p.y);
+          const hasIncompleteTasks = nextTasks.some((t) => !t.completed);
+          let timeSinceTaskOrRoomMs = p.timeSinceTaskOrRoomMs;
+          let antiCampNextBubbleMs = p.antiCampNextBubbleMs;
+          let speechBubble = p.speechBubble;
+
+          if (!hasIncompleteTasks || progressedTask || (p.currentRoomName && roomNow !== p.currentRoomName)) {
+            timeSinceTaskOrRoomMs = 0;
+            antiCampNextBubbleMs = CROWD_ANTI_CAMP_THRESHOLD_MS;
+          } else {
+            timeSinceTaskOrRoomMs += dtMs;
+            if (timeSinceTaskOrRoomMs >= antiCampNextBubbleMs) {
+              const tell = ANTI_CAMP_BUBBLES[randInt(rng, ANTI_CAMP_BUBBLES.length)]!;
+              speechBubble = { text: tell, expiresAtMs: nextElapsed + 2600 };
+              antiCampNextBubbleMs += CROWD_ANTI_CAMP_REPEAT_MS;
+            }
+          }
+
+          return {
+            ...p,
+            tasks: nextTasks,
+            activeTaskId,
+            currentRoomName: roomNow,
+            timeSinceTaskOrRoomMs,
+            antiCampNextBubbleMs,
+            speechBubble,
+            stats: score !== p.stats.score ? { ...p.stats, score } : p.stats,
+          };
+        });
+
+        if (newlyCompletedTasks.length > 0) {
+          const teamProg = computeTeamTaskProgress(finalPlayers);
+          for (const done of newlyCompletedTasks) {
+            events.push({
+              type: "TASK_COMPLETED",
+              hiderId: done.hiderId,
+              taskId: done.taskId,
+              tasksCompleted: teamProg.completed,
+              tasksTotal: teamProg.total,
+            });
+          }
+          nextLog = [
+            ...nextLog.slice(-24),
+            {
+              id: `task_${nextElapsed}_${teamProg.completed}`,
+              text: `A Hider completed a venue task! (${teamProg.completed}/${teamProg.total})`,
+              atMs: nextElapsed,
+            },
+          ];
+        }
+      }
 
       let nextState: CrowdHuntState = {
         ...state,
         rngState: rng.rngState,
         elapsedMs: nextElapsed,
         phaseRemainingMs: nextPhaseRem,
-        players: nextPlayers,
-        npcs: nextNpcs,
+        players: finalPlayers,
+        npcs: finalNpcs,
+        log: nextLog,
       };
 
       // Phase transitions
@@ -1252,8 +1982,17 @@ export const CrowdHuntModule: GameModule<
             },
           ],
         };
-      } else if (state.phase === "HUNTING" && nextPhaseRem <= 0) {
-        nextState = finalizeRound(nextState, "hiders", "time_up", events);
+      } else if (state.phase === "HUNTING") {
+        const livingHiders = nextState.players.filter((p) => p.role === "hider" && !p.jailed);
+        const allTasksDone =
+          livingHiders.length > 0 &&
+          livingHiders.every((h) => h.tasks.length > 0 && h.tasks.every((t) => t.completed));
+
+        if (allTasksDone) {
+          nextState = finalizeRound(nextState, "hiders", "tasks_completed", events);
+        } else if (nextPhaseRem <= 0) {
+          nextState = finalizeRound(nextState, "hiders", "time_up", events);
+        }
       } else if (state.phase === "ROUND_END" && nextPhaseRem <= 0) {
         if (state.roundNumber >= state.totalRounds) {
           const topScore = Math.max(...nextState.players.map((p) => p.stats.score));
@@ -1405,6 +2144,7 @@ export const CrowdHuntModule: GameModule<
 
     const hiders = state.players.filter((p) => p.role === "hider");
     const hidersJailed = hiders.filter((p) => p.jailed).length;
+    const teamTasks = computeTeamTaskProgress(state.players);
 
     return {
       phase: state.phase,
@@ -1419,6 +2159,8 @@ export const CrowdHuntModule: GameModule<
       maxStrikes: state.maxStrikes,
       hidersTotal: hiders.length,
       hidersJailed,
+      teamTasksCompleted: teamTasks.completed,
+      teamTasksTotal: teamTasks.total,
       guestPool: state.guestPool,
       actors,
       scoreboard: state.players.map((p) => ({
@@ -1454,13 +2196,32 @@ export const CrowdHuntModule: GameModule<
         nearbyActivitySpotId: null,
         nearbyActivityKind: null,
         fellowHiderActorIds: [],
+        myTasks: [],
+        activeTaskId: null,
       };
     }
 
-    const nearSpot =
-      player.role === "hider" && !player.jailed
-        ? findNearestActivitySpot(venue, player.x, player.y, 1.25)
-        : null;
+    let nearbyActivitySpotId: string | null = null;
+    let nearbyActivityKind: Exclude<BlendActivity, "none"> | null = null;
+    if (player.role === "hider" && !player.jailed) {
+      const nearTask = findNearestIncompleteTask(player, CROWD_TASK_RANGE);
+      if (nearTask) {
+        nearbyActivitySpotId = nearTask.spotId;
+        nearbyActivityKind = nearTask.activity;
+      } else {
+        const activeRefs = collectActiveUnjailedActorRefs(state.players, state.npcs);
+        const availSpot = findNearestAvailableActivitySpot(
+          venue,
+          player.x,
+          player.y,
+          activeRefs,
+          player.actorId,
+          1.25
+        );
+        nearbyActivitySpotId = availSpot?.id ?? null;
+        nearbyActivityKind = availSpot?.activity ?? null;
+      }
+    }
 
     const fellowHiderActorIds =
       player.role === "hider"
@@ -1478,9 +2239,11 @@ export const CrowdHuntModule: GameModule<
       mySprintEnergy: Math.round(player.sprintEnergy),
       myCaptureCooldownMs: player.captureCooldownMs,
       myActivity: player.activity,
-      nearbyActivitySpotId: nearSpot?.id ?? null,
-      nearbyActivityKind: nearSpot?.activity ?? null,
+      nearbyActivitySpotId,
+      nearbyActivityKind,
       fellowHiderActorIds,
+      myTasks: player.role === "hider" ? player.tasks.map((t) => ({ ...t })) : [],
+      activeTaskId: player.role === "hider" && !player.jailed ? player.activeTaskId : null,
     };
   },
 

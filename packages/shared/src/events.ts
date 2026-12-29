@@ -92,7 +92,9 @@ export const TableStartGamePayloadSchema = z.object({
   skilletMode: z.enum(["coop", "versus"]).default("coop"),
   skilletShiftSeconds: z.union([z.literal(120), z.literal(180)]).default(180),
   crowdRounds: z.union([z.literal(1), z.literal(3)]).default(3),
-  crowdHuntSeconds: z.union([z.literal(90), z.literal(105), z.literal(120)]).default(105),
+  crowdHuntSeconds: z
+    .union([z.literal(90), z.literal(120), z.literal(135), z.literal(150)])
+    .default(135),
 });
 
 export const TableSpectatePayloadSchema = z.object({

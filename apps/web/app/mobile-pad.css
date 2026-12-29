@@ -1,0 +1,869 @@
+/* ==========================================================================
+   TableFolk MobileGamePad
+   1) Mobile Portrait: Tactile Sunlit Oak Game Boy Handheld Deck (shrink-0 below canvas)
+   2) Mobile Landscape: MLBB Dual-Thumb Floating Joystick + Radial Skill-Arc Cluster
+   3) Desktop: Hidden touch controls (optional desktopBar slot)
+   ========================================================================== */
+
+.tf-mpad {
+  --mpad-deck-bg: linear-gradient(180deg, #f3e8d6 0%, #e6d5bc 100%);
+  --mpad-deck-border: #ccb493;
+  --mpad-deck-inner: rgba(255, 252, 245, 0.72);
+  --mpad-deck-ink: #3b2b26;
+  --mpad-deck-muted: #755e51;
+  --mpad-well-bg: radial-gradient(circle at 50% 42%, #d8c6aa 0%, #c8b394 74%, #b9a180 100%);
+  --mpad-well-border: #a78e6d;
+  --mpad-cross-color: rgba(59, 43, 38, 0.16);
+  --mpad-knob-bg: radial-gradient(circle at 34% 28%, #5b453c 0%, #3b2b26 68%, #281c18 100%);
+  --mpad-knob-ring: rgba(235, 179, 84, 0.55);
+  --mpad-pill-bg: linear-gradient(180deg, #fffaf0 0%, #efe1c9 100%);
+  --mpad-pill-border: #bfa482;
+  --mpad-pill-ink: #3b2b26;
+  --mpad-vent-color: rgba(59, 43, 38, 0.22);
+
+  /* MLBB landscape geometry tokens */
+  --mpad-main-size: 72px;
+  --mpad-skill-size: 54px;
+  --mpad-arc-r: 92px;
+  --mpad-arc-w: 196px;
+  --mpad-arc-h: 186px;
+  --mpad-joy-zone: 156px;
+  --mpad-joy-ring: 104px;
+  --mpad-joy-knob: 44px;
+
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.tf-mpad[data-mpad-theme="kitchen"] {
+  --mpad-deck-bg: linear-gradient(180deg, #2d201b 0%, #1f1512 100%);
+  --mpad-deck-border: rgba(235, 179, 84, 0.36);
+  --mpad-deck-inner: rgba(255, 232, 185, 0.08);
+  --mpad-deck-ink: #fdf6e9;
+  --mpad-deck-muted: rgba(242, 230, 210, 0.72);
+  --mpad-well-bg: radial-gradient(circle at 50% 42%, #241915 0%, #19110e 76%, #120c0a 100%);
+  --mpad-well-border: rgba(235, 179, 84, 0.34);
+  --mpad-cross-color: rgba(253, 230, 138, 0.14);
+  --mpad-knob-bg: radial-gradient(circle at 34% 28%, #f8cf7a 0%, #e5a33a 64%, #b5731a 100%);
+  --mpad-knob-ring: rgba(255, 248, 225, 0.55);
+  --mpad-pill-bg: linear-gradient(180deg, #3c2b24 0%, #2c1f1a 100%);
+  --mpad-pill-border: rgba(235, 179, 84, 0.38);
+  --mpad-pill-ink: #fdf6e9;
+  --mpad-vent-color: rgba(253, 230, 138, 0.18);
+}
+
+.tf-mpad[data-mpad-theme="slate"] {
+  --mpad-deck-bg: linear-gradient(180deg, #213649 0%, #162533 100%);
+  --mpad-deck-border: rgba(235, 179, 84, 0.42);
+  --mpad-deck-inner: rgba(255, 245, 220, 0.08);
+  --mpad-deck-ink: #faf4ea;
+  --mpad-deck-muted: rgba(208, 222, 232, 0.78);
+  --mpad-well-bg: radial-gradient(circle at 50% 42%, #192a39 0%, #121f2b 76%, #0d1720 100%);
+  --mpad-well-border: rgba(235, 179, 84, 0.38);
+  --mpad-cross-color: rgba(250, 244, 234, 0.14);
+  --mpad-knob-bg: radial-gradient(circle at 34% 28%, #f6cf7e 0%, #de9e35 66%, #9d6614 100%);
+  --mpad-knob-ring: rgba(255, 248, 225, 0.55);
+  --mpad-pill-bg: linear-gradient(180deg, #2b445b 0%, #203447 100%);
+  --mpad-pill-border: rgba(235, 179, 84, 0.38);
+  --mpad-pill-ink: #faf4ea;
+  --mpad-vent-color: rgba(250, 244, 234, 0.18);
+}
+
+/* ==========================================================================
+   1. PORTRAIT MODE — CLASSIC GAME BOY HANDHELD DECK
+   ========================================================================== */
+
+.tf-mpad.tf-mpad--portrait {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex-shrink: 0;
+  background: var(--mpad-deck-bg);
+  border-top: 2px solid var(--mpad-deck-border);
+  box-shadow:
+    inset 0 1px 0 var(--mpad-deck-inner),
+    0 -6px 18px rgba(24, 15, 10, 0.22);
+  color: var(--mpad-deck-ink);
+  padding: 10px max(14px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  touch-action: none;
+}
+
+.tf-mpad__deck-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 520px;
+  margin-inline: auto;
+}
+
+/* Left Thumb Zone — Recessed Handheld Analog Stick */
+.tf-mpad__joy-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tf-mpad__gb-stick {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  border-radius: 999px;
+  background: var(--mpad-well-bg);
+  border: 2px solid var(--mpad-well-border);
+  box-shadow:
+    inset 0 4px 10px rgba(18, 11, 7, 0.28),
+    inset 0 -2px 4px rgba(255, 250, 238, 0.16),
+    0 2px 6px rgba(18, 11, 7, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: grab;
+  flex-shrink: 0;
+}
+
+.tf-mpad__gb-stick[data-active="true"] {
+  cursor: grabbing;
+  border-color: #ebb354;
+  box-shadow:
+    inset 0 4px 12px rgba(18, 11, 7, 0.34),
+    0 0 0 3px rgba(235, 179, 84, 0.25);
+}
+
+.tf-mpad__gb-stick[data-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Subtle recessed D-pad cross guide lines inside analog pad */
+.tf-mpad__dpad-cross {
+  position: absolute;
+  inset: 14px;
+  pointer-events: none;
+}
+
+.tf-mpad__dpad-cross::before,
+.tf-mpad__dpad-cross::after {
+  content: "";
+  position: absolute;
+  background: var(--mpad-cross-color);
+  border-radius: 999px;
+}
+
+.tf-mpad__dpad-cross::before {
+  left: 50%;
+  top: 4px;
+  bottom: 4px;
+  width: 12px;
+  transform: translateX(-50%);
+}
+
+.tf-mpad__dpad-cross::after {
+  top: 50%;
+  left: 4px;
+  right: 4px;
+  height: 12px;
+  transform: translateY(-50%);
+}
+
+.tf-mpad__dir-pip {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--mpad-cross-color);
+  pointer-events: none;
+  transition: background-color 80ms ease-out, transform 80ms ease-out;
+}
+
+.tf-mpad__dir-pip--n {
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.tf-mpad__dir-pip--s {
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.tf-mpad__dir-pip--w {
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.tf-mpad__dir-pip--e {
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.tf-mpad__dir-pip[data-lit="true"] {
+  background: #ebb354;
+  box-shadow: 0 0 8px rgba(235, 179, 84, 0.85);
+}
+
+.tf-mpad__gb-knob {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  background: var(--mpad-knob-bg);
+  border: 2px solid var(--mpad-knob-ring);
+  box-shadow:
+    0 5px 12px rgba(15, 9, 5, 0.42),
+    inset 0 2px 3px rgba(255, 255, 255, 0.28),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 120ms cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+.tf-mpad__gb-stick[data-active="true"] .tf-mpad__gb-knob {
+  transition: none;
+}
+
+.tf-mpad__gb-knob::after {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.22);
+}
+
+/* Center Strip (optional status / quick action + classic speaker grille) */
+.tf-mpad__center-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 98px;
+  padding-block: 4px;
+}
+
+.tf-mpad__center-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  touch-action: manipulation;
+}
+
+.tf-mpad__vents {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: auto;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.tf-mpad__vents span {
+  display: block;
+  width: 4px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--mpad-vent-color);
+  transform: rotate(-22deg);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.22);
+}
+
+/* Right Thumb Zone — Shoulder Pills (X/Y) + Angled Game Boy B & A */
+.tf-mpad__right-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.tf-mpad__shoulders {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.tf-mpad__ba-cluster {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.tf-mpad__ba-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.tf-mpad__ba-slot--b {
+  transform: translateY(-10px);
+}
+
+.tf-mpad__ba-imprint {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: var(--mpad-deck-muted);
+  line-height: 1;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   2. LANDSCAPE MODE — MLBB DUAL-THUMB FLOATING OVERLAY
+   ========================================================================== */
+
+.tf-mpad.tf-mpad--landscape {
+  position: fixed;
+  inset: 0;
+  z-index: 22;
+  pointer-events: none;
+  overflow: visible;
+}
+
+/* Bottom-Left MLBB Floating Virtual Joystick Zone */
+.tf-mpad__mlbb-joy-zone {
+  position: absolute;
+  left: max(10px, env(safe-area-inset-left));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  width: var(--mpad-joy-zone);
+  height: var(--mpad-joy-zone);
+  pointer-events: auto;
+  touch-action: none;
+  border-radius: 28px;
+}
+
+.tf-mpad__mlbb-joy-zone[data-disabled="true"] {
+  opacity: 0.4;
+}
+
+.tf-mpad__mlbb-ring {
+  position: absolute;
+  width: var(--mpad-joy-ring);
+  height: var(--mpad-joy-ring);
+  margin-left: calc(var(--mpad-joy-ring) / -2);
+  margin-top: calc(var(--mpad-joy-ring) / -2);
+  border-radius: 999px;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(28, 22, 19, 0.24) 0%,
+    rgba(28, 22, 19, 0.44) 78%,
+    rgba(28, 22, 19, 0.56) 100%
+  );
+  border: 2px solid rgba(255, 245, 225, 0.42);
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.34),
+    inset 0 0 12px rgba(255, 250, 238, 0.12);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0.66;
+  transition:
+    left 140ms ease-out,
+    top 140ms ease-out,
+    opacity 120ms ease-out,
+    border-color 120ms ease-out;
+}
+
+.tf-mpad__mlbb-joy-zone[data-active="true"] .tf-mpad__mlbb-ring {
+  opacity: 0.96;
+  border-color: rgba(235, 179, 84, 0.88);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.42),
+    0 0 0 2px rgba(235, 179, 84, 0.26),
+    inset 0 0 16px rgba(235, 179, 84, 0.16);
+  transition: opacity 80ms ease-out, border-color 80ms ease-out;
+}
+
+.tf-mpad__mlbb-ring::before {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border-radius: 999px;
+  border: 1px dashed rgba(255, 245, 225, 0.24);
+}
+
+.tf-mpad__mlbb-knob {
+  width: var(--mpad-joy-knob);
+  height: var(--mpad-joy-knob);
+  border-radius: 999px;
+  background: radial-gradient(
+    circle at 35% 30%,
+    rgba(255, 251, 240, 0.96) 0%,
+    rgba(235, 179, 84, 0.92) 68%,
+    rgba(179, 114, 29, 0.94) 100%
+  );
+  border: 2px solid rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.4),
+    inset 0 2px 3px rgba(255, 255, 255, 0.6);
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 120ms cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+.tf-mpad__mlbb-joy-zone[data-active="true"] .tf-mpad__mlbb-knob {
+  transition: none;
+}
+
+/* Bottom-Right MLBB Radial Skill-Arc Cluster */
+.tf-mpad__mlbb-arc {
+  position: absolute;
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  width: var(--mpad-arc-w);
+  height: var(--mpad-arc-h);
+  pointer-events: none;
+}
+
+.tf-mpad__mlbb-anchor {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  pointer-events: auto;
+}
+
+.tf-mpad__mlbb-skill {
+  position: absolute;
+  pointer-events: auto;
+  transform: translate(50%, 50%);
+}
+
+/* ==========================================================================
+   3. SHARED TACTILE ACTION BUTTONS (CIRCULAR A/B/MAIN/SKILL + SHOULDER PILLS)
+   ========================================================================== */
+
+.tf-mpad-btn {
+  --btn-bg: linear-gradient(180deg, #3c8462 0%, #245f46 100%);
+  --btn-border: rgba(214, 245, 226, 0.52);
+  --btn-shadow: #173f2e;
+  --btn-glow: rgba(94, 211, 152, 0.58);
+  --btn-ink: #ffffff;
+  --btn-ring: #9ce6be;
+
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 2px solid var(--btn-border);
+  background: var(--btn-bg);
+  color: var(--btn-ink);
+  font-family: var(--body);
+  font-weight: 800;
+  line-height: 1.04;
+  text-align: center;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow:
+    0 4px 0 var(--btn-shadow),
+    0 8px 18px rgba(15, 10, 6, 0.34),
+    inset 0 2px 3px rgba(255, 255, 255, 0.28);
+  transition: transform 70ms ease-out, box-shadow 70ms ease-out, filter 90ms ease-out;
+}
+
+/* Tone variants */
+.tf-mpad-btn[data-tone="sage"] {
+  --btn-bg: linear-gradient(180deg, #3f8a66 0%, #245f46 100%);
+  --btn-border: rgba(212, 246, 225, 0.55);
+  --btn-shadow: #153c2b;
+  --btn-glow: rgba(92, 214, 150, 0.62);
+  --btn-ink: #ffffff;
+  --btn-ring: #9ae7bf;
+}
+
+.tf-mpad-btn[data-tone="amber"] {
+  --btn-bg: linear-gradient(180deg, #f3be5c 0%, #cf821d 100%);
+  --btn-border: rgba(255, 247, 220, 0.62);
+  --btn-shadow: #854d0c;
+  --btn-glow: rgba(246, 194, 88, 0.68);
+  --btn-ink: #2b1a0c;
+  --btn-ring: #fff2b6;
+}
+
+.tf-mpad-btn[data-tone="crimson"] {
+  --btn-bg: linear-gradient(180deg, #e05a4d 0%, #a93228 100%);
+  --btn-border: rgba(255, 218, 212, 0.58);
+  --btn-shadow: #6e1c15;
+  --btn-glow: rgba(244, 96, 82, 0.72);
+  --btn-ink: #ffffff;
+  --btn-ring: #ffbbb3;
+}
+
+.tf-mpad-btn[data-tone="ocean"] {
+  --btn-bg: linear-gradient(180deg, #4289cf 0%, #245c96 100%);
+  --btn-border: rgba(212, 236, 255, 0.54);
+  --btn-shadow: #14385e;
+  --btn-glow: rgba(96, 174, 246, 0.62);
+  --btn-ink: #ffffff;
+  --btn-ring: #a8d8ff;
+}
+
+.tf-mpad-btn[data-tone="neutral"] {
+  --btn-bg: linear-gradient(180deg, #544139 0%, #382a24 100%);
+  --btn-border: rgba(235, 212, 180, 0.44);
+  --btn-shadow: #1e1512;
+  --btn-glow: rgba(235, 179, 84, 0.52);
+  --btn-ink: #fdf6e9;
+  --btn-ring: #f2c66d;
+}
+
+/* Portrait Game Boy sizes */
+.tf-mpad-btn--gb-a {
+  width: 66px;
+  height: 66px;
+}
+
+.tf-mpad-btn--gb-b {
+  width: 58px;
+  height: 58px;
+}
+
+/* Portrait Shoulder Pill (X / Y) */
+.tf-mpad-btn--pill {
+  flex-direction: row;
+  gap: 5px;
+  min-width: 62px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 999px;
+  box-shadow:
+    0 2px 0 var(--btn-shadow),
+    0 4px 10px rgba(15, 10, 6, 0.22),
+    inset 0 1px 2px rgba(255, 255, 255, 0.24);
+}
+
+.tf-mpad-btn--pill .tf-mpad-btn__label {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* MLBB Landscape circular sizes (translucent high-contrast glass finish) */
+.tf-mpad-btn--mlbb-main {
+  width: var(--mpad-main-size);
+  height: var(--mpad-main-size);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  box-shadow:
+    0 4px 0 var(--btn-shadow),
+    0 8px 22px rgba(0, 0, 0, 0.48),
+    inset 0 2px 4px rgba(255, 255, 255, 0.34);
+}
+
+.tf-mpad-btn--mlbb-skill {
+  width: var(--mpad-skill-size);
+  height: var(--mpad-skill-size);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  box-shadow:
+    0 3px 0 var(--btn-shadow),
+    0 6px 16px rgba(0, 0, 0, 0.42),
+    inset 0 2px 3px rgba(255, 255, 255, 0.28);
+}
+
+/* Pressed, Active, Pulsing & Disabled States */
+.tf-mpad-btn[data-pressed="true"] {
+  transform: translateY(3px) scale(0.95);
+  box-shadow:
+    0 1px 0 var(--btn-shadow),
+    0 2px 8px rgba(15, 10, 6, 0.3),
+    inset 0 2px 6px rgba(0, 0, 0, 0.26);
+  filter: brightness(1.06);
+}
+
+.tf-mpad-btn--pill[data-pressed="true"] {
+  transform: translateY(2px) scale(0.96);
+}
+
+.tf-mpad-btn[data-active="true"] {
+  box-shadow:
+    0 4px 0 var(--btn-shadow),
+    0 0 0 3px var(--btn-glow),
+    0 8px 20px var(--btn-glow),
+    inset 0 2px 4px rgba(255, 255, 255, 0.38);
+}
+
+.tf-mpad-btn--pill[data-active="true"] {
+  box-shadow:
+    0 2px 0 var(--btn-shadow),
+    0 0 0 2px var(--btn-glow),
+    0 4px 12px var(--btn-glow);
+}
+
+.tf-mpad-btn[data-pulse="true"]:not(:disabled) {
+  animation: tf-mpad-pulse 1.35s ease-in-out infinite;
+}
+
+@keyframes tf-mpad-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 4px 0 var(--btn-shadow),
+      0 0 0 2px var(--btn-glow),
+      0 6px 16px rgba(0, 0, 0, 0.34);
+  }
+  50% {
+    box-shadow:
+      0 4px 0 var(--btn-shadow),
+      0 0 0 6px var(--btn-glow),
+      0 0 24px var(--btn-glow);
+  }
+}
+
+.tf-mpad-btn:disabled {
+  opacity: 0.48;
+  filter: saturate(0.55);
+  cursor: not-allowed;
+  transform: none;
+}
+
+.tf-mpad-btn__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.tf-mpad-btn--gb-a .tf-mpad-btn__icon svg,
+.tf-mpad-btn--mlbb-main .tf-mpad-btn__icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.tf-mpad-btn--gb-b .tf-mpad-btn__icon svg,
+.tf-mpad-btn--mlbb-skill .tf-mpad-btn__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.tf-mpad-btn--pill .tf-mpad-btn__icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tf-mpad-btn__label {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  max-width: 92%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.34);
+}
+
+.tf-mpad-btn[data-tone="amber"] .tf-mpad-btn__label {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.tf-mpad-btn--mlbb-main .tf-mpad-btn__label {
+  font-size: 10.5px;
+}
+
+.tf-mpad-btn--mlbb-skill .tf-mpad-btn__label {
+  font-size: 9px;
+}
+
+/* Circular SVG Progress / Cooldown / Stamina Ring */
+.tf-mpad-btn__ring {
+  position: absolute;
+  inset: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  pointer-events: none;
+  transform: rotate(-90deg);
+}
+
+.tf-mpad-btn__ring-track {
+  fill: none;
+  stroke: rgba(15, 10, 8, 0.36);
+  stroke-width: 5.5;
+}
+
+.tf-mpad-btn__ring-fill {
+  fill: none;
+  stroke: var(--btn-ring);
+  stroke-width: 5.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 90ms linear;
+}
+
+/* Pill-style bottom progress bar for X/Y shoulder pills */
+.tf-mpad-btn__pill-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.tf-mpad-btn__pill-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--btn-ring);
+  transition: width 90ms linear;
+}
+
+/* Notification / Counter Badge */
+.tf-mpad-btn__badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #d94c3d;
+  border: 2px solid #fffaf0;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   4. COMPACT & ULTRA-SHORT RESPONSIVE TUNING
+   ========================================================================== */
+
+@media (max-width: 365px) {
+  .tf-mpad.tf-mpad--portrait {
+    padding: 8px max(10px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+  .tf-mpad__gb-stick {
+    width: 98px;
+    height: 98px;
+  }
+  .tf-mpad__gb-knob {
+    width: 42px;
+    height: 42px;
+  }
+  .tf-mpad-btn--gb-a {
+    width: 60px;
+    height: 60px;
+  }
+  .tf-mpad-btn--gb-b {
+    width: 52px;
+    height: 52px;
+  }
+  .tf-mpad__ba-cluster {
+    gap: 8px;
+  }
+  .tf-mpad-btn--pill {
+    min-width: 54px;
+    height: 33px;
+    padding: 0 8px;
+  }
+}
+
+@media (orientation: portrait) and (max-height: 600px) {
+  .tf-mpad.tf-mpad--portrait {
+    padding-top: 6px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .tf-mpad__gb-stick {
+    width: 94px;
+    height: 94px;
+  }
+  .tf-mpad__gb-knob {
+    width: 40px;
+    height: 40px;
+  }
+  .tf-mpad__center-col {
+    min-height: 82px;
+  }
+  .tf-mpad-btn--gb-a {
+    width: 58px;
+    height: 58px;
+  }
+  .tf-mpad-btn--gb-b {
+    width: 50px;
+    height: 50px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 410px) {
+  .tf-mpad {
+    --mpad-main-size: 64px;
+    --mpad-skill-size: 48px;
+    --mpad-arc-r: 80px;
+    --mpad-arc-w: 174px;
+    --mpad-arc-h: 164px;
+    --mpad-joy-zone: 138px;
+    --mpad-joy-ring: 92px;
+    --mpad-joy-knob: 38px;
+  }
+}
+
+/* Ensure legacy [data-tour="srush-controls"] / [data-tour="ch-controls"] rules
+   never distort the new MobileGamePad layout! */
+.tf-mpad.tf-mpad--portrait[data-tour] {
+  display: flex;
+  grid-template-columns: none;
+  height: auto;
+  width: 100%;
+}
+
+.tf-mpad.tf-mpad--landscape[data-tour] {
+  display: block;
+  position: fixed;
+  inset: 0;
+  padding: 0;
+  margin: 0;
+  width: auto;
+  height: auto;
+  background: transparent;
+  border: 0;
+}
+
+.tf-mpad.tf-mpad--portrait[data-tour] .tf-mpad-btn,
+.tf-mpad.tf-mpad--landscape[data-tour] .tf-mpad-btn {
+  min-width: 0;
+  min-height: 0;
+  padding: 4px;
+  touch-action: none;
+}
+
+.tf-mpad.tf-mpad--portrait[data-tour] .tf-mpad-btn--pill {
+  padding: 0 11px;
+}
+
+/* Desktop bar container */
+.tf-mpad-desktop {
+  width: 100%;
+  flex-shrink: 0;
+}

@@ -1,0 +1,734 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import "../app/mobile-pad.css";
+
+export type MobilePadMode = "portrait" | "landscape" | "desktop";
+
+export type MobilePadTone =
+  | "sage"
+  | "amber"
+  | "crimson"
+  | "ocean"
+  | "neutral";
+
+export interface MobilePadAction {
+  /** Stable identifier for React keys and independent multi-touch tracking */
+  id: string;
+  /** Concise visible label inside the button (e.g. "Grab/Serve", "Capture", "Sprint") */
+  label: string;
+  /** Optional accessible label (defaults to label) */
+  ariaLabel?: string;
+  /** Optional aria-keyshortcuts hint (e.g. "Space", "E", "Shift") */
+  keyShortcut?: string;
+  /** Optional icon rendered inside the button */
+  icon?: React.ReactNode;
+  /** Tactile color accent */
+  tone?: MobilePadTone;
+  /** Disable press & hold input */
+  disabled?: boolean;
+  /** Highlighted / toggled active state */
+  active?: boolean;
+  /** Pulsing call-to-action halo (e.g. target in range, task ready, nearby prompt) */
+  pulse?: boolean;
+  /**
+   * Optional normalized progress / stamina / cooldown ring (0..1).
+   * Circular buttons render a crisp SVG perimeter ring; pill buttons render a hairline bar.
+   */
+  progress?: number;
+  /** Optional CSS color override for the progress ring */
+  progressColor?: string;
+  /** Optional counter badge (e.g. unread chat count) */
+  badge?: number | string;
+  /**
+   * Instant press callback — fires immediately on pointerDown for zero-latency feel,
+   * and on keyboard activation (click with detail === 0).
+   */
+  onPress?: () => void;
+  /**
+   * Press-and-hold callback — fires `true` on pointerDown and `false` on release/cancel/blur/unmount.
+   * Uses strict per-button pointerId isolation so multi-touch never drops or collides.
+   */
+  onHoldChange?: (held: boolean) => void;
+}
+
+export interface MobileGamePadProps {
+  /** Normalized movement vector callback `{ dx, dy }` with magnitude <= 1; resets to `(0, 0)` on release/blur/unmount */
+  onMove: (dx: number, dy: number) => void;
+  /** Disables joystick interaction (dims stick & emits 0, 0) */
+  moveDisabled?: boolean;
+  /** Hides the left joystick completely (e.g. stationary spectator/special roles) */
+  hideJoystick?: boolean;
+  /** Primary right-thumb action (Portrait: big lower-right "A"; Landscape: 72px MLBB bottom-right Main) */
+  mainAction: MobilePadAction;
+  /**
+   * Up to 3 secondary / skill buttons:
+   * - Portrait (Game Boy Deck):
+   *   - skills[0] -> Big circular "B" button (upper-left of A)
+   *   - skills[1] -> "X" shoulder pill above B/A
+   *   - skills[2] -> "Y" shoulder pill above B/A
+   * - Landscape (MLBB Radial Arc around Main):
+   *   - skills[0] -> ~185 deg (left of Main)
+   *   - skills[1] -> ~138 deg (upper-left of Main)
+   *   - skills[2] -> ~95 deg (above Main)
+   */
+  skills?: readonly MobilePadAction[];
+  /** Optional compact center strip shown in Portrait Game Boy deck between thumbstick and B/A buttons */
+  centerSlot?: React.ReactNode;
+  /** Optional desktop HUD / keyboard-hint bar rendered ONLY when in desktop mode */
+  desktopBar?: React.ReactNode;
+  /** Handheld visual theme ("oak" for Café, "kitchen" for Cook Rush, "slate" for Crowd Hunt) */
+  theme?: "oak" | "kitchen" | "slate";
+  /** Override automatic responsive detection ("auto" by default; "hidden" renders nothing) */
+  forceMode?: "auto" | MobilePadMode | "hidden";
+  /** Optional callback fired whenever the resolved layout mode changes */
+  onModeChange?: (mode: MobilePadMode) => void;
+  /** Optional `data-tour` attribute forwarded onto the active container */
+  dataTour?: string;
+  /** Optional extra CSS class on the active container */
+  className?: string;
+  /** Accessible region label */
+  ariaLabel?: string;
+}
+
+const PORTRAIT_MEDIA =
+  "(max-width: 767px) and (orientation: portrait), (pointer: coarse) and (orientation: portrait)";
+const LANDSCAPE_MEDIA =
+  "(orientation: landscape) and (max-height: 560px), (pointer: coarse) and (orientation: landscape) and (max-width: 1024px)";
+
+/** Canonical MLBB radial angles (standard unit circle: 0° = right, 90° = up, 180° = left) */
+const MLBB_SKILL_ANGLES_DEG = [185, 138, 95] as const;
+
+const RING_RADIUS = 46;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function detectResponsiveMode(): MobilePadMode {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return "desktop";
+  }
+  if (window.matchMedia(PORTRAIT_MEDIA).matches) return "portrait";
+  if (window.matchMedia(LANDSCAPE_MEDIA).matches) return "landscape";
+  return "desktop";
+}
+
+export function useMobilePadMode(
+  forceMode: "auto" | MobilePadMode | "hidden" = "auto"
+): MobilePadMode | "hidden" {
+  const [detected, setDetected] = useState<MobilePadMode>("desktop");
+
+  useEffect(() => {
+    if (forceMode !== "auto") return;
+    const sync = () => setDetected(detectResponsiveMode());
+    sync();
+
+    const mqPortrait = window.matchMedia(PORTRAIT_MEDIA);
+    const mqLandscape = window.matchMedia(LANDSCAPE_MEDIA);
+
+    const add = (mq: MediaQueryList) => {
+      if (typeof mq.addEventListener === "function") {
+        mq.addEventListener("change", sync);
+      } else {
+        mq.addListener(sync);
+      }
+    };
+    const remove = (mq: MediaQueryList) => {
+      if (typeof mq.removeEventListener === "function") {
+        mq.removeEventListener("change", sync);
+      } else {
+        mq.removeListener(sync);
+      }
+    };
+
+    add(mqPortrait);
+    add(mqLandscape);
+    window.addEventListener("resize", sync);
+    window.addEventListener("orientationchange", sync);
+
+    return () => {
+      remove(mqPortrait);
+      remove(mqLandscape);
+      window.removeEventListener("resize", sync);
+      window.removeEventListener("orientationchange", sync);
+    };
+  }, [forceMode]);
+
+  if (forceMode !== "auto") return forceMode;
+  return detected;
+}
+
+interface PadButtonProps {
+  action: MobilePadAction;
+  variant: "gb-a" | "gb-b" | "pill" | "mlbb-main" | "mlbb-skill";
+}
+
+function PadButton({ action, variant }: PadButtonProps) {
+  const activePointerIdRef = useRef<number | null>(null);
+  const heldRef = useRef(false);
+  const onHoldChangeRef = useRef(action.onHoldChange);
+  onHoldChangeRef.current = action.onHoldChange;
+
+  const [pressed, setPressed] = useState(false);
+
+  const releaseHold = useCallback(() => {
+    activePointerIdRef.current = null;
+    setPressed(false);
+    if (heldRef.current) {
+      heldRef.current = false;
+      onHoldChangeRef.current?.(false);
+    }
+  }, []);
+
+  // Release immediately if button becomes disabled while held
+  useEffect(() => {
+    if (action.disabled) {
+      releaseHold();
+    }
+  }, [action.disabled, releaseHold]);
+
+  // Safety net: release hold on window blur, tab switch, or unmount
+  useEffect(() => {
+    const onWindowRelease = () => {
+      if (heldRef.current || activePointerIdRef.current !== null) {
+        releaseHold();
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") onWindowRelease();
+    };
+    window.addEventListener("blur", onWindowRelease);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", onWindowRelease);
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (heldRef.current) {
+        heldRef.current = false;
+        onHoldChangeRef.current?.(false);
+      }
+    };
+  }, [releaseHold]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (action.disabled) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (activePointerIdRef.current !== null) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    activePointerIdRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic events or unsupported environments
+    }
+
+    setPressed(true);
+    if (action.onHoldChange) {
+      heldRef.current = true;
+      action.onHoldChange(true);
+    }
+    action.onPress?.();
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (activePointerIdRef.current !== e.pointerId) return;
+    e.stopPropagation();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore if already released
+    }
+    releaseHold();
+  };
+
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    // Pointer interactions already triggered on pointerDown for zero latency;
+    // only allow keyboard/assistive activation (detail === 0) through onClick.
+    if (action.disabled || e.detail !== 0) return;
+    action.onPress?.();
+  };
+
+  const hasProgress = typeof action.progress === "number";
+  const progress = hasProgress ? clamp01(action.progress!) : 0;
+  const isCircular = variant !== "pill";
+  const tone = action.tone ?? "sage";
+
+  return (
+    <button
+      type="button"
+      disabled={action.disabled}
+      aria-label={action.ariaLabel ?? action.label}
+      aria-pressed={action.active ? true : undefined}
+      aria-keyshortcuts={action.keyShortcut}
+      data-tone={tone}
+      data-pressed={pressed ? "true" : undefined}
+      data-active={action.active ? "true" : undefined}
+      data-pulse={action.pulse ? "true" : undefined}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onLostPointerCapture={handlePointerEnd}
+      onClick={handleClick}
+      onContextMenu={(e) => e.preventDefault()}
+      className={`tf-mpad-btn tf-mpad-btn--${variant}`}
+    >
+      {hasProgress && isCircular && (
+        <svg
+          className="tf-mpad-btn__ring"
+          viewBox="0 0 100 100"
+          aria-hidden="true"
+        >
+          <circle
+            className="tf-mpad-btn__ring-track"
+            cx="50"
+            cy="50"
+            r={RING_RADIUS}
+          />
+          <circle
+            className="tf-mpad-btn__ring-fill"
+            cx="50"
+            cy="50"
+            r={RING_RADIUS}
+            style={{
+              strokeDasharray: RING_CIRCUMFERENCE,
+              strokeDashoffset: RING_CIRCUMFERENCE * (1 - progress),
+              stroke: action.progressColor,
+            }}
+          />
+        </svg>
+      )}
+
+      {action.icon && <span className="tf-mpad-btn__icon">{action.icon}</span>}
+      <span className="tf-mpad-btn__label">{action.label}</span>
+
+      {hasProgress && !isCircular && (
+        <span className="tf-mpad-btn__pill-bar" aria-hidden="true">
+          <span
+            style={{
+              width: `${Math.round(progress * 100)}%`,
+              backgroundColor: action.progressColor,
+            }}
+          />
+        </span>
+      )}
+
+      {action.badge !== undefined && action.badge !== "" && action.badge !== 0 && (
+        <span className="tf-mpad-btn__badge" aria-hidden="true">
+          {action.badge}
+        </span>
+      )}
+    </button>
+  );
+}
+
+interface JoystickProps {
+  mode: "portrait" | "landscape";
+  disabled?: boolean;
+  onMove: (dx: number, dy: number) => void;
+}
+
+function Thumbstick({ mode, disabled = false, onMove }: JoystickProps) {
+  const zoneRef = useRef<HTMLDivElement | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const originRef = useRef<{ x: number; y: number; maxR: number }>({
+    x: 0,
+    y: 0,
+    maxR: 36,
+  });
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
+
+  const [active, setActive] = useState(false);
+  const [knob, setKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [normVec, setNormVec] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  // Floating ring center inside the MLBB touch zone (null = resting center)
+  const [ringPos, setRingPos] = useState<{ left: number; top: number } | null>(null);
+
+  const resetStick = useCallback((emitZero = true) => {
+    const wasActive = pointerIdRef.current !== null;
+    pointerIdRef.current = null;
+    setActive(false);
+    setKnob({ x: 0, y: 0 });
+    setNormVec({ dx: 0, dy: 0 });
+    setRingPos(null);
+    if (emitZero && wasActive) {
+      onMoveRef.current(0, 0);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (disabled) {
+      resetStick(true);
+    }
+  }, [disabled, resetStick]);
+
+  // Reset cleanly on mode switch, blur, tab switch, or unmount
+  useEffect(() => {
+    const onBlur = () => resetStick(true);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") resetStick(true);
+    };
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (pointerIdRef.current !== null) {
+        pointerIdRef.current = null;
+        onMoveRef.current(0, 0);
+      }
+    };
+  }, [mode, resetStick]);
+
+  const updateFromPointer = (clientX: number, clientY: number) => {
+    const { x: ox, y: oy, maxR } = originRef.current;
+    const rawDx = clientX - ox;
+    const rawDy = clientY - oy;
+    const dist = Math.hypot(rawDx, rawDy);
+    const clamped = Math.min(dist, maxR);
+    const angle = dist > 0.001 ? Math.atan2(rawDy, rawDx) : 0;
+
+    const kx = Math.cos(angle) * clamped;
+    const ky = Math.sin(angle) * clamped;
+    setKnob({ x: kx, y: ky });
+
+    const ratio = maxR > 0 ? clamped / maxR : 0;
+    const deadzone = 0.08;
+    if (ratio <= deadzone) {
+      setNormVec({ dx: 0, dy: 0 });
+      onMoveRef.current(0, 0);
+      return;
+    }
+
+    const scaled = (ratio - deadzone) / (1 - deadzone);
+    const nx = Math.cos(angle) * scaled;
+    const ny = Math.sin(angle) * scaled;
+    setNormVec({ dx: nx, dy: ny });
+    onMoveRef.current(nx, ny);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (pointerIdRef.current !== null) return;
+
+    const el = zoneRef.current;
+    if (!el) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    pointerIdRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events
+    }
+
+    const rect = el.getBoundingClientRect();
+    setActive(true);
+
+    if (mode === "portrait") {
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxR = Math.max(24, rect.width * 0.34);
+      originRef.current = { x: cx, y: cy, maxR };
+      updateFromPointer(e.clientX, e.clientY);
+    } else {
+      // MLBB Floating Virtual Joystick: lock ring right under player's thumb (clamped inside zone)
+      const ringRadius = Math.min(rect.width, rect.height) * 0.33;
+      const localX = Math.max(ringRadius, Math.min(rect.width - ringRadius, e.clientX - rect.left));
+      const localY = Math.max(ringRadius, Math.min(rect.height - ringRadius, e.clientY - rect.top));
+      setRingPos({ left: localX, top: localY });
+      const maxR = Math.max(26, ringRadius * 0.74);
+      originRef.current = {
+        x: rect.left + localX,
+        y: rect.top + localY,
+        maxR,
+      };
+      updateFromPointer(e.clientX, e.clientY);
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    updateFromPointer(e.clientX, e.clientY);
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    e.stopPropagation();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+    resetStick(true);
+  };
+
+  if (mode === "portrait") {
+    return (
+      <div
+        ref={zoneRef}
+        role="application"
+        aria-label="Movement thumbstick"
+        aria-disabled={disabled || undefined}
+        data-active={active ? "true" : undefined}
+        data-disabled={disabled ? "true" : undefined}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onLostPointerCapture={handlePointerEnd}
+        onContextMenu={(e) => e.preventDefault()}
+        className="tf-mpad__gb-stick"
+      >
+        <span className="tf-mpad__dpad-cross" aria-hidden="true" />
+        <span
+          className="tf-mpad__dir-pip tf-mpad__dir-pip--n"
+          data-lit={normVec.dy < -0.35 ? "true" : undefined}
+          aria-hidden="true"
+        />
+        <span
+          className="tf-mpad__dir-pip tf-mpad__dir-pip--s"
+          data-lit={normVec.dy > 0.35 ? "true" : undefined}
+          aria-hidden="true"
+        />
+        <span
+          className="tf-mpad__dir-pip tf-mpad__dir-pip--w"
+          data-lit={normVec.dx < -0.35 ? "true" : undefined}
+          aria-hidden="true"
+        />
+        <span
+          className="tf-mpad__dir-pip tf-mpad__dir-pip--e"
+          data-lit={normVec.dx > 0.35 ? "true" : undefined}
+          aria-hidden="true"
+        />
+        <div
+          className="tf-mpad__gb-knob"
+          style={{ transform: `translate3d(${knob.x}px, ${knob.y}px, 0)` }}
+          aria-hidden="true"
+        />
+      </div>
+    );
+  }
+
+  // Landscape MLBB Floating Joystick
+  return (
+    <div
+      ref={zoneRef}
+      role="application"
+      aria-label="Floating movement joystick"
+      aria-disabled={disabled || undefined}
+      data-active={active ? "true" : undefined}
+      data-disabled={disabled ? "true" : undefined}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onLostPointerCapture={handlePointerEnd}
+      onContextMenu={(e) => e.preventDefault()}
+      className="tf-mpad__mlbb-joy-zone"
+    >
+      <div
+        className="tf-mpad__mlbb-ring"
+        style={
+          ringPos
+            ? { left: `${ringPos.left}px`, top: `${ringPos.top}px` }
+            : { left: "44%", top: "58%" }
+        }
+        aria-hidden="true"
+      >
+        <div
+          className="tf-mpad__mlbb-knob"
+          style={{ transform: `translate3d(${knob.x}px, ${knob.y}px, 0)` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function MobileGamePad({
+  onMove,
+  moveDisabled = false,
+  hideJoystick = false,
+  mainAction,
+  skills = [],
+  centerSlot,
+  desktopBar,
+  theme = "oak",
+  forceMode = "auto",
+  onModeChange,
+  dataTour,
+  className,
+  ariaLabel = "Game controls",
+}: MobileGamePadProps) {
+  const mode = useMobilePadMode(forceMode);
+  const onModeChangeRef = useRef(onModeChange);
+  onModeChangeRef.current = onModeChange;
+
+  useEffect(() => {
+    if (mode !== "hidden") {
+      onModeChangeRef.current?.(mode);
+    }
+  }, [mode]);
+
+  if (mode === "hidden") return null;
+
+  if (mode === "desktop") {
+    if (!desktopBar) return null;
+    return (
+      <div
+        data-tour={dataTour}
+        data-mpad-mode="desktop"
+        className={`tf-mpad-desktop ${className ?? ""}`.trim()}
+      >
+        {desktopBar}
+      </div>
+    );
+  }
+
+  const clampedSkills = skills.slice(0, 3);
+
+  // ================= 1. MOBILE PORTRAIT: GAME BOY HANDHELD DECK =================
+  if (mode === "portrait") {
+    const bSkill = clampedSkills[0];
+    const shoulderSkills = clampedSkills.slice(1, 3);
+
+    return (
+      <section
+        aria-label={ariaLabel}
+        data-tour={dataTour}
+        data-mpad-mode="portrait"
+        data-mpad-theme={theme}
+        className={`tf-mpad tf-mpad--portrait ${className ?? ""}`.trim()}
+      >
+        <div className="tf-mpad__deck-grid">
+          {/* Left Thumb Zone: Tactile Handheld Analog Thumbstick */}
+          <div className="tf-mpad__joy-col">
+            {!hideJoystick && (
+              <Thumbstick
+                mode="portrait"
+                disabled={moveDisabled}
+                onMove={onMove}
+              />
+            )}
+          </div>
+
+          {/* Center Strip: Optional Status/Quick Slot + Classic Console Vents */}
+          <div className="tf-mpad__center-col">
+            {centerSlot && (
+              <div className="tf-mpad__center-slot">{centerSlot}</div>
+            )}
+            <div className="tf-mpad__vents" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+              <span />
+            </div>
+          </div>
+
+          {/* Right Thumb Zone: Shoulder X/Y Pills + Angled B & A Circular Buttons */}
+          <div className="tf-mpad__right-col">
+            {shoulderSkills.length > 0 && (
+              <div className="tf-mpad__shoulders">
+                {shoulderSkills.map((skill) => (
+                  <PadButton key={skill.id} action={skill} variant="pill" />
+                ))}
+              </div>
+            )}
+
+            <div className="tf-mpad__ba-cluster">
+              {bSkill && (
+                <div className="tf-mpad__ba-slot tf-mpad__ba-slot--b">
+                  <PadButton action={bSkill} variant="gb-b" />
+                  <span className="tf-mpad__ba-imprint" aria-hidden="true">
+                    B
+                  </span>
+                </div>
+              )}
+
+              <div className="tf-mpad__ba-slot tf-mpad__ba-slot--a">
+                <PadButton action={mainAction} variant="gb-a" />
+                <span className="tf-mpad__ba-imprint" aria-hidden="true">
+                  A
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  // ================= 2. MOBILE LANDSCAPE: MLBB DUAL-THUMB FLOATING OVERLAY =================
+  return (
+    <div
+      role="region"
+      aria-label={ariaLabel}
+      data-tour={dataTour}
+      data-mpad-mode="landscape"
+      data-mpad-theme={theme}
+      className={`tf-mpad tf-mpad--landscape ${className ?? ""}`.trim()}
+    >
+      {/* Bottom-Left: MLBB Floating Virtual Joystick */}
+      {!hideJoystick && (
+        <Thumbstick
+          mode="landscape"
+          disabled={moveDisabled}
+          onMove={onMove}
+        />
+      )}
+
+      {/* Bottom-Right: MLBB Radial Skill-Arc Cluster */}
+      <div className="tf-mpad__mlbb-arc">
+        {clampedSkills.map((skill, idx) => {
+          const deg = MLBB_SKILL_ANGLES_DEG[idx] ?? 95;
+          const rad = (deg * Math.PI) / 180;
+          // Standard math angles: 0° = right, 90° = up, 180° = left.
+          // Anchor Main button center sits at right = 8px + mainSize/2, bottom = 8px + mainSize/2.
+          // Moving by (cos * R, sin * R) means:
+          //   rightOffset  = (8px + mainSize/2) - cos(rad) * R
+          //   bottomOffset = (8px + mainSize/2) + sin(rad) * R
+          const negCos = -Math.cos(rad);
+          const sinVal = Math.sin(rad);
+          const rightExpr =
+            negCos >= 0
+              ? `calc(8px + var(--mpad-main-size) / 2 + ${negCos.toFixed(4)} * var(--mpad-arc-r))`
+              : `calc(8px + var(--mpad-main-size) / 2 - ${Math.abs(negCos).toFixed(4)} * var(--mpad-arc-r))`;
+          const bottomExpr =
+            sinVal >= 0
+              ? `calc(8px + var(--mpad-main-size) / 2 + ${sinVal.toFixed(4)} * var(--mpad-arc-r))`
+              : `calc(8px + var(--mpad-main-size) / 2 - ${Math.abs(sinVal).toFixed(4)} * var(--mpad-arc-r))`;
+          return (
+            <div
+              key={skill.id}
+              className="tf-mpad__mlbb-skill"
+              style={{
+                right: rightExpr,
+                bottom: bottomExpr,
+              }}
+            >
+              <PadButton action={skill} variant="mlbb-skill" />
+            </div>
+          );
+        })}
+
+        <div className="tf-mpad__mlbb-anchor">
+          <PadButton action={mainAction} variant="mlbb-main" />
+        </div>
+      </div>
+    </div>
+  );
+}

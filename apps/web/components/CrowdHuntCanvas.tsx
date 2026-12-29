@@ -11,6 +11,7 @@ import {
 import {
   CROWD_CAPTURE_RANGE,
   getCrowdVenue,
+  type CrowdHiderTask,
   type CrowdPrivateState,
   type CrowdPublicState,
   type CrowdVenueMap,
@@ -162,6 +163,75 @@ const activityPaths = {
   wave: "M-4 0L-2 2L-3-3M-1 0V-5M1 0L2-4M3 1L5-2Q4 8-2 4Z",
 };
 const activityMarks = new Map<string, Path2D>();
+
+const TASK_ICONS: Record<CrowdHiderTask["activity"], string> = {
+  sip: "☕",
+  browse: "📖",
+  sit: "🪑",
+  wave: "👋",
+};
+
+/**
+ * Private task guidance. Only ever called with the local free Hider's own
+ * privateState, so Seekers, TVs and other Hiders never see these beacons.
+ */
+function visibleHiderTasks(
+  priv: CrowdPrivateState | null,
+  isSpectator: boolean,
+  phase: CrowdPublicState["phase"]
+): CrowdHiderTask[] {
+  if (isSpectator || !priv || priv.myRole !== "hider" || priv.myJailed) return [];
+  if (phase !== "HEAD_START" && phase !== "HUNTING") return [];
+  return (priv.myTasks ?? []).filter((task) => !task.completed);
+}
+
+function drawTaskBeacon(
+  ctx: CanvasRenderingContext2D,
+  task: CrowdHiderTask,
+  T: number,
+  timeSec: number,
+  isActive: boolean
+) {
+  const cx = task.x * T;
+  const cy = task.y * T;
+  const pulse = 0.5 + Math.sin(timeSec * 3.2) * 0.5;
+  ctx.save();
+  // Warm floor glow
+  const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, 30);
+  glow.addColorStop(0, `rgba(255, 206, 110, ${0.34 + pulse * 0.16})`);
+  glow.addColorStop(1, "rgba(255, 206, 110, 0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 2, 30, 17, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rotating dashed beacon ring
+  ctx.strokeStyle = isActive ? "#FFE08A" : "rgba(244, 185, 66, 0.92)";
+  ctx.lineWidth = 2.4;
+  ctx.setLineDash([6, 4]);
+  ctx.lineDashOffset = -timeSec * 14;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 2, 21 + pulse * 2, 11 + pulse, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Floating icon badge
+  const bob = Math.sin(timeSec * 2.6 + task.x) * 2;
+  const by = cy - 22 + bob;
+  ctx.fillStyle = "rgba(255, 249, 236, 0.95)";
+  ctx.strokeStyle = "#C9821F";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(cx, by, 10.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.font = "12px system-ui, 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#3B2B26";
+  ctx.fillText(TASK_ICONS[task.activity] ?? "★", cx, by + 0.5);
+  ctx.restore();
+}
 
 // Local 48-unit drawings on the furniture surface. No new obstacles or hit areas.
 function drawTableDetail(ctx: CanvasRenderingContext2D, venue: CrowdVenueMap, x: number, y: number) {
@@ -627,6 +697,12 @@ export function CrowdHuntCanvas({
               ctx.stroke();
             }
 
+            // Private Hider task beacons (floor layer, local Hider only!)
+            const myTasks = visibleHiderTasks(priv, isSpectatorRef.current, pub.phase);
+            for (const task of myTasks) {
+              drawTaskBeacon(ctx, task, T, timeSec, task.id === priv?.activeTaskId);
+            }
+
             // Find Seeker's closest targetable suspect for subtle capture reticle (Seeker-only!)
             let reticleActorId: string | null = null;
             let myActorWorldPos: { x: number; y: number } | null = null;
@@ -858,6 +934,91 @@ export function CrowdHuntCanvas({
               ctx.arc(bx, by, motion.matches ? 25 : 12 + age * 46, 0, Math.PI * 2);
               ctx.stroke();
               ctx.restore();
+            }
+
+            // 6. Private task completion ring around YOUR character (local Hider only)
+            const activeTask = myTasks.find((task) => task.id === priv?.activeTaskId);
+            if (activeTask && activeTask.progressMs > 0 && myActorWorldPos) {
+              const ratio = Math.max(0, Math.min(1, activeTask.progressMs / Math.max(1, activeTask.requiredMs)));
+              const rx = myActorWorldPos.x * T;
+              const ry = myActorWorldPos.y * T - 22;
+              ctx.save();
+              ctx.lineCap = "round";
+              ctx.lineWidth = 5;
+              ctx.strokeStyle = "rgba(27, 20, 16, 0.45)";
+              ctx.beginPath();
+              ctx.arc(rx, ry, 31, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.strokeStyle = ratio >= 0.999 ? "#9AE7BF" : "#FFCB5C";
+              ctx.shadowColor = "rgba(255, 203, 92, 0.8)";
+              ctx.shadowBlur = 8;
+              ctx.beginPath();
+              ctx.arc(rx, ry, 31, -Math.PI / 2, -Math.PI / 2 + ratio * Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // 7. Screen-space edge pointer toward your nearest incomplete task
+            if (myTasks.length > 0 && myActorWorldPos) {
+              let nearest: CrowdHiderTask | null = null;
+              let nearestD = Infinity;
+              for (const task of myTasks) {
+                const d = Math.hypot(task.x - myActorWorldPos.x, task.y - myActorWorldPos.y);
+                if (d < nearestD) {
+                  nearestD = d;
+                  nearest = task;
+                }
+              }
+              if (nearest) {
+                const sx = offsetX + nearest.x * T * curScale;
+                const sy = offsetY + nearest.y * T * curScale;
+                const margin = 30;
+                const offscreen = sx < margin || sx > cssW - margin || sy < margin || sy > cssH - margin;
+                if (offscreen) {
+                  const cxs = cssW / 2;
+                  const cys = cssH / 2;
+                  const angle = Math.atan2(sy - cys, sx - cxs);
+                  const halfW = cssW / 2 - margin;
+                  const halfH = cssH / 2 - margin;
+                  const k = Math.min(
+                    Math.abs(Math.cos(angle)) > 1e-4 ? halfW / Math.abs(Math.cos(angle)) : Infinity,
+                    Math.abs(Math.sin(angle)) > 1e-4 ? halfH / Math.abs(Math.sin(angle)) : Infinity
+                  );
+                  const ax = cxs + Math.cos(angle) * k;
+                  const ay = cys + Math.sin(angle) * k;
+                  const nudge = motion.matches ? 0 : Math.sin(timeSec * 5) * 2.5;
+                  ctx.save();
+                  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                  ctx.translate(ax, ay);
+                  // Icon disc
+                  ctx.fillStyle = "rgba(35, 57, 77, 0.9)";
+                  ctx.strokeStyle = "#F4B942";
+                  ctx.lineWidth = 2;
+                  ctx.beginPath();
+                  ctx.arc(0, 0, 15, 0, Math.PI * 2);
+                  ctx.fill();
+                  ctx.stroke();
+                  ctx.font = "13px system-ui, 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif";
+                  ctx.textAlign = "center";
+                  ctx.textBaseline = "middle";
+                  ctx.fillStyle = "#FFF8EA";
+                  ctx.fillText(TASK_ICONS[nearest.activity] ?? "★", 0, 1);
+                  // Arrow head pointing at the task
+                  ctx.rotate(angle);
+                  ctx.translate(20 + nudge, 0);
+                  ctx.fillStyle = "#F4B942";
+                  ctx.strokeStyle = "rgba(35, 57, 77, 0.9)";
+                  ctx.lineWidth = 1.5;
+                  ctx.beginPath();
+                  ctx.moveTo(9, 0);
+                  ctx.lineTo(-3, -7);
+                  ctx.lineTo(-3, 7);
+                  ctx.closePath();
+                  ctx.fill();
+                  ctx.stroke();
+                  ctx.restore();
+                }
+              }
             }
 
             ctx.restore();

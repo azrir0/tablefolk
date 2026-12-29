@@ -1,6 +1,7 @@
 import { findVenuePath, getCrowdVenue } from "./maps.js";
 import {
   CROWD_CAPTURE_RANGE,
+  CROWD_TASK_RANGE,
   type CrowdClientAction,
   type CrowdHuntState,
   type CrowdPlayer,
@@ -10,8 +11,13 @@ interface BotMemory {
   roundKey: string;
   path: Array<{ x: number; y: number }>;
   targetSpotId: string | null;
+  targetTaskId: string | null;
   waitUntilMs: number;
   lastCaptureTryMs: number;
+  lastX: number;
+  lastY: number;
+  stuckMs: number;
+  lastTickMs: number;
 }
 
 const botMemories = new Map<string, BotMemory>();
@@ -23,8 +29,13 @@ function getMemory(userId: string, roundKey: string): BotMemory {
     roundKey,
     path: [],
     targetSpotId: null,
+    targetTaskId: null,
     waitUntilMs: 0,
     lastCaptureTryMs: 0,
+    lastX: -1,
+    lastY: -1,
+    stuckMs: 0,
+    lastTickMs: 0,
   };
   botMemories.set(userId, fresh);
   if (botMemories.size > 120) {
@@ -53,6 +64,26 @@ function pickActionForHiderBot(
     return { type: "MOVE_INPUT", dx: 0, dy: 0, sprint: false };
   }
 
+  // Track if walking path got momentarily blocked in a tight corridor
+  const dt = Math.max(0, state.elapsedMs - mem.lastTickMs);
+  mem.lastTickMs = state.elapsedMs;
+  if (mem.path.length > 0 && mem.lastX >= 0) {
+    const moved = Math.hypot(bot.x - mem.lastX, bot.y - mem.lastY);
+    if (moved < 0.05) {
+      mem.stuckMs += dt;
+      if (mem.stuckMs > 1800) {
+        mem.path = [];
+        mem.stuckMs = 0;
+      }
+    } else {
+      mem.stuckMs = 0;
+    }
+  } else {
+    mem.stuckMs = 0;
+  }
+  mem.lastX = bot.x;
+  mem.lastY = bot.y;
+
   // Check if any Seeker is hovering suspiciously close!
   const seekers = state.players.filter((p) => p.role === "seeker");
   let nearestSeekerDist = Infinity;
@@ -65,6 +96,8 @@ function pickActionForHiderBot(
     }
   }
 
+  const incompleteTasks = bot.tasks.filter((t) => !t.completed);
+
   // Subtle human-like nervous reaction: if Seeker gets very close and bot isn't already running,
   // occasionally slip away toward another room (gives human Seekers fair behavioral reads!)
   if (
@@ -72,47 +105,156 @@ function pickActionForHiderBot(
     nearestSeeker &&
     nearestSeekerDist < 2.2 &&
     state.elapsedMs >= mem.waitUntilMs - 1800 &&
-    hashStep(state.rngState, bot.seatIndex + Math.floor(state.elapsedMs / 900)) < 0.28
+    hashStep(state.rngState, bot.seatIndex + Math.floor(state.elapsedMs / 900)) < 0.25
   ) {
-    const farSpots = venue.activitySpots.filter(
-      (sp) => Math.hypot(sp.x - nearestSeeker!.x, sp.y - nearestSeeker!.y) > 7
+    const farTasks = incompleteTasks.filter(
+      (t) => Math.hypot(t.x - nearestSeeker!.x, t.y - nearestSeeker!.y) > 5.5
     );
-    const dest =
-      farSpots[Math.floor(hashStep(state.rngState, state.elapsedMs) * farSpots.length)] ??
-      venue.activitySpots[0]!;
-    mem.path = findVenuePath(venue, bot.x, bot.y, dest.x, dest.y, false);
-    mem.targetSpotId = dest.id;
-    mem.waitUntilMs = 0;
+    if (farTasks.length > 0) {
+      const destTask =
+        farTasks[Math.floor(hashStep(state.rngState, state.elapsedMs) * farTasks.length)]!;
+      mem.path = findVenuePath(venue, bot.x, bot.y, destTask.x, destTask.y, false);
+      mem.targetTaskId = destTask.id;
+      mem.targetSpotId = destTask.spotId;
+      mem.waitUntilMs = 0;
+    } else {
+      const farSpots = venue.activitySpots.filter(
+        (sp) => Math.hypot(sp.x - nearestSeeker!.x, sp.y - nearestSeeker!.y) > 7
+      );
+      const dest =
+        farSpots[Math.floor(hashStep(state.rngState, state.elapsedMs) * farSpots.length)] ??
+        venue.activitySpots[0]!;
+      mem.path = findVenuePath(venue, bot.x, bot.y, dest.x, dest.y, false);
+      mem.targetTaskId = null;
+      mem.targetSpotId = dest.id;
+      mem.waitUntilMs = 0;
+    }
   }
 
-  if (mem.path.length > 0) {
-    const wp = mem.path[0]!;
-    const dx = wp.x - bot.x;
-    const dy = wp.y - bot.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 0.35) {
-      mem.path.shift();
-      if (mem.path.length === 0) {
-        mem.waitUntilMs = state.elapsedMs + 4200 + Math.floor(hashStep(state.rngState, bot.seatIndex) * 5200);
-        return { type: "BLEND_ACTION", activity: "auto" };
+  // If actively progressing a task during HUNTING and Seeker isn't right on top of us, hold steady!
+  if (
+    state.phase === "HUNTING" &&
+    bot.activeTaskId !== null &&
+    nearestSeekerDist > 1.85
+  ) {
+    mem.path = [];
+    return { type: "MOVE_INPUT", dx: 0, dy: 0, sprint: false };
+  }
+
+  // If standing within task range of an incomplete assigned task, perform its matching activity!
+  if (incompleteTasks.length > 0) {
+    const nearTask = incompleteTasks.find(
+      (t) => Math.hypot(t.x - bot.x, t.y - bot.y) <= CROWD_TASK_RANGE - 0.1
+    );
+    if (nearTask && (nearestSeekerDist > 2.0 || state.phase === "HEAD_START")) {
+      mem.path = [];
+      mem.targetTaskId = nearTask.id;
+      mem.targetSpotId = nearTask.spotId;
+      if (bot.activity !== nearTask.activity) {
+        return { type: "BLEND_ACTION", activity: nearTask.activity };
       }
       return { type: "MOVE_INPUT", dx: 0, dy: 0, sprint: false };
     }
+  }
+
+  // Follow current navigation path
+  if (mem.path.length > 0) {
+    // If heading to an incomplete task and now close enough (even if an NPC occupies the exact spot), stop & do task!
+    if (mem.targetTaskId) {
+      const targetTask = incompleteTasks.find((t) => t.id === mem.targetTaskId);
+      if (!targetTask) {
+        mem.path = [];
+        mem.targetTaskId = null;
+      } else if (Math.hypot(targetTask.x - bot.x, targetTask.y - bot.y) <= CROWD_TASK_RANGE - 0.15) {
+        mem.path = [];
+        return { type: "BLEND_ACTION", activity: targetTask.activity };
+      }
+    }
+
+    // Advance smoothly past any reached or passed waypoints without stopping dead at each tile
+    while (mem.path.length > 0) {
+      const wp0 = mem.path[0]!;
+      const d0 = Math.hypot(wp0.x - bot.x, wp0.y - bot.y);
+      if (d0 < 0.62) {
+        mem.path.shift();
+        continue;
+      }
+      if (mem.path.length >= 2) {
+        const wp1 = mem.path[1]!;
+        const d1 = Math.hypot(wp1.x - bot.x, wp1.y - bot.y);
+        if (d1 < d0 && d1 < 1.35) {
+          mem.path.shift();
+          continue;
+        }
+      }
+      break;
+    }
+
+    if (mem.path.length === 0) {
+      mem.waitUntilMs =
+        state.elapsedMs +
+        3600 +
+        Math.floor(hashStep(state.rngState, bot.seatIndex) * 3400);
+      const targetTask = mem.targetTaskId
+        ? incompleteTasks.find((t) => t.id === mem.targetTaskId)
+        : null;
+      return {
+        type: "BLEND_ACTION",
+        activity: targetTask ? targetTask.activity : "auto",
+      };
+    }
+
+    const wp = mem.path[0]!;
+    const dx = wp.x - bot.x;
+    const dy = wp.y - bot.y;
+    const dist = Math.max(0.01, Math.hypot(dx, dy));
     const panicSprint =
       state.phase === "HUNTING" && nearestSeekerDist < 1.85 && bot.sprintEnergy > 35;
+    const throttle = !panicSprint && mem.path.length === 1 && dist < 0.9 ? Math.max(0.45, dist / 0.9) : 1;
     return {
       type: "MOVE_INPUT",
-      dx: dx / dist,
-      dy: dy / dist,
+      dx: (dx / dist) * throttle,
+      dy: (dy / dist) * throttle,
       sprint: panicSprint,
     };
+  }
+
+  // Prioritize assigned incomplete tasks over random wandering!
+  if (incompleteTasks.length > 0) {
+    // Choose a task that balances safety from Seekers with distance
+    const ranked = [...incompleteTasks].sort((a, b) => {
+      const distA = Math.hypot(a.x - bot.x, a.y - bot.y);
+      const distB = Math.hypot(b.x - bot.x, b.y - bot.y);
+      const seekerPenaltyA =
+        nearestSeeker && Math.hypot(a.x - nearestSeeker.x, a.y - nearestSeeker.y) < 4.5
+          ? 8
+          : 0;
+      const seekerPenaltyB =
+        nearestSeeker && Math.hypot(b.x - nearestSeeker.x, b.y - nearestSeeker.y) < 4.5
+          ? 8
+          : 0;
+      return distA + seekerPenaltyA - (distB + seekerPenaltyB);
+    });
+    const chosenTask = ranked[0]!;
+    const path = findVenuePath(venue, bot.x, bot.y, chosenTask.x, chosenTask.y, false);
+    if (path.length > 0) {
+      mem.path = path;
+      mem.targetTaskId = chosenTask.id;
+      mem.targetSpotId = chosenTask.spotId;
+      mem.waitUntilMs = 0;
+      const wp = path[0]!;
+      const dx = wp.x - bot.x;
+      const dy = wp.y - bot.y;
+      const dist = Math.max(0.01, Math.hypot(dx, dy));
+      return { type: "MOVE_INPUT", dx: dx / dist, dy: dy / dist, sprint: false };
+    }
   }
 
   if (state.elapsedMs < mem.waitUntilMs) {
     return { type: "MOVE_INPUT", dx: 0, dy: 0, sprint: false };
   }
 
-  // Pick a fresh room activity spot to blend into naturally
+  // All tasks finished (waiting on teammates) — pick a fresh room activity spot to blend into naturally
   const spots = venue.activitySpots;
   if (spots.length > 0) {
     const idx = Math.floor(
@@ -120,6 +262,7 @@ function pickActionForHiderBot(
     );
     const chosen = spots[idx]!;
     mem.path = findVenuePath(venue, bot.x, bot.y, chosen.x, chosen.y, false);
+    mem.targetTaskId = null;
     mem.targetSpotId = chosen.id;
   }
 
@@ -201,18 +344,29 @@ function pickActionForSeekerBot(
   }
 
   // 3. Patrol room-to-room smoothly across the venue
+  while (mem.path.length > 0) {
+    const wp0 = mem.path[0]!;
+    const d0 = Math.hypot(wp0.x - bot.x, wp0.y - bot.y);
+    if (d0 < 0.62) {
+      mem.path.shift();
+      continue;
+    }
+    if (mem.path.length >= 2) {
+      const wp1 = mem.path[1]!;
+      const d1 = Math.hypot(wp1.x - bot.x, wp1.y - bot.y);
+      if (d1 < d0 && d1 < 1.35) {
+        mem.path.shift();
+        continue;
+      }
+    }
+    break;
+  }
+
   if (mem.path.length > 0) {
     const wp = mem.path[0]!;
     const dx = wp.x - bot.x;
     const dy = wp.y - bot.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 0.4) {
-      mem.path.shift();
-      if (mem.path.length === 0) {
-        mem.waitUntilMs = state.elapsedMs + 900 + Math.floor(hashStep(state.rngState, bot.seatIndex) * 1400);
-      }
-      return { type: "MOVE_INPUT", dx: 0, dy: 0, sprint: false };
-    }
+    const dist = Math.max(0.01, Math.hypot(dx, dy));
     return { type: "MOVE_INPUT", dx: dx / dist, dy: dy / dist, sprint: false };
   }
 

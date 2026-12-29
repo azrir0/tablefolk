@@ -3414,9 +3414,9 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
       category: "Hide & Seek Party",
       difficulty: "Easy",
       winGoal:
-        "Across 3 rotating rounds and venues, blend into 35+ NPCs as a Hider to survive the clock, or patrol as a Seeker with 5 shared Strikes and send every real Hider to Jail!",
+        "Across 3 rotating rounds and venues, blend into 35+ NPCs and finish 3 secret room tasks (or outlast the clock) as a Hider — or patrol as a Seeker with 5 shared Strikes and +20s per real capture to jail every Hider!",
       signatureTwist:
-        "Top-down Café camera view with 4 multi-room partitioned venues, random shared guest disguises, zero-gadget pure observation, 5 shared Seeker Strikes, and locked Jail cells with Spectator Cam!",
+        "4 multi-room partitioned venues, shared NPC disguises, 3 private Hider room tasks with anti-camp tells, +20s Seeker capture bonuses, 5 shared Strikes, and locked Jail cells with Spectator Cam!",
     },
     turnSteps: [
       {
@@ -3429,33 +3429,33 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
       },
       {
         step: 2,
-        title: "Blend In or Patrol",
+        title: "Blend In, Do Tasks, or Patrol",
         icon: "game-crowd",
         accent: "amber",
         summary:
-          "**Hiders** walk at exact NPC speed and press **E** to *Sit*, *Sip*, *Browse*, or *Wave*. **Seekers** watch behavior closely with zero gadgets and press **Space** (or click a guest) to Capture!",
+          "**Hiders** walk at NPC speed and press **E** to *Sit*, *Sip*, *Browse*, or *Wave* — finishing **3 secret room tasks** (2.4s each) wins early if every free Hider completes theirs! **Seekers** watch behavior and press **Space** (or click) to Capture!",
       },
       {
         step: 3,
-        title: "5 Strikes & Venue Jail",
+        title: "5 Strikes, Jail & +20s Bonus",
         icon: "bp-heart",
         accent: "terracotta",
         summary:
-          "Caught Hiders warp straight behind bars in the **Jail Cell** until round end! Grabbing an innocent NPC costs **1 of 5 shared Strikes** — hit 0 and Hiders win immediately!",
+          "Caught Hiders warp to the **Jail Cell** and grant Seekers **+20s** of bonus hunt time! Grabbing an innocent NPC burns **1 of 5 shared Strikes** (no bonus) — hit 0 and Hiders win immediately!",
       },
     ],
     scoringPillars: [
       {
         label: "Capture Bonus",
-        value: "+120 pts",
-        detail: "Seekers score +120 per jailed Hider, +100 Clean Sweep, and +20 per unused Strike!",
+        value: "+120 pts · +20s",
+        detail: "Seekers score +120 & +20s hunt time per jailed Hider, +100 Clean Sweep, and +20 per unused Strike!",
         icon: "game-crowd",
         tone: "terracotta",
       },
       {
-        label: "Hider Survival",
-        value: "+1/s + 150",
-        detail: "Hiders earn +1 pt per second free plus +150 Escape Bonus for surviving the round!",
+        label: "Hider Tasks & Survival",
+        value: "+45/task · +150",
+        detail: "Hiders score +45 per completed room task, +1 pt/s free, and +150 Escape Bonus — finishing all living tasks wins early!",
         icon: "game-masque",
         tone: "sage",
       },
@@ -3470,15 +3470,19 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     firstMatchTips: [
       {
         kind: "do",
-        text: "Walk at normal speed and press **E (Blend)** near chairs, counters, bookshelves, or fountains to match NPC animations!",
-      },
-      {
-        kind: "do",
-        text: "As a Seeker, watch for unnatural turns, sudden stops, or anyone sprinting — **NPCs never sprint**!",
+        text: "Follow your private gold beacons and edge arrow to finish **3 room tasks** (hold **E** / *Do Task!* for 2.4s) — NPCs use the exact same spots so you blend right in!",
       },
       {
         kind: "watch",
-        text: "Protect your **5 shared Strikes**! Every wrong grab on an innocent NPC burns a Strike and brings Hiders closer to an instant win.",
+        text: "Don't camp in one room with unfinished tasks! After **32s** without task or room progress, your character lets out subtle ***ahem*** / ***fidgets*** tells.",
+      },
+      {
+        kind: "do",
+        text: "As a Seeker, watch for unnatural turns, fidgeting campers, or anyone sprinting (**NPCs never sprint**). Every real capture adds **+20s** to the hunt timer!",
+      },
+      {
+        kind: "watch",
+        text: "Protect your **5 shared Strikes**! Wrong grabs on innocent NPCs cost a Strike with no time bonus — hitting 0 hands the round straight to the Hiders.",
       },
       {
         kind: "do",
@@ -3499,23 +3503,23 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
       },
       {
         id: "ch-ch-2",
-        title: "Blend Actions vs Pure Observation",
-        badge: "BLEND",
+        title: "Secret Tasks & Anti-Camp Tells",
+        badge: "TASKS",
         startSec: 10,
         endSec: 20,
-        caption: "Press E to Sit, Sip, Browse, or Wave like an NPC — hold Shift only for emergency Sprints!",
+        caption: "Follow private gold beacons to finish 3 room tasks (2.4s each) — camping 32s triggers *ahem* tells!",
         narration:
-          "Walk at normal speed and press E near seats, counters, or shelves to sit, sip, browse, or wave just like NPCs. Save Shift sprint for emergencies — NPCs never sprint!",
+          "Every Hider gets three private room tasks shown only on their screen. Press E on a glowing beacon to sit, sip, browse, or wave for two point four seconds just like an NPC. Don't camp in one spot too long or you'll fidget and give yourself away!",
       },
       {
         id: "ch-ch-3",
-        title: "5 Shared Strikes & Venue Jail",
+        title: "5 Shared Strikes, Jail & +20s Bonus",
         badge: "JAIL",
         startSec: 20,
         endSec: 30,
-        caption: "Real Hiders warp straight to Jail! Wrong arrests on innocent NPCs burn 1 of 5 shared Strikes!",
+        caption: "Real captures warp Hiders to Jail and add +20s! Wrong NPC grabs burn 1 of 5 shared Strikes!",
         narration:
-          "Seekers press Space or click a nearby guest to arrest them. Real Hiders warp straight behind bars in Jail, while grabbing an innocent NPC burns one of five shared strikes.",
+          "Seekers press Space or click a nearby guest to arrest them. Every real Hider captured goes straight to Jail and adds twenty bonus seconds to the hunt timer, while grabbing an innocent NPC burns one of five shared strikes.",
       },
       {
         id: "ch-ch-4",
@@ -3539,35 +3543,51 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         proTip: "Only YOU see the subtle green ring at your feet — never lose yourself in the crowd!",
       },
       {
+        id: "ch-ch-2",
+        title: "3 Private Tasks & Anti-Camp Tells",
+        durationSec: 10,
+        tag: "Tasks",
+        icon: "game-trails",
+        explanation: "Hiders get 3 cross-room tasks visible ONLY on their own screen. Completing all living Hiders' tasks wins the round early, while camping 32s triggers *ahem* tells!",
+        proTip: "NPCs perform the exact same coffee, book, chair, and wave activities at task spots — time your task with nearby guests!",
+      },
+      {
         id: "ch-ch-3",
-        title: "5 Shared Strikes & Jail Cell",
+        title: "5 Shared Strikes & +20s Capture Bonus",
         durationSec: 10,
         tag: "Seekers",
         icon: "game-crowd",
-        explanation: "Observe carefully before arresting: 5 wrong grabs on NPCs hands the round straight to the Hiders!",
-        proTip: "Use room partitions and doorways to watch guests enter and exit naturally.",
+        explanation: "Each real Hider capture jails them and adds +20s to the hunt timer! Wrong grabs on NPCs add no time and burn 1 of 5 shared Strikes.",
+        proTip: "Watch the team Tasks counter up top and patrol busy activity spots to catch Hiders working!",
       },
     ],
     fallbackTutorial: {
       gameSlug: "crowd-hunt",
       title: "Crowd Hunt",
       summary:
-        "Top-down hide & seek in 4 partitioned venues packed with 35+ NPCs! Blend in to survive or patrol with 5 Strikes to jail every real Hider across 3 rotating rounds.",
+        "Top-down hide & seek in 4 partitioned venues packed with 35+ NPCs! Finish 3 secret room tasks or survive the clock as a Hider — or patrol as a Seeker with 5 Strikes and +20s per real capture!",
       rulesMarkdown: `### Goal of the Game
-- **Hiders:** Blend into 35+ NPCs using matching walk speed & room activities (*Sit*, *Sip*, *Browse*, *Wave*). Win if at least one Hider survives the clock or Seekers hit 0 Strikes!
-- **Seekers (1 for 2–5p · 2 for 6–8p):** Spot real players by behavior alone and Capture them straight into the **Jail Cell** before running out of **5 shared Strikes**!`,
+- **Hiders:** Blend into 35+ NPCs using matching walk speed & room activities (*Sit*, *Sip*, *Browse*, *Wave*) while completing **3 private cross-room tasks** (+45 pts each, 2.4s hold). Win if every free Hider finishes their tasks, at least one Hider survives the 135s clock, or Seekers hit 0 Strikes!
+- **Anti-Camp Tell:** Lingering in the same room for **32s** with tasks left pops subtle ***ahem*** / ***checks watch*** / ***fidgets*** speech bubbles until you switch rooms or progress a task.
+- **Seekers (1 for 2–5p · 2 for 6–8p):** Spot real players by behavior alone and Capture them straight into the **Jail Cell**. Every real capture awards **+20s bonus hunt time**, while false arrests on innocent NPCs cost **1 of 5 shared Strikes**!`,
       cardReference: [
+        {
+          name: "3 Private Room Tasks",
+          category: "Hider Goal",
+          icon: "game-trails",
+          description: "Private glowing beacons & edge arrow across 3 rooms (2.4s hold, +45 pts). All living tasks done = instant Hider win!",
+        },
         {
           name: "Shared Guest Pool",
           category: "Disguise",
           icon: "vm-mask",
-          description: "Random outfits shared across Hiders & 34–38 NPCs every round.",
+          description: "Random outfits shared across Hiders & 34–38 NPCs — NPCs do the exact same room activities.",
         },
         {
-          name: "5 Shared Strikes",
+          name: "5 Strikes & +20s Bonus",
           category: "Seeker Stakes",
           icon: "bp-heart",
-          description: "Wrong NPC arrests cost 1 Strike — 0 Strikes hands victory to Hiders!",
+          description: "Real captures add +20s to the hunt timer; wrong NPC arrests cost 1 Strike with no time bonus!",
         },
         {
           name: "Locked Jail Cell",
@@ -3575,14 +3595,20 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
           icon: "game-crowd",
           description: "Jailed Hiders stay behind bars until round end and can use Watch Cam!",
         },
-        {
-          name: "4 Multi-Room Venues",
-          category: "Maps",
-          icon: "tt-map",
-          description: "Grand Bistro, Sunlit Library, Night Market Plaza & Botanical Art Gallery.",
-        },
       ],
       faq: [
+        {
+          q: "Can Seekers see my Hider task beacons?",
+          a: "Never! Task spots, floor beacons, and the edge pointer are strictly private to each Hider — Seekers only see the aggregate team Tasks X/Y counter.",
+        },
+        {
+          q: "What happens if a Hider camps in one corner all round?",
+          a: "After 32 seconds without changing rooms or progressing a task (while tasks remain), subtle *ahem*, *checks watch*, or *fidgets* speech bubbles appear every 12 seconds.",
+        },
+        {
+          q: "How do Seekers gain extra hunt time?",
+          a: "The default hunt timer is 135 seconds (configurable to 120s / 135s / 150s), and every real Hider captured during the hunt adds +20s!",
+        },
         {
           q: "How do Seekers scale with player count?",
           a: "Matches with 2–5 players have 1 Seeker; matches with 6–8 players have 2 Seekers, rotating every round!",

@@ -14,6 +14,7 @@ import {
   Eye,
   Flag,
   Gamepad2,
+  Hand,
   LogOut,
   MessageCircle,
   Palette,
@@ -30,6 +31,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  COZY_CAFE_MAP,
   DEFAULT_AVATAR_CONFIG,
   EMOTE_LIST,
   QUICK_CHAT_MESSAGES,
@@ -106,7 +108,12 @@ import { SunstoneGuildOverlay } from "./SunstoneGuildOverlay";
 import { TableLobbyDrawer } from "./TableLobbyDrawer";
 import { TreasureTrailsOverlay } from "./TreasureTrailsOverlay";
 import { VelvetMasqueOverlay } from "./VelvetMasqueOverlay";
-import { VirtualJoystick } from "./VirtualJoystick";
+import {
+  MobileGamePad,
+  useMobilePadMode,
+  type MobilePadAction,
+  type MobilePadMode,
+} from "./MobileGamePad";
 import { VoiceChatDock, VoiceProvider } from "./VoiceChatDock";
 import { WardrobeModal } from "./WardrobeModal";
 
@@ -223,9 +230,19 @@ export function CafeExperience() {
     subtitle: string;
     interactableId: string;
   } | null>(null);
+  const [nearbyTableSeat, setNearbyTableSeat] = useState<{
+    tableId: string;
+    tableName: string;
+    seatIndex: number;
+  } | null>(null);
+  const localPosRef = useRef<{ x: number; y: number }>(COZY_CAFE_MAP.spawnPoint);
+  const nearbyTableSeatKeyRef = useRef("");
   const [toast, setToast] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [showJoystick, setShowJoystick] = useState(false);
+  const [padPref, setPadPref] = useState<"auto" | "on" | "off">("auto");
+  const autoPadMode = useMobilePadMode("auto");
+  const [padMode, setPadMode] = useState<MobilePadMode>("desktop");
+  const [gamesTablesOpen, setGamesTablesOpen] = useState(false);
 
   // Modals & Drawers
   const [showMenu, setShowMenu] = useState(false);
@@ -415,13 +432,8 @@ export function CafeExperience() {
     }
   }, [roomMeta.accessCode, roomMeta.cafeName, roomMeta.isPrivate, roomMeta.roomId, showToast]);
 
-  // Detect touch devices for auto-showing mobile joystick
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const isTouch = "ontouchstart" in window || navigator.maxTouchPoints > 0;
-    if (isTouch) {
-      setShowJoystick(true);
-    }
+  const handlePadMove = useCallback((dx: number, dy: number) => {
+    engineRef.current?.setJoystickVector(dx, dy);
   }, []);
 
   // Restore profile from stored JWT token
@@ -475,6 +487,42 @@ export function CafeExperience() {
   const userId = profile?.userId ?? null;
   userIdRef.current = userId;
 
+  const latestPlayersRef = useRef<SyncedPlayerSnapshot[]>([]);
+  const latestTablesRef = useRef<SyncedTableSnapshot[]>([]);
+  const lastUiSigRef = useRef("");
+
+  const refreshNearbyTableSeat = useCallback((x: number, y: number) => {
+    let best: { tableId: string; tableName: string; seatIndex: number; dist: number } | null = null;
+    for (const tbl of COZY_CAFE_MAP.tables) {
+      const tableDist = Math.hypot(x - tbl.x, y - tbl.y);
+      if (tableDist > tbl.interactionRadius + 36) continue;
+      const liveTable = latestTablesRef.current.find((t) => t.tableId === tbl.id);
+      if (liveTable?.status === "IN_PROGRESS") continue;
+      for (const seatDef of tbl.seats) {
+        const liveSeat = liveTable?.seats.find((s) => s.seatIndex === seatDef.seatIndex);
+        if (liveSeat && liveSeat.status !== "AVAILABLE") continue;
+        const d = Math.hypot(x - seatDef.x, y - seatDef.y);
+        if (!best || d < best.dist) {
+          best = {
+            tableId: tbl.id,
+            tableName: tbl.name,
+            seatIndex: seatDef.seatIndex,
+            dist: d,
+          };
+        }
+      }
+    }
+    const nextKey = best ? `${best.tableId}:${best.seatIndex}` : "";
+    if (nextKey !== nearbyTableSeatKeyRef.current) {
+      nearbyTableSeatKeyRef.current = nextKey;
+      setNearbyTableSeat(
+        best
+          ? { tableId: best.tableId, tableName: best.tableName, seatIndex: best.seatIndex }
+          : null
+      );
+    }
+  }, []);
+
   // Mount Phaser 3 engine dynamically on client once authenticated
   useEffect(() => {
     if (!userId || !mountRef.current) return;
@@ -484,6 +532,8 @@ export function CafeExperience() {
       if (disposed || !mountRef.current) return;
       const handle = mountCafeEngine(mountRef.current, {
         onLocalMove: (payload) => {
+          localPosRef.current = { x: payload.x, y: payload.y };
+          refreshNearbyTableSeat(payload.x, payload.y);
           cafeRoomRef.current?.send("player.move", payload);
         },
         onChairClick: (tableId, seatIndex) => {
@@ -505,11 +555,7 @@ export function CafeExperience() {
       engineRef.current?.destroy();
       engineRef.current = null;
     };
-  }, [userId, handleInteract]);
-
-  const latestPlayersRef = useRef<SyncedPlayerSnapshot[]>([]);
-  const latestTablesRef = useRef<SyncedTableSnapshot[]>([]);
-  const lastUiSigRef = useRef("");
+  }, [userId, handleInteract, refreshNearbyTableSeat]);
 
   // Push initial sessionId + cached snapshots into Phaser ONLY when engine mounts or room changes
   useEffect(() => {
@@ -725,9 +771,14 @@ export function CafeExperience() {
           engineRef.current?.syncPlayers(nextPlayers);
           engineRef.current?.syncTables(nextTables);
 
+          const localP = nextPlayers.find((p) => p.sessionId === room.sessionId);
+          if (localP) {
+            localPosRef.current = { x: localP.x, y: localP.y };
+            refreshNearbyTableSeat(localP.x, localP.y);
+          }
+
           // Feed live café coordinates into Spatial Proximity Voice (zero React overhead!)
           if (voiceEngineRef.current) {
-            const localP = nextPlayers.find((p) => p.sessionId === room.sessionId);
             const posMap = new Map<string, { x: number; y: number }>();
             for (const p of nextPlayers) {
               posMap.set(p.userId, { x: p.x, y: p.y });
@@ -923,7 +974,7 @@ export function CafeExperience() {
         setConnectionError(errMsg || "Could not connect to the café.");
       }
     },
-    [clearReconnectTimers, scheduleReconnect, showToast]
+    [clearReconnectTimers, refreshNearbyTableSeat, scheduleReconnect, showToast]
   );
 
   connectToCafeRef.current = connectToCafe;
@@ -1071,7 +1122,12 @@ export function CafeExperience() {
 
   useEffect(() => {
     if (!mySeatedTable) setChatScope("cafe");
-  }, [mySeatedTable]);
+    if (mySeatedTable || activeGame) setGamesTablesOpen(false);
+  }, [mySeatedTable, activeGame]);
+
+  useEffect(() => {
+    refreshNearbyTableSeat(localPosRef.current.x, localPosRef.current.y);
+  }, [tables, refreshNearbyTableSeat]);
 
   // If the table for a known rejoinGame finished while we're in the café, clear the stale banner!
   useEffect(() => {
@@ -1297,6 +1353,102 @@ export function CafeExperience() {
     );
   }
 
+  const cafePadForceMode: "auto" | MobilePadMode | "hidden" =
+    padPref === "off"
+      ? "hidden"
+      : padPref === "on" && autoPadMode === "desktop"
+        ? "landscape"
+        : "auto";
+  const isCafePadActive =
+    !mySeatedTable &&
+    !activeGame &&
+    (padPref === "off" ? false : padPref === "on" ? true : autoPadMode !== "desktop");
+
+  const cafePadMainAction: MobilePadAction = nearbyPrompt
+    ? {
+        id: "interact",
+        label:
+          nearbyPrompt.interactableId === "cashier"
+            ? "Talk"
+            : nearbyPrompt.interactableId === "exit"
+              ? "Cafés"
+              : "Open",
+        ariaLabel: `${nearbyPrompt.label} — ${nearbyPrompt.subtitle}`,
+        keyShortcut: "E",
+        icon: <Sparkles />,
+        tone: "sage",
+        active: true,
+        pulse: true,
+        onPress: () => engineRef.current?.triggerNearbyInteract(),
+      }
+    : nearbyTableSeat
+      ? {
+          id: "sit",
+          label: "Sit",
+          ariaLabel: `Sit at ${nearbyTableSeat.tableName}`,
+          icon: <Armchair />,
+          tone: "sage",
+          active: true,
+          pulse: true,
+          onPress: () =>
+            cafeRoomRef.current?.send("table.reserveSeat", {
+              tableId: nearbyTableSeat.tableId,
+              seatIndex: nearbyTableSeat.seatIndex,
+            }),
+        }
+      : {
+          id: "wave",
+          label: "Wave",
+          ariaLabel: "Wave emote",
+          icon: <Hand />,
+          tone: "sage",
+          onPress: () => cafeRoomRef.current?.send("player.emote", { emote: "wave" }),
+        };
+
+  const cafePadSkills: MobilePadAction[] = [
+    {
+      id: "emote",
+      label: "Emote",
+      ariaLabel: "Open emote picker",
+      icon: <Smile />,
+      tone: "amber",
+      active: emoteOpen,
+      onPress: () => {
+        setChatOpen(false);
+        setGamesTablesOpen(false);
+        setEmoteOpen((v) => !v);
+      },
+    },
+    {
+      id: "chat",
+      label: "Chat",
+      ariaLabel: "Toggle café chat",
+      icon: <MessageCircle />,
+      tone: "neutral",
+      active: chatOpen,
+      badge: !chatOpen && unreadCafeChat > 0 ? unreadCafeChat : undefined,
+      onPress: () => {
+        setEmoteOpen(false);
+        setGamesTablesOpen(false);
+        setChatOpen((v) => !v);
+        setUnreadCafeChat(0);
+      },
+    },
+    {
+      id: "games-tables",
+      label: "Games",
+      ariaLabel: "Browse Games or Open Tables",
+      icon: <LibraryBig />,
+      tone: "ocean",
+      active: gamesTablesOpen || showWardrobeModal || showNoticeBoard,
+      onPress: () => {
+        setEmoteOpen(false);
+        setChatOpen(false);
+        setGamesTablesOpen((v) => !v);
+      },
+    },
+  ];
+
   return (
     <VoiceProvider session={voiceEngineRef.current && roomMeta.roomId ? {
       engine: voiceEngineRef.current,
@@ -1306,9 +1458,110 @@ export function CafeExperience() {
       channelLabel: targetVoiceChannel.label,
       isProximity: targetVoiceChannel.isProximity,
     } : null}>
-    <div className="relative h-[100dvh] w-screen overflow-hidden bg-[#F3E7D3] select-none">
-      {/* Full-Viewport Phaser 3 Walkable Café */}
-      <div ref={mountRef} className="h-full w-full" />
+    <div className="relative flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#F3E7D3] select-none">
+      {/* Walkable Phaser 3 Café Stage (shrinks cleanly above Portrait Game Boy deck; full-bleed on Landscape/Desktop) */}
+      <div className="relative min-h-0 flex-1 w-full overflow-hidden">
+        <div ref={mountRef} className="h-full w-full" />
+
+        {/* Mobile Floating Voice Pill while walking with MobileGamePad */}
+        {isCafePadActive && (
+          <div className="pointer-events-auto absolute right-2.5 top-16 z-20 short:top-12">
+            <VoiceChatDock variant="cafe" />
+          </div>
+        )}
+
+        {/* NEARBY INTERACTABLE FLOATING PROMPT (Cashier / Wardrobe / Board / Exit) */}
+        {nearbyPrompt && !mySeatedTable && (
+          <button
+            type="button"
+            onClick={() => engineRef.current?.triggerNearbyInteract()}
+            className={
+              isCafePadActive
+                ? "absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-2xl border-2 border-sage-500 bg-oat-50/95 px-4 py-2 shadow-cozy backdrop-blur transition active:scale-95"
+                : "nearby-action fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border-2 border-sage-500 bg-oat-50/95 px-5 py-2.5 shadow-cozy backdrop-blur transition hover:scale-105 short:bottom-12 short:px-3.5 short:py-1.5"
+            }
+          >
+            <span className="rounded-lg bg-sage-500 px-2 py-0.5 touch:hidden text-xs font-extrabold text-white">
+              E
+            </span>
+            <div className="min-w-0 text-left">
+              <div className="truncate font-display text-sm font-bold text-espresso short:text-xs">
+                {nearbyPrompt.label}
+              </div>
+              <div className="truncate text-[10px] font-semibold text-espresso-muted">
+                {nearbyPrompt.subtitle}
+              </div>
+            </div>
+          </button>
+        )}
+
+        {/* Mobile Emote Picker (positioned cleanly above Game Boy deck or centered above MLBB thumb arc) */}
+        {isCafePadActive && emoteOpen && (
+          <div className="absolute bottom-3 left-1/2 z-30 flex w-max max-w-[calc(100%-20px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-2xl border-2 border-oat-300 bg-oat-50/95 p-2 shadow-cozy backdrop-blur">
+            {EMOTE_LIST.map((em) => (
+              <button
+                key={em.id}
+                type="button"
+                title={em.label}
+                aria-label={em.label}
+                onClick={() => {
+                  cafeRoomRef.current?.send("player.emote", { emote: em.id });
+                  setEmoteOpen(false);
+                }}
+                className="flex h-10 w-10 items-center justify-center rounded-xl transition hover:scale-110 hover:bg-oat-200 active:scale-95"
+              >
+                <GameIcon name={emoteIdToIconName(em.id)} className="h-7 w-7" />
+              </button>
+            ))}
+            <button
+              type="button"
+              aria-label="Close emotes"
+              onClick={() => setEmoteOpen(false)}
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-espresso-muted hover:bg-oat-200"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Mobile Quick Games / Tables Chooser */}
+        {isCafePadActive && gamesTablesOpen && (
+          <div
+            role="region"
+            aria-label="Games and tables"
+            className="absolute bottom-3 left-1/2 z-30 flex w-max max-w-[calc(100%-20px)] -translate-x-1/2 items-center gap-2 rounded-2xl border-2 border-oat-300 bg-oat-50/95 p-2 shadow-cozy backdrop-blur"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setGamesTablesOpen(false);
+                setShowWardrobeModal(true);
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-sage-500 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-sage-700 active:scale-95"
+            >
+              <LibraryBig className="h-4 w-4" /> Games Shelf
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setGamesTablesOpen(false);
+                setShowNoticeBoard(true);
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-amberwarm-400 px-3.5 py-2 text-xs font-extrabold text-espresso shadow-sm hover:brightness-95 active:scale-95"
+            >
+              <Armchair className="h-4 w-4" /> Open Tables
+            </button>
+            <button
+              type="button"
+              aria-label="Close games and tables menu"
+              onClick={() => setGamesTablesOpen(false)}
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-espresso-muted hover:bg-oat-200"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* TOP FLOATING BAR */}
       <div className="cafe-toolbar">
@@ -1475,8 +1728,11 @@ export function CafeExperience() {
               <button onClick={() => { setShowMenu(false); setShowCastTvModal(true); }}><Tv /> Cast to TV / QR</button>
               <button onClick={() => { setShowMenu(false); setTutorialInitialTab("tour"); setShowCashierModal(true); }}><Sparkles /> Quick tour</button>
               <button onClick={() => { setShowMenu(false); setTutorialInitialTab("rules"); setShowCashierModal(true); }}><BookOpen /> Rules</button>
-              <button aria-pressed={showJoystick} onClick={() => setShowJoystick(v => !v)}>
-                <Gamepad2 /> Joystick {showJoystick ? "on" : "off"}
+              <button
+                aria-pressed={isCafePadActive}
+                onClick={() => setPadPref(isCafePadActive ? "off" : "on")}
+              >
+                <Gamepad2 /> Gamepad {isCafePadActive ? "on" : "off"}
               </button>
               {profile.isGuest && (
                 <button onClick={() => { setShowMenu(false); setShowUpgradeModal(true); }}>
@@ -1574,27 +1830,6 @@ export function CafeExperience() {
         </div>
       )}
 
-      {/* NEARBY INTERACTABLE FLOATING PROMPT (Cashier / Wardrobe / Board / Exit) */}
-      {nearbyPrompt && !mySeatedTable && (
-        <button
-          type="button"
-          onClick={() => engineRef.current?.triggerNearbyInteract()}
-          className="nearby-action fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border-2 border-sage-500 bg-oat-50/95 px-5 py-2.5 shadow-cozy backdrop-blur transition hover:scale-105 short:bottom-12 short:px-3.5 short:py-1.5"
-        >
-          <span className="rounded-lg bg-sage-500 px-2 py-0.5 touch:hidden text-xs font-extrabold text-white">
-            E
-          </span>
-          <div className="text-left">
-            <div className="font-display text-sm font-bold text-espresso short:text-xs">
-              {nearbyPrompt.label}
-            </div>
-            <div className="text-[10px] font-semibold text-espresso-muted">
-              {nearbyPrompt.subtitle}
-            </div>
-          </div>
-        </button>
-      )}
-
       {/* SEATED TABLE LOBBY DRAWER */}
       {mySeatedTable && profile && !activeGame && (
         <div className="pointer-events-none fixed bottom-20 left-1/2 z-20 flex w-full -translate-x-1/2 justify-center px-3 short:bottom-2 short:top-12 short:items-center short:px-2">
@@ -1662,20 +1897,41 @@ export function CafeExperience() {
         </div>
       )}
 
-      {/* MOBILE VIRTUAL JOYSTICK */}
-      {showJoystick && !mySeatedTable && !activeGame && (
-        <div className="fixed bottom-4 left-3 z-20 short:bottom-3 short:left-3">
-          <VirtualJoystick
-            onVectorChange={(vx, vy) =>
-              engineRef.current?.setJoystickVector(vx, vy)
-            }
-          />
-        </div>
+      {/* MOBILE GAMEPAD (Portrait Sunlit Oak Game Boy Deck below Café / Landscape MLBB Dual-Thumb) */}
+      {!mySeatedTable && !activeGame && (
+        <MobileGamePad
+          theme="oak"
+          forceMode={cafePadForceMode}
+          ariaLabel="Sunlit Oak Café controls"
+          onMove={handlePadMove}
+          onModeChange={setPadMode}
+          mainAction={cafePadMainAction}
+          skills={cafePadSkills}
+          centerSlot={
+            <div className="flex flex-col items-center gap-0.5 text-center">
+              <span className="max-w-[96px] truncate rounded-full border border-oat-300 bg-oat-50/90 px-2 py-0.5 text-[10px] font-extrabold text-espresso shadow-sm">
+                {nearbyPrompt
+                  ? nearbyPrompt.label
+                  : nearbyTableSeat
+                    ? nearbyTableSeat.tableName
+                    : "Sunlit Oak"}
+              </span>
+            </div>
+          }
+        />
       )}
 
       {/* BOTTOM-RIGHT SOCIAL CHAT DRAWER */}
       {chatOpen && !activeGame && (
-        <div className="social-chat fixed bottom-16 right-3 z-20 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border border-oat-300 bg-oat-50/95 shadow-cozy backdrop-blur short:bottom-11 short:h-[calc(100dvh-5.5rem)] short:rounded-2xl">
+        <div
+          className={`social-chat fixed right-3 z-30 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border border-oat-300 bg-oat-50/95 shadow-cozy backdrop-blur short:rounded-2xl ${
+            isCafePadActive && padMode === "portrait"
+              ? "!bottom-44 !max-h-[calc(100dvh-230px)]"
+              : isCafePadActive && padMode === "landscape"
+                ? "!top-14 !bottom-auto !h-[calc(100dvh-4.5rem)] !max-h-[calc(100dvh-4.5rem)]"
+                : "bottom-16 short:bottom-11 short:h-[calc(100dvh-5.5rem)]"
+          }`}
+        >
           <div className="flex items-center justify-between border-b border-oat-200 px-3.5 py-2">
             <div className="flex gap-1 text-[11px] font-bold">
               <button
@@ -1821,7 +2077,8 @@ export function CafeExperience() {
         </div>
       )}
 
-      {/* BOTTOM ACTION BAR (Emotes + Chat Toggle + Controls Hint) */}
+      {/* BOTTOM ACTION BAR (Desktop & Seated Mode: Emotes + Chat Toggle + Controls Hint) */}
+      {!isCafePadActive && (
       <div className="cafe-actions pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between p-3 short:p-1.5">
         <div className="pointer-events-auto hidden rounded-2xl border border-oat-300/80 bg-oat-50/90 px-3.5 py-1.5 text-[11px] font-bold text-espresso-soft shadow-sm backdrop-blur md:block short:hidden touch:hidden">
           Move with WASD or click the floor. Press E to interact. Select a glowing chair to sit.
@@ -1879,6 +2136,7 @@ export function CafeExperience() {
           </button>
         </div>
       </div>
+      )}
 
       {/* MODALS */}
       {showAvatarModal && profile && (

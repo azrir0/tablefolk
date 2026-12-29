@@ -580,3 +580,65 @@ export function findVenuePath(
   rev.reverse();
   return rev;
 }
+
+/**
+ * Resolves which playable room zone an actor is currently standing in by
+ * checking the nearest room ActivitySpot across the venue.
+ */
+export function getRoomNameAt(venue: CrowdVenueMap, x: number, y: number): string {
+  let bestRoom = venue.rooms[0]?.name ?? "Main Hall";
+  let bestDist = Infinity;
+  for (const spot of venue.activitySpots) {
+    const d = Math.hypot(spot.x - x, spot.y - y);
+    if (d < bestDist) {
+      bestDist = d;
+      bestRoom = spot.roomName;
+    }
+  }
+  return bestRoom;
+}
+
+/**
+ * Generates cozy, concise venue-flavored task labels matching each ActivitySpot.
+ */
+export function buildCrowdTaskLabel(
+  venueId: CrowdVenueId,
+  spot: ActivitySpot
+): string {
+  const room = spot.roomName;
+  switch (spot.activity) {
+    case "sip":
+      if (room === "Espresso Bar") return "Sip at Espresso Bar";
+      if (room === "Tea Pavilion") return "Sip Tea at Tea Pavilion";
+      if (room === "Noodle Alleys") return "Slurp Broth in Noodle Alleys";
+      if (room === "Garden Patio") return "Sip Latte on Garden Patio";
+      if (room === "Botanical Greenhouse") return "Sip Tea in Greenhouse";
+      if (room === "Fountain Plaza") return "Sip Drink by Fountain Plaza";
+      return `Sip at ${room}`;
+    case "browse":
+      if (room === "North Stacks") return "Browse North Stacks";
+      if (room === "Sculpture Rotunda") return "Admire Sculpture Rotunda";
+      if (room === "West Exhibit Wing") return "Admire West Exhibit Wing";
+      if (room === "East Exhibit Wing") return "Admire East Exhibit Wing";
+      if (room === "Botanical Greenhouse") return "Admire Greenhouse Flora";
+      if (room === "Espresso Bar") return "Check Espresso Bar Menu";
+      if (room === "Noodle Alleys") return "Browse Noodle Alleys";
+      if (venueId === "art-gallery") return `Admire ${room}`;
+      return `Browse ${room}`;
+    case "sit":
+      if (room === "Tea Pavilion") return "Rest at Tea Pavilion";
+      if (room === "Private Booths") return "Relax in Private Booths";
+      if (room === "Garden Patio") return "Rest on Garden Patio";
+      if (room === "Study Alcoves") return "Study in Study Alcoves";
+      if (room === "Reading Atrium") return "Rest in Reading Atrium";
+      if (room === "Main Dining Hall") return "Dine in Main Dining Hall";
+      if (room === "Sculpture Rotunda") return "Rest at Sculpture Rotunda";
+      return `Rest at ${room}`;
+    case "wave":
+      if (room === "Busker Stage") return "Cheer at Busker Stage";
+      if (room === "Fountain Plaza") return "Greet at Fountain Plaza";
+      if (room === "Main Dining Hall") return "Greet in Dining Hall";
+      if (room === "Espresso Bar") return "Wave at Espresso Bar";
+      return `Greet at ${room}`;
+  }
+}
