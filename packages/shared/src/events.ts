@@ -225,6 +225,22 @@ export interface TvSessionDTO {
   isPrivate: boolean;
 }
 
+export interface CafeQueueStatusDTO {
+  status: "admitted" | "queued";
+  passToken?: string;
+  passExpiresAt?: number;
+  position: number;
+  queueLength: number;
+  activePlayers: number;
+  maxPlayers: number;
+  estimatedWaitSec: number;
+  bypassReason?:
+    | "capacity_available"
+    | "active_match"
+    | "already_inside"
+    | "tv_display";
+}
+
 export interface GameCatalogueItemDTO {
   id: string;
   slug: string;

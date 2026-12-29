@@ -35,6 +35,7 @@ import {
   QUICK_CHAT_MESSAGES,
   getGameDisplayName,
   type AvatarConfig,
+  type CafeQueueStatusDTO,
   type ChatMessageDTO,
   type Direction,
   type FriendPresenceDTO,
@@ -51,10 +52,12 @@ import {
   ApiError,
   WS_BASE_URL,
   clearStoredToken,
+  enterCafeQueue,
   fetchFriends,
   fetchMyActiveGame,
   fetchMyProfile,
   getStoredToken,
+  leaveCafeQueue,
   resolvePrivateCafeCode,
   saveMyAvatar,
   submitPlayerReport,
@@ -88,6 +91,7 @@ import {
   gameSlugToIconName,
 } from "./GameIcons";
 import { BistroPassOverlay } from "./BistroPassOverlay";
+import { CafeQueueModal } from "./CafeQueueModal";
 import { ChromaFlipOverlay } from "./ChromaFlipOverlay";
 import { CrowdHuntOverlay } from "./CrowdHuntOverlay";
 import { DawnspireOverlay } from "./DawnspireOverlay";
@@ -207,8 +211,11 @@ export function CafeExperience() {
   const [tables, setTables] = useState<SyncedTableSnapshot[]>([]);
   const [connectionError, setConnectionError] = useState("");
   const [connectionStatus, setConnectionStatus] = useState<
-    "connecting" | "connected" | "reconnecting" | "error"
+    "connecting" | "connected" | "reconnecting" | "queued" | "error"
   >("connecting");
+  const [queueStatus, setQueueStatus] = useState<CafeQueueStatusDTO | null>(null);
+  const queueStatusRef = useRef<CafeQueueStatusDTO | null>(null);
+  queueStatusRef.current = queueStatus;
 
   // Interactive UI states
   const [nearbyPrompt, setNearbyPrompt] = useState<{
@@ -461,7 +468,7 @@ export function CafeExperience() {
   const connectToCafeRef = useRef<
     ((
       opts?: { roomId?: string; accessCode?: string },
-      meta?: { isReconnect?: boolean }
+      meta?: { isReconnect?: boolean; queuePass?: string }
     ) => Promise<void>) | null
   >(null);
 
@@ -547,7 +554,7 @@ export function CafeExperience() {
   const connectToCafe = useCallback(
     async (
       opts?: { roomId?: string; accessCode?: string },
-      meta?: { isReconnect?: boolean }
+      meta?: { isReconnect?: boolean; queuePass?: string }
     ) => {
       const token = getStoredToken();
       if (!token) return;
@@ -562,6 +569,28 @@ export function CafeExperience() {
 
       const mySeq = ++connectSeqRef.current;
       setConnectionStatus(isReconnect ? "reconnecting" : "connecting");
+
+      // Check server capacity & acquire a short-lived admission pass BEFORE leaving any existing room
+      // so guests switching cafés or reconnecting to active matches never lose their spot!
+      let queuePass = meta?.queuePass;
+      if (!queuePass) {
+        try {
+          const entry = await enterCafeQueue();
+          if (mySeq !== connectSeqRef.current) return;
+          if (entry.status === "queued") {
+            setQueueStatus(entry);
+            setConnectionStatus("queued");
+            return;
+          }
+          setQueueStatus(null);
+          queuePass = entry.passToken;
+        } catch (qErr) {
+          // If the queue pre-check itself fails due to network wakeup, let Colyseus connect/retry handle it
+          console.warn("Queue pre-check skipped:", qErr);
+        }
+      } else {
+        setQueueStatus(null);
+      }
 
       if (cafeRoomRef.current) {
         const old = cafeRoomRef.current;
@@ -583,8 +612,12 @@ export function CafeExperience() {
             room = await client.joinById(opts.roomId, {
               token,
               accessCode: opts.accessCode,
+              queuePass,
             });
           } catch (roomErr) {
+            if (String((roomErr as Error)?.message || "").includes("CAFE_QUEUE_REQUIRED")) {
+              throw roomErr;
+            }
             // If a specific room expired (while sleeping or from an older shared link), fall back gracefully!
             if (opts.accessCode) {
               if (isReconnect) {
@@ -592,12 +625,13 @@ export function CafeExperience() {
                 room = await client.joinById(resolved.roomId, {
                   token,
                   accessCode: resolved.accessCode,
+                  queuePass,
                 });
               } else {
                 throw roomErr;
               }
             } else {
-              room = await client.joinOrCreate("cafe", { token });
+              room = await client.joinOrCreate("cafe", { token, queuePass });
               if (!isReconnect) {
                 showToast("That café room closed — joined an active Sunlit Oak Café!");
               }
@@ -608,9 +642,10 @@ export function CafeExperience() {
           room = await client.joinById(resolved.roomId, {
             token,
             accessCode: resolved.accessCode,
+            queuePass,
           });
         } else {
-          room = await client.joinOrCreate("cafe", { token });
+          room = await client.joinOrCreate("cafe", { token, queuePass });
         }
 
         // Guard against React StrictMode unmount or newer switch request
@@ -860,13 +895,32 @@ export function CafeExperience() {
         });
       } catch (err) {
         if (mySeq !== connectSeqRef.current) return;
+        const errMsg = String((err as Error)?.message || "");
+        if (errMsg.includes("CAFE_QUEUE_REQUIRED")) {
+          try {
+            const entry = await enterCafeQueue();
+            if (mySeq !== connectSeqRef.current) return;
+            if (entry.status === "admitted" && entry.passToken) {
+              void connectToCafeRef.current?.(opts, {
+                isReconnect,
+                queuePass: entry.passToken,
+              });
+              return;
+            }
+            setQueueStatus(entry);
+            setConnectionStatus("queued");
+            return;
+          } catch {
+            // Fall through to standard error handling
+          }
+        }
         console.error("Cafe connection error:", err);
         if (isReconnect && reconnectAttemptRef.current < 5) {
           scheduleReconnect();
           return;
         }
         setConnectionStatus("error");
-        setConnectionError((err as Error).message || "Could not connect to the café.");
+        setConnectionError(errMsg || "Could not connect to the café.");
       }
     },
     [clearReconnectTimers, scheduleReconnect, showToast]
@@ -920,6 +974,11 @@ export function CafeExperience() {
           .catch(() => {});
       }
 
+      if (queueStatusRef.current) {
+        // Stay cleanly inside the waiting list while queued
+        return;
+      }
+
       const room = cafeRoomRef.current;
       if (!isRoomSocketOpen(room)) {
         reconnectAttemptRef.current = 0;
@@ -965,6 +1024,37 @@ export function CafeExperience() {
       window.removeEventListener("online", handleResume);
     };
   }, [userId]);
+
+  // Automatic 4-second heartbeat & auto-entry polling while on the Café Waiting List
+  useEffect(() => {
+    if (connectionStatus !== "queued") return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const entry = await enterCafeQueue();
+        if (!active) return;
+        if (entry.status === "admitted" && entry.passToken) {
+          soundEngine.playTurnChime();
+          setQueueStatus(null);
+          showToast("A chair opened up — stepping inside Sunlit Oak Café!");
+          void connectToCafeRef.current?.(lastCafeTargetRef.current, {
+            queuePass: entry.passToken,
+          });
+          return;
+        }
+        setQueueStatus(entry);
+      } catch {
+        // Keep polling gently through brief network blips
+      }
+    };
+    const interval = setInterval(() => {
+      void poll();
+    }, 4000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [connectionStatus, showToast]);
 
   const myPlayer = useMemo(
     () => players.find((p) => p.sessionId === mySessionId) ?? null,
@@ -1462,6 +1552,18 @@ export function CafeExperience() {
             Retry
           </button>
         </div>
+      )}
+
+      {connectionStatus === "queued" && queueStatus && (
+        <CafeQueueModal
+          queue={queueStatus}
+          onLeaveQueue={() => {
+            void leaveCafeQueue();
+            setQueueStatus(null);
+            intentionalLeaveRef.current = true;
+            router.push("/");
+          }}
+        />
       )}
 
       {connectionStatus === "error" && (

@@ -20,6 +20,10 @@ import {
   isWalkableWorldPos,
   type ChatMessageDTO,
 } from "@tablefolk/shared";
+import {
+  CAFE_QUEUE_REQUIRED_CODE,
+  cafeCapacityQueue,
+} from "../services/capacityQueue.js";
 import { getUserProfile, verifyAuthToken } from "../services/auth.js";
 import {
   abortGameRoom,
@@ -65,6 +69,7 @@ interface CafeJoinOptions {
   cafeName?: string;
   ownerUserId?: string;
   maxPlayers?: number;
+  queuePass?: string;
 }
 
 interface AuthedClientData {
@@ -104,6 +109,7 @@ export class CafeRoom extends Room<CafeRoomState> {
   private lastMoveAt = new Map<string, number>();
   private voicePeers = new Map<string, VoicePeerEntry>();
   private tvDisplayClients = new Set<string>();
+  private countedCapacityUsers = new Set<string>();
   private privateExpireTimer: ReturnType<typeof setTimeout> | null = null;
 
   onCreate(options: CafeJoinOptions) {
@@ -222,6 +228,20 @@ export class CafeRoom extends Room<CafeRoomState> {
       };
     }
 
+    // Authoritative server capacity check (reconnecting match players & already-inside guests bypass!)
+    const hasActiveMatch = Boolean(getActiveGameForUser(verified.sub));
+    const admission = cafeCapacityQueue.verifyAndConsumeAdmission(
+      verified.sub,
+      options.queuePass,
+      {
+        isTvDisplay: false,
+        hasActiveMatch,
+      }
+    );
+    if (!admission.allowed) {
+      throw new Error(CAFE_QUEUE_REQUIRED_CODE);
+    }
+
     const profile = await getUserProfile(verified.sub);
     if (!profile) {
       throw new Error("Player profile not found.");
@@ -337,6 +357,10 @@ export class CafeRoom extends Room<CafeRoomState> {
     }
 
     this.state.players.set(client.sessionId, player);
+    if (!this.countedCapacityUsers.has(player.userId)) {
+      this.countedCapacityUsers.add(player.userId);
+      cafeCapacityQueue.markUserEnteredCafe(player.userId);
+    }
     setUserCafePresence(player.userId, {
       cafeRoomId: this.roomId,
       cafeName: this.state.cafeName,
@@ -387,6 +411,9 @@ export class CafeRoom extends Room<CafeRoomState> {
     );
     if (!stillInRoom) {
       clearUserCafePresence(currentPlayer.userId, this.roomId);
+      if (this.countedCapacityUsers.delete(currentPlayer.userId)) {
+        cafeCapacityQueue.markUserLeftCafe(currentPlayer.userId);
+      }
     }
 
     this.broadcast("player.left", {
@@ -402,6 +429,10 @@ export class CafeRoom extends Room<CafeRoomState> {
 
   onDispose() {
     if (this.privateExpireTimer) clearTimeout(this.privateExpireTimer);
+    for (const uid of this.countedCapacityUsers) {
+      cafeCapacityQueue.markUserLeftCafe(uid);
+    }
+    this.countedCapacityUsers.clear();
     unregisterCafeRoom(this.roomId, this.state.accessCode);
   }
 

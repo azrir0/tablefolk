@@ -2,6 +2,7 @@ import type {
   AuthProvidersDTO,
   AvatarConfig,
   CafeInstanceSummaryDTO,
+  CafeQueueStatusDTO,
   FriendItemDTO,
   FriendsOverviewDTO,
   GameCatalogueItemDTO,
@@ -548,4 +549,24 @@ export async function fetchVoiceIceServers(): Promise<VoiceIceConfigDTO> {
     // Fall back gracefully to free public STUN servers
   }
   return { iceServers: DEFAULT_PUBLIC_STUN, hasTurn: false };
+}
+
+export async function enterCafeQueue(): Promise<CafeQueueStatusDTO> {
+  return apiFetch<CafeQueueStatusDTO>("/api/queue/enter", { method: "POST" }, true);
+}
+
+export async function leaveCafeQueue(): Promise<void> {
+  try {
+    await apiFetch<{ ok: boolean }>("/api/queue/leave", { method: "POST" }, true);
+  } catch {
+    // Non-fatal cleanup
+  }
+}
+
+export async function fetchCafeCapacity(): Promise<{
+  activePlayers: number;
+  maxPlayers: number;
+  queueLength: number;
+}> {
+  return apiFetch("/api/queue/capacity");
 }

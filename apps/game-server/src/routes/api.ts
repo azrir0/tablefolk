@@ -49,6 +49,7 @@ import {
   getActiveGameForUser,
   lookupPrivateCafeRoom,
 } from "../services/roomRegistry.js";
+import { cafeCapacityQueue } from "../services/capacityQueue.js";
 import {
   SocialServiceError,
   acceptFriendRequest,
@@ -62,10 +63,28 @@ import {
 } from "../services/social.js";
 import { createRateLimiter } from "../middleware/rateLimit.js";
 
-const authLimiter = createRateLimiter({
+const passwordAuthLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   maxRequests: 25,
   message: "Too many sign-in attempts. Please wait a few minutes.",
+});
+
+const partyAuthLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 120,
+  message: "Too many sign-ins from this network right now. Please wait a moment.",
+});
+
+const profileReadLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 180,
+  message: "Too many profile requests. Please wait a moment.",
+});
+
+const queueLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 240,
+  message: "Too many waiting list pings. Please wait a few seconds.",
 });
 
 const passwordResetLimiter = createRateLimiter({
@@ -268,22 +287,55 @@ export function createApiRouter(): Router {
     }
 
     const dbState = getDbStatus();
+    const capacity = cafeCapacityQueue.getSnapshot();
     res.json({
       ok: true,
       service: "tablefolk-game-server",
       db: dbState.status,
+      capacity,
       timestamp: Date.now(),
     });
   });
 
+  // --- Café Capacity & FIFO Waiting List Queue ---
+
+  router.get("/queue/capacity", (_req, res) => {
+    res.json(cafeCapacityQueue.getSnapshot());
+  });
+
+  router.post("/queue/enter", queueLimiter, async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    const hasActiveMatch = Boolean(getActiveGameForUser(userId));
+    const status = cafeCapacityQueue.requestEntry(userId, {
+      hasActiveMatch,
+    });
+    res.json(status);
+  });
+
+  router.post("/queue/leave", queueLimiter, async (req, res) => {
+    const userId = await requireAuth(req, res);
+    if (!userId) return;
+    cafeCapacityQueue.leaveQueue(userId);
+    res.json({ ok: true });
+  });
+
   // --- Authentication ---
 
-  // Public provider capabilities (placed before strict authLimiter so page loads don't consume login quota)
+  // Public provider capabilities (placed before auth limiters so page loads don't consume login quota)
   router.get("/auth/providers", (_req, res) => {
     res.json(getAuthProvidersConfig());
   });
 
-  router.use("/auth", authLimiter);
+  // Split auth rate limiters so 30–50+ friends on shared event Wi-Fi can enter as Guests
+  // or Google Sign-In cleanly while keeping strict brute-force protection on passwords.
+  router.use("/auth/login", passwordAuthLimiter);
+  router.use("/auth/register", passwordAuthLimiter);
+  router.use("/auth/upgrade", passwordAuthLimiter);
+  router.use("/auth/password", passwordAuthLimiter);
+  router.use("/auth/guest", partyAuthLimiter);
+  router.use("/auth/google", partyAuthLimiter);
+  router.use("/auth/me", profileReadLimiter);
   router.use("/cafes/private", privateCafeLimiter);
   router.use("/reports", reportLimiter);
 
