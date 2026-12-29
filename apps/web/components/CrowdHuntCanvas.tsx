@@ -6,17 +6,30 @@ import {
   avatarArt,
   generateRandomAvatarConfig,
   type AvatarConfig,
+  type Direction,
   type DollPart,
 } from "@tablefolk/shared";
 import {
   CROWD_CAPTURE_RANGE,
+  CROWD_HIDER_SPRINT_SPEED,
+  CROWD_SEEKER_SPRINT_SPEED,
+  CROWD_SEEKER_WALK_SPEED,
+  CROWD_WALK_SPEED,
   getCrowdVenue,
+  getVenueTile,
+  isVenueTileSolid,
   type CrowdHiderTask,
   type CrowdPrivateState,
   type CrowdPublicState,
   type CrowdVenueMap,
   type PublicCrowdActor,
 } from "@tablefolk/game-crowd-hunt";
+
+export interface CrowdLocalInput {
+  dx: number;
+  dy: number;
+  sprint: boolean;
+}
 
 export interface CrowdBurstFx {
   id: number;
@@ -32,8 +45,61 @@ interface CrowdHuntCanvasProps {
   isSpectator: boolean;
   cameraMode: "self" | "seeker" | "overview";
   bursts: readonly CrowdBurstFx[];
+  localInputRef?: React.RefObject<CrowdLocalInput>;
   onOutOfRange?: () => void;
   onClickCaptureTarget?: (actorId: string) => void;
+}
+
+const CROWD_ACTOR_RADIUS = 0.28;
+
+function canCrowdActorOccupy(
+  venue: CrowdVenueMap,
+  x: number,
+  y: number,
+  options: { allowGuardGate: boolean; insideJail: boolean }
+): boolean {
+  const offsets = [
+    [-CROWD_ACTOR_RADIUS, -CROWD_ACTOR_RADIUS],
+    [CROWD_ACTOR_RADIUS, -CROWD_ACTOR_RADIUS],
+    [-CROWD_ACTOR_RADIUS, CROWD_ACTOR_RADIUS],
+    [CROWD_ACTOR_RADIUS, CROWD_ACTOR_RADIUS],
+  ] as const;
+  for (const [ox, oy] of offsets) {
+    const tx = Math.floor(x + ox);
+    const ty = Math.floor(y + oy);
+    const kind = getVenueTile(venue, tx, ty);
+    if (isVenueTileSolid(kind, options)) return false;
+  }
+  return true;
+}
+
+function moveCrowdActorWithSlide(
+  venue: CrowdVenueMap,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  options: { allowGuardGate: boolean; insideJail: boolean }
+): { x: number; y: number } {
+  const nx = x + dx;
+  const ny = y + dy;
+  if (canCrowdActorOccupy(venue, nx, ny, options)) return { x: nx, y: ny };
+  if (canCrowdActorOccupy(venue, nx, y, options)) return { x: nx, y };
+  if (canCrowdActorOccupy(venue, x, ny, options)) return { x, y: ny };
+  return { x, y };
+}
+
+interface InterpActorState {
+  x: number;
+  y: number;
+  serverX: number;
+  serverY: number;
+  vx: number;
+  vy: number;
+  lastSnapAt: number;
+  facing: Direction;
+  isMoving: boolean;
+  sprinting: boolean;
 }
 
 // --- Cached 2x HiDPI Sunlit Oak Café Avatar + Patrol Hat Sprite Renderer ---
@@ -515,6 +581,7 @@ export function CrowdHuntCanvas({
   isSpectator,
   cameraMode,
   bursts,
+  localInputRef,
   onClickCaptureTarget,
   onOutOfRange,
 }: CrowdHuntCanvasProps) {
@@ -524,15 +591,17 @@ export function CrowdHuntCanvas({
   const burstsRef = useRef(bursts);
   const cameraModeRef = useRef(cameraMode);
   const isSpectatorRef = useRef(isSpectator);
+  const localInputHolderRef = useRef(localInputRef);
 
   stateRef.current = publicState;
   privateRef.current = privateState;
   burstsRef.current = bursts;
   cameraModeRef.current = cameraMode;
   isSpectatorRef.current = isSpectator;
+  localInputHolderRef.current = localInputRef;
 
-  // Smooth client-side actor position interpolation & camera transform refs
-  const interpRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+  // Smooth 60 FPS client-side prediction + velocity interpolation & camera transform refs
+  const interpRef = useRef<Map<string, InterpActorState>>(new Map());
   const camRef = useRef({ x: 672, y: 432, scale: 1, ready: false });
   const renderTransformRef = useRef({
     offsetX: 0,
@@ -545,11 +614,16 @@ export function CrowdHuntCanvas({
   useEffect(() => {
     let rafId = 0;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const isCoarse =
+      window.matchMedia?.("(pointer: coarse)")?.matches ||
+      (typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0);
+    const maxDpr = isCoarse ? 1.5 : 2;
     // Render the tiles once per venue and gate state. Water ripples stay animated.
     let backdrop: HTMLCanvasElement | undefined;
     let backdropKey = "";
     let water: number[] = [];
     let lastTs = performance.now();
+    let prevPub: CrowdPublicState | null = null;
 
     const frame = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000));
@@ -557,7 +631,7 @@ export function CrowdHuntCanvas({
 
       const canvas = canvasRef.current;
       if (canvas) {
-        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
         const cssW = canvas.clientWidth;
         const cssH = canvas.clientHeight;
         if (cssW > 0 && cssH > 0) {
@@ -577,18 +651,148 @@ export function CrowdHuntCanvas({
             const worldW = venue.cols * T;
             const worldH = venue.rows * T;
             const timeSec = motion.matches ? 0 : now / 1000;
+            const snapChanged = pub !== prevPub;
+            if (snapChanged) prevPub = pub;
 
-            // 1. Interpolate actor positions smoothly at 60 FPS
+            // 1. Predict local player at 60 FPS + velocity dead-reckoning for NPCs & remote players
             const activeIds = new Set<string>();
-            const lerpAlpha = Math.min(1, dt * 15);
+            const remoteAlpha = 1 - Math.exp(-16 * dt);
+            const stopAlpha = 1 - Math.exp(-13 * dt);
+            const localInput = localInputHolderRef.current?.current;
+
             for (const actor of pub.actors) {
               activeIds.add(actor.actorId);
-              const cur = interpRef.current.get(actor.actorId);
-              if (!cur || Math.hypot(actor.x - cur.x, actor.y - cur.y) > 4.5) {
-                interpRef.current.set(actor.actorId, { x: actor.x, y: actor.y });
+              let cur = interpRef.current.get(actor.actorId);
+              if (!cur) {
+                cur = {
+                  x: actor.x,
+                  y: actor.y,
+                  serverX: actor.x,
+                  serverY: actor.y,
+                  vx: actor.vx,
+                  vy: actor.vy,
+                  lastSnapAt: now,
+                  facing: actor.facing,
+                  isMoving: actor.isMoving,
+                  sprinting: actor.sprinting,
+                };
+                interpRef.current.set(actor.actorId, cur);
+              } else if (snapChanged) {
+                cur.serverX = actor.x;
+                cur.serverY = actor.y;
+                cur.vx = actor.vx;
+                cur.vy = actor.vy;
+                cur.lastSnapAt = now;
+              }
+
+              const isLocalControlled = Boolean(
+                !isSpectatorRef.current &&
+                  priv &&
+                  actor.actorId === priv.myActorId &&
+                  (pub.phase === "HEAD_START" || pub.phase === "HUNTING")
+              );
+
+              if (isLocalControlled && priv && localInput) {
+                const insideJail = priv.myJailed;
+                const moveOpts = {
+                  allowGuardGate: priv.myRole === "seeker" && pub.phase === "HUNTING",
+                  insideJail,
+                };
+                const errFromServer = Math.hypot(cur.serverX - cur.x, cur.serverY - cur.y);
+                if (errFromServer > 3.2) {
+                  // Teleport / jail transfer / round reset
+                  cur.x = cur.serverX;
+                  cur.y = cur.serverY;
+                  cur.facing = actor.facing;
+                  cur.isMoving = actor.isMoving;
+                  cur.sprinting = actor.sprinting;
+                } else {
+                  const inputMag = Math.hypot(localInput.dx, localInput.dy);
+                  const localMoving = inputMag > 0.06;
+                  if (localMoving) {
+                    const canSprint =
+                      localInput.sprint && !insideJail && priv.mySprintEnergy > 4;
+                    const speed = insideJail
+                      ? CROWD_WALK_SPEED * 0.85
+                      : priv.myRole === "seeker"
+                        ? canSprint
+                          ? CROWD_SEEKER_SPRINT_SPEED
+                          : CROWD_SEEKER_WALK_SPEED
+                        : canSprint
+                          ? CROWD_HIDER_SPRINT_SPEED
+                          : CROWD_WALK_SPEED;
+                    const moved = moveCrowdActorWithSlide(
+                      venue,
+                      cur.x,
+                      cur.y,
+                      localInput.dx * speed * dt,
+                      localInput.dy * speed * dt,
+                      moveOpts
+                    );
+                    cur.x = moved.x;
+                    cur.y = moved.y;
+                    cur.facing =
+                      Math.abs(localInput.dx) >= Math.abs(localInput.dy)
+                        ? localInput.dx > 0
+                          ? "east"
+                          : "west"
+                        : localInput.dy > 0
+                          ? "south"
+                          : "north";
+                    cur.isMoving = true;
+                    cur.sprinting = canSprint;
+
+                    // Gentle server reconciliation (absorbs actor-separation bumps without rubber-banding)
+                    const leadSec = Math.min(0.11, Math.max(0, (now - cur.lastSnapAt) / 1000));
+                    const srvLeadX = cur.serverX + cur.vx * leadSec;
+                    const srvLeadY = cur.serverY + cur.vy * leadSec;
+                    const drift = Math.hypot(srvLeadX - cur.x, srvLeadY - cur.y);
+                    if (drift > 0.48) {
+                      const pullRate = drift > 1.35 ? 10 : 4.5;
+                      const pullAlpha = 1 - Math.exp(-pullRate * dt);
+                      const nextX = cur.x + (srvLeadX - cur.x) * pullAlpha;
+                      const nextY = cur.y + (srvLeadY - cur.y) * pullAlpha;
+                      if (canCrowdActorOccupy(venue, nextX, nextY, moveOpts)) {
+                        cur.x = nextX;
+                        cur.y = nextY;
+                      }
+                    }
+                  } else {
+                    // Stopped: smoothly settle onto exact authoritative server tile (blend spots & tasks)
+                    cur.x += (cur.serverX - cur.x) * stopAlpha;
+                    cur.y += (cur.serverY - cur.y) * stopAlpha;
+                    cur.facing = actor.facing;
+                    cur.isMoving = actor.isMoving;
+                    cur.sprinting = actor.sprinting;
+                  }
+                }
               } else {
-                cur.x += (actor.x - cur.x) * lerpAlpha;
-                cur.y += (actor.y - cur.y) * lerpAlpha;
+                // NPCs & remote players: velocity-guided dead-reckoning between 80ms server ticks
+                if (Math.hypot(cur.serverX - cur.x, cur.serverY - cur.y) > 3.8) {
+                  cur.x = cur.serverX;
+                  cur.y = cur.serverY;
+                } else {
+                  const leadSec = actor.isMoving
+                    ? Math.min(0.105, Math.max(0, (now - cur.lastSnapAt) / 1000))
+                    : 0;
+                  let goalX = cur.serverX + cur.vx * leadSec;
+                  let goalY = cur.serverY + cur.vy * leadSec;
+                  if (leadSec > 0) {
+                    const npcOpts = {
+                      allowGuardGate: actor.kind === "seeker" && pub.phase === "HUNTING",
+                      insideJail: actor.kind === "jailed",
+                    };
+                    if (!canCrowdActorOccupy(venue, goalX, goalY, npcOpts)) {
+                      goalX = cur.serverX;
+                      goalY = cur.serverY;
+                    }
+                  }
+                  cur.x += (goalX - cur.x) * remoteAlpha;
+                  cur.y += (goalY - cur.y) * remoteAlpha;
+                }
+                cur.facing = actor.facing;
+                cur.isMoving = actor.isMoving;
+                cur.sprinting = actor.sprinting;
               }
             }
             for (const id of interpRef.current.keys()) {
@@ -642,7 +846,7 @@ export function CrowdHuntCanvas({
             if (!camRef.current.ready) {
               camRef.current = { x: targetCamX, y: targetCamY, scale, ready: true };
             } else {
-              const camLerp = motion.matches ? 1 : Math.min(1, dt * 9);
+              const camLerp = motion.matches ? 1 : 1 - Math.exp(-12 * dt);
               camRef.current.x += (targetCamX - camRef.current.x) * camLerp;
               camRef.current.y += (targetCamY - camRef.current.y) * camLerp;
               camRef.current.scale += (scale - camRef.current.scale) * camLerp;
@@ -794,24 +998,30 @@ export function CrowdHuntCanvas({
               }
 
               // Character sprite (2x HiDPI cached avatarArt!)
+              const predState = interpRef.current.get(actor.actorId);
+              const drawFacing = predState?.facing ?? actor.facing;
+              const drawMoving = predState?.isMoving ?? actor.isMoving;
+              const drawSprinting = predState?.sprinting ?? actor.sprinting;
+              const drawActivity = isMe && drawMoving ? "none" : actor.activity;
+
               const avatar = resolveActorAvatar(actor, pub.guestPool);
               const view: "front" | "side" | "back" =
-                actor.facing === "north"
+                drawFacing === "north"
                   ? "back"
-                  : actor.facing === "south"
+                  : drawFacing === "south"
                     ? "front"
                     : "side";
-              const flipX = actor.facing === "west";
+              const flipX = drawFacing === "west";
               const sprite = getAvatarSprite(
                 avatar,
                 view,
                 isSeeker,
-                actor.activity === "wave"
+                drawActivity === "wave"
               );
 
-              const bob = actor.isMoving && !motion.matches
-                ? Math.abs(Math.sin(timeSec * (actor.sprinting ? 14 : 9) + px * 0.05)) * -4.5
-                : actor.activity === "sit"
+              const bob = drawMoving && !motion.matches
+                ? Math.abs(Math.sin(timeSec * (drawSprinting ? 14 : 9) + actor.disguiseIndex * 1.37)) * -4.5
+                : drawActivity === "sit"
                   ? 4.5
                   : 0;
 
@@ -833,7 +1043,7 @@ export function CrowdHuntCanvas({
               }
 
               // Blend Activity Visual Cue (identical for NPCs and Hiders!)
-              if (actor.activity !== "none" && !actor.isMoving) {
+              if (drawActivity !== "none" && !drawMoving) {
                 const badgeY = py - 24 + bob;
                 const badgeX = px + (flipX ? -15 : 15);
                 ctx.fillStyle = "rgba(253, 251, 247, 0.92)";
@@ -849,10 +1059,10 @@ export function CrowdHuntCanvas({
                 ctx.strokeStyle = "#4e392f";
                 ctx.lineCap = ctx.lineJoin = "round";
                 ctx.lineWidth = 1.4;
-                let mark = activityMarks.get(actor.activity);
+                let mark = activityMarks.get(drawActivity);
                 if (!mark) {
-                  mark = new Path2D(activityPaths[actor.activity]);
-                  activityMarks.set(actor.activity, mark);
+                  mark = new Path2D(activityPaths[drawActivity]);
+                  activityMarks.set(drawActivity, mark);
                 }
                 ctx.stroke(mark);
                 ctx.restore();
@@ -1066,7 +1276,11 @@ export function CrowdHuntCanvas({
       }
     }
     if (!closest) return;
-    if (Math.hypot(closest.x - me.x, closest.y - me.y) > CROWD_CAPTURE_RANGE) {
+    const predMe = interpRef.current.get(me.actorId) ?? me;
+    const predClosest = interpRef.current.get(closest.actorId) ?? closest;
+    const serverDist = Math.hypot(closest.x - me.x, closest.y - me.y);
+    const predDist = Math.hypot(predClosest.x - predMe.x, predClosest.y - predMe.y);
+    if (Math.min(serverDist, predDist) > CROWD_CAPTURE_RANGE) {
       onOutOfRange?.();
       return;
     }

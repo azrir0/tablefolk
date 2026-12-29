@@ -179,9 +179,20 @@ interface RawCafeState {
   tables: { forEach: (cb: (t: RawTable) => void) => void };
 }
 
+const avatarParseCache = new Map<string, AvatarConfig>();
+
 function parseAvatarSafe(json: string): AvatarConfig {
+  if (!json) return DEFAULT_AVATAR_CONFIG;
+  const cached = avatarParseCache.get(json);
+  if (cached) return cached;
   try {
-    return JSON.parse(json) as AvatarConfig;
+    const parsed = JSON.parse(json) as AvatarConfig;
+    if (avatarParseCache.size >= 128) {
+      const firstKey = avatarParseCache.keys().next().value;
+      if (firstKey !== undefined) avatarParseCache.delete(firstKey);
+    }
+    avatarParseCache.set(json, parsed);
+    return parsed;
   } catch {
     return DEFAULT_AVATAR_CONFIG;
   }
@@ -712,6 +723,7 @@ export function CafeExperience() {
         engineRef.current?.setLocalSessionId(room.sessionId);
         setConnectionStatus("connected");
 
+        let lastTablesSig = "";
         const syncFromState = (raw: RawCafeState) => {
           const nextPlayers: SyncedPlayerSnapshot[] = [];
           raw.players?.forEach((p) => {
@@ -769,7 +781,19 @@ export function CafeExperience() {
           latestPlayersRef.current = nextPlayers;
           latestTablesRef.current = nextTables;
           engineRef.current?.syncPlayers(nextPlayers);
-          engineRef.current?.syncTables(nextTables);
+
+          let tablesSig = "";
+          for (const t of nextTables) {
+            tablesSig += `${t.tableId}:${t.status}:${t.selectedGameSlug}:${t.hostUserId}:${t.activeGameRoomId}:`;
+            for (const s of t.seats) {
+              tablesSig += `${s.status},${s.occupantUserId},${s.occupantName},${s.isBot ? 1 : 0},${s.isReady ? 1 : 0}|`;
+            }
+            tablesSig += ";";
+          }
+          if (tablesSig !== lastTablesSig) {
+            lastTablesSig = tablesSig;
+            engineRef.current?.syncTables(nextTables);
+          }
 
           const localP = nextPlayers.find((p) => p.sessionId === room.sessionId);
           if (localP) {

@@ -342,12 +342,24 @@ export class PaperDollAvatar {
   }
 
   public updateState(partial: Partial<AvatarRenderState>) {
+    let changed = false;
+    if (partial.displayName !== undefined && partial.displayName !== this.state.displayName) changed = true;
+    if (partial.facing !== undefined && partial.facing !== this.state.facing) changed = true;
+    if (partial.isMoving !== undefined && partial.isMoving !== this.state.isMoving) changed = true;
+    if (partial.isSeated !== undefined && partial.isSeated !== this.state.isSeated) changed = true;
+    if (partial.carryingGameSlug !== undefined && partial.carryingGameSlug !== this.state.carryingGameSlug) changed = true;
+    if (partial.inGame !== undefined && partial.inGame !== this.state.inGame) changed = true;
+    if (partial.isLocal !== undefined && partial.isLocal !== this.state.isLocal) changed = true;
+
     if (partial.config && partial.config !== this.state.config) {
       const nextCfgSig = JSON.stringify(partial.config);
       if (nextCfgSig !== this.configSignature) {
         this.configSignature = nextCfgSig;
+        changed = true;
       }
     }
+
+    if (!changed) return;
 
     this.state = { ...this.state, ...partial };
 

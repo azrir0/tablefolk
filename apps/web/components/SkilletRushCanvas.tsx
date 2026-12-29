@@ -11,22 +11,70 @@ import {
   type DollPart,
 } from "@tablefolk/shared";
 import {
+  CHEF_DASH_MULTIPLIER,
+  CHEF_SPEED_TILES_PER_SEC,
   SKILLET_INGREDIENTS,
   SKILLET_ROLE_META,
   getChefTargetTileCoord,
+  getTileAt,
+  isTileWalkable,
   type HeldItem,
   type KitchenTile,
   type SkilletChef,
   type SkilletPublicState,
+  type SkilletTeam,
 } from "@tablefolk/game-skillet-rush";
+
+export interface SkilletLocalInput {
+  moveX: number;
+  moveY: number;
+}
 
 interface SkilletRushCanvasProps {
   state: SkilletPublicState;
   myUserId: string;
   showBothKitchens?: boolean;
   targetTile: { x: number; y: number } | null;
+  localInputRef?: React.RefObject<SkilletLocalInput>;
   onPingTile?: (x: number, y: number) => void;
   speakingUserIds?: ReadonlySet<string>;
+}
+
+const CHEF_COLLISION_RADIUS = 0.34;
+
+function canChefOccupy(
+  state: Pick<SkilletPublicState, "width" | "height" | "tiles" | "config">,
+  team: SkilletTeam,
+  nx: number,
+  ny: number
+): boolean {
+  const offsets: ReadonlyArray<[number, number]> = [
+    [-CHEF_COLLISION_RADIUS, -CHEF_COLLISION_RADIUS],
+    [CHEF_COLLISION_RADIUS, -CHEF_COLLISION_RADIUS],
+    [-CHEF_COLLISION_RADIUS, CHEF_COLLISION_RADIUS],
+    [CHEF_COLLISION_RADIUS, CHEF_COLLISION_RADIUS],
+  ];
+  for (const [ox, oy] of offsets) {
+    const tx = Math.floor(nx + ox);
+    const ty = Math.floor(ny + oy);
+    const tile = getTileAt(state, tx, ty);
+    if (!tile || !isTileWalkable(tile)) return false;
+    if (state.config.mode === "versus" && tile.team !== team) return false;
+  }
+  return true;
+}
+
+interface InterpChefState {
+  x: number;
+  y: number;
+  serverX: number;
+  serverY: number;
+  vx: number;
+  vy: number;
+  lastSnapAt: number;
+  facingX: number;
+  facingY: number;
+  isMoving: boolean;
 }
 
 const CHEF_HEX: Record<SkilletChef["color"], { body: string; rim: string }> = {
@@ -685,6 +733,7 @@ export function SkilletRushCanvas({
   myUserId,
   showBothKitchens,
   targetTile,
+  localInputRef,
   onPingTile,
   speakingUserIds,
 }: SkilletRushCanvasProps) {
@@ -693,26 +742,36 @@ export function SkilletRushCanvas({
   const stateRef = useRef(state);
   const targetRef = useRef(targetTile);
   const speakingRef = useRef(speakingUserIds);
+  const localInputHolderRef = useRef(localInputRef);
   const layoutRef = useRef<{ ts: number; ox: number; oy: number }>({ ts: 48, ox: 0, oy: 0 });
-  const interpPosRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+  const interpPosRef = useRef<Map<string, InterpChefState>>(new Map());
 
   stateRef.current = state;
   targetRef.current = targetTile;
   speakingRef.current = speakingUserIds;
+  localInputHolderRef.current = localInputRef;
 
   useEffect(() => {
     let rafId = 0;
     const narrow = window.matchMedia("(max-width: 540px)");
+    const isCoarse =
+      window.matchMedia?.("(pointer: coarse)")?.matches ||
+      (typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0);
+    const maxDpr = isCoarse ? 1.5 : 2;
+    let lastTs = performance.now();
+    let prevSt: SkilletPublicState | null = null;
 
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const render = (time: number) => {
+      const dt = Math.min(0.05, Math.max(0.004, (time - lastTs) / 1000));
+      lastTs = time;
       const nowMs = motion.matches ? 0 : time;
       const canvas = canvasRef.current;
       const st = stateRef.current;
       if (canvas && st) {
         const ctx = canvas.getContext("2d");
         if (ctx) {
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
           const rect = canvas.getBoundingClientRect();
           const cssW = Math.max(1, Math.floor(rect.width));
           const cssH = Math.max(1, Math.floor(rect.height));
@@ -724,6 +783,140 @@ export function SkilletRushCanvas({
           ctx.save();
           ctx.scale(dpr, dpr);
           ctx.clearRect(0, 0, cssW, cssH);
+
+          // Update 60 FPS local chef prediction + velocity-guided remote chef interpolation FIRST
+          // so target-tile highlights, shadows, and sprites stay perfectly locked together!
+          const snapChanged = st !== prevSt;
+          if (snapChanged) prevSt = st;
+          const remoteAlpha = 1 - Math.exp(-15 * dt);
+          const stopAlpha = 1 - Math.exp(-13 * dt);
+          const localInput = localInputHolderRef.current?.current;
+          const activeChefIds = new Set<string>();
+
+          for (const chef of st.chefs) {
+            activeChefIds.add(chef.userId);
+            let pos = interpPosRef.current.get(chef.userId);
+            if (!pos) {
+              pos = {
+                x: chef.x,
+                y: chef.y,
+                serverX: chef.x,
+                serverY: chef.y,
+                vx: chef.vx,
+                vy: chef.vy,
+                lastSnapAt: time,
+                facingX: chef.facingX,
+                facingY: chef.facingY,
+                isMoving: Math.hypot(chef.vx, chef.vy) > 0.22 || chef.dashRemainingMs > 0,
+              };
+              interpPosRef.current.set(chef.userId, pos);
+            } else if (snapChanged) {
+              pos.serverX = chef.x;
+              pos.serverY = chef.y;
+              pos.vx = chef.vx;
+              pos.vy = chef.vy;
+              pos.lastSnapAt = time;
+            }
+
+            const isLocalControlled =
+              chef.userId === myUserId && st.phase === "SHIFT" && canPing && Boolean(localInput);
+
+            if (isLocalControlled && localInput) {
+              if (Math.hypot(pos.serverX - pos.x, pos.serverY - pos.y) > 2.5) {
+                pos.x = pos.serverX;
+                pos.y = pos.serverY;
+                pos.facingX = chef.facingX;
+                pos.facingY = chef.facingY;
+                pos.isMoving = Math.hypot(chef.vx, chef.vy) > 0.22 || chef.dashRemainingMs > 0;
+              } else {
+                const mag = Math.hypot(localInput.moveX, localInput.moveY);
+                let dx = 0;
+                let dy = 0;
+                let movingNow = false;
+
+                if (chef.dashRemainingMs > 0) {
+                  const dashSpeed = CHEF_SPEED_TILES_PER_SEC * CHEF_DASH_MULTIPLIER;
+                  const dfx = pos.facingX === 0 && pos.facingY === 0 ? chef.facingX : pos.facingX;
+                  const dfy = pos.facingX === 0 && pos.facingY === 0 ? chef.facingY : pos.facingY;
+                  dx = dfx * dashSpeed * dt;
+                  dy = dfy * dashSpeed * dt;
+                  movingNow = true;
+                } else if (mag > 0.05) {
+                  const nx = localInput.moveX / Math.max(1, mag);
+                  const ny = localInput.moveY / Math.max(1, mag);
+                  if (Math.abs(nx) >= Math.abs(ny)) {
+                    pos.facingX = nx >= 0 ? 1 : -1;
+                    pos.facingY = 0;
+                  } else {
+                    pos.facingX = 0;
+                    pos.facingY = ny >= 0 ? 1 : -1;
+                  }
+                  const speed = CHEF_SPEED_TILES_PER_SEC * Math.min(1, mag);
+                  dx = nx * speed * dt;
+                  dy = ny * speed * dt;
+                  movingNow = true;
+                }
+
+                if (movingNow) {
+                  const tryX = pos.x + dx;
+                  if (canChefOccupy(st, chef.team, tryX, pos.y)) {
+                    pos.x = tryX;
+                  }
+                  const tryY = pos.y + dy;
+                  if (canChefOccupy(st, chef.team, pos.x, tryY)) {
+                    pos.y = tryY;
+                  }
+                  pos.isMoving = true;
+
+                  // Gentle server reconciliation (prevents drift from teammate bumps or latency spikes)
+                  const leadSec = Math.min(0.11, Math.max(0, (time - pos.lastSnapAt) / 1000));
+                  const srvLeadX = pos.serverX + pos.vx * leadSec;
+                  const srvLeadY = pos.serverY + pos.vy * leadSec;
+                  const drift = Math.hypot(srvLeadX - pos.x, srvLeadY - pos.y);
+                  if (drift > 0.42) {
+                    const pullRate = drift > 1.25 ? 10 : 4.8;
+                    const pullAlpha = 1 - Math.exp(-pullRate * dt);
+                    const nextX = pos.x + (srvLeadX - pos.x) * pullAlpha;
+                    const nextY = pos.y + (srvLeadY - pos.y) * pullAlpha;
+                    if (canChefOccupy(st, chef.team, nextX, nextY)) {
+                      pos.x = nextX;
+                      pos.y = nextY;
+                    }
+                  }
+                } else {
+                  pos.x += (pos.serverX - pos.x) * stopAlpha;
+                  pos.y += (pos.serverY - pos.y) * stopAlpha;
+                  pos.facingX = chef.facingX;
+                  pos.facingY = chef.facingY;
+                  pos.isMoving = Math.hypot(chef.vx, chef.vy) > 0.22 || chef.dashRemainingMs > 0;
+                }
+              }
+            } else {
+              // Remote chefs: velocity-guided dead-reckoning between 100ms server ticks
+              if (Math.hypot(pos.serverX - pos.x, pos.serverY - pos.y) > 2.5) {
+                pos.x = pos.serverX;
+                pos.y = pos.serverY;
+              } else {
+                const spd = Math.hypot(pos.vx, pos.vy);
+                const leadSec =
+                  spd > 0.15 ? Math.min(0.12, Math.max(0, (time - pos.lastSnapAt) / 1000)) : 0;
+                let goalX = pos.serverX + pos.vx * leadSec;
+                let goalY = pos.serverY + pos.vy * leadSec;
+                if (leadSec > 0 && !canChefOccupy(st, chef.team, goalX, goalY)) {
+                  goalX = pos.serverX;
+                  goalY = pos.serverY;
+                }
+                pos.x += (goalX - pos.x) * remoteAlpha;
+                pos.y += (goalY - pos.y) * remoteAlpha;
+              }
+              pos.facingX = chef.facingX;
+              pos.facingY = chef.facingY;
+              pos.isMoving = Math.hypot(chef.vx, chef.vy) > 0.22 || chef.dashRemainingMs > 0;
+            }
+          }
+          for (const id of interpPosRef.current.keys()) {
+            if (!activeChefIds.has(id)) interpPosRef.current.delete(id);
+          }
 
           // Mirrored kitchens share a one-column divider. Keep hit testing in world coordinates.
           const me = st.chefs.find(c => c.userId === myUserId);
@@ -792,7 +985,17 @@ export function SkilletRushCanvas({
               ctx.restore();
             }
           }
-          const tgt = targetRef.current;
+          const mePos = me ? interpPosRef.current.get(me.userId) : undefined;
+          const tgt =
+            me && mePos && st.phase === "SHIFT" && canPing
+              ? getChefTargetTileCoord(st, {
+                  x: mePos.x,
+                  y: mePos.y,
+                  facingX: mePos.facingX,
+                  facingY: mePos.facingY,
+                  team: me.team,
+                }) ?? targetRef.current
+              : targetRef.current;
           if (tgt && st.phase === "SHIFT") {
             const pulse = 0.65 + 0.35 * Math.sin(nowMs / 150);
             ctx.strokeStyle = `rgba(242, 183, 73, ${pulse})`;
@@ -807,21 +1010,25 @@ export function SkilletRushCanvas({
             drawHeldItem(ctx, proj.item, proj.x * ts, proj.y * ts, ts * 0.72, nowMs);
           }
 
-          // 5. Collect labels while drawing depth-sorted interpolated café characters.
+          // 5. Collect labels while drawing depth-sorted predicted/interpolated café characters.
           const callouts: KitchenCallout[] = [];
           const busy: LabelBounds[] = [];
           const hasCallouts = st.pings?.length || st.chefs.some(chef => chef.shoutText);
           const drawOrderChefs = [...st.chefs]
             .filter((chef) => !focusTeam || chef.team === myTeam)
             .map((chef) => {
-              let pos = interpPosRef.current.get(chef.userId);
-              if (!pos || Math.hypot(pos.x - chef.x, pos.y - chef.y) > 2.5) {
-                pos = { x: chef.x, y: chef.y };
-                interpPosRef.current.set(chef.userId, pos);
-              } else {
-                pos.x += (chef.x - pos.x) * 0.34;
-                pos.y += (chef.y - pos.y) * 0.34;
-              }
+              const pos = interpPosRef.current.get(chef.userId) ?? {
+                x: chef.x,
+                y: chef.y,
+                serverX: chef.x,
+                serverY: chef.y,
+                vx: chef.vx,
+                vy: chef.vy,
+                lastSnapAt: time,
+                facingX: chef.facingX,
+                facingY: chef.facingY,
+                isMoving: Math.hypot(chef.vx, chef.vy) > 0.22 || chef.dashRemainingMs > 0,
+              };
               return { chef, pos };
             })
             .sort((a, b) => a.pos.y - b.pos.y);
@@ -896,16 +1103,15 @@ export function SkilletRushCanvas({
             }
 
             // Render the player's actual Sunlit Oak Café character with chef hat!
-            const fx = chef.facingX;
-            const fy = chef.facingY;
+            const fx = pos.facingX;
+            const fy = pos.facingY;
             const absX = Math.abs(fx);
             const absY = Math.abs(fy);
             const view: "front" | "side" | "back" =
               absX > absY ? "side" : fy < -0.2 ? "back" : "front";
             const flipX = view === "side" && fx < 0;
 
-            const speed = Math.hypot(chef.vx, chef.vy);
-            const isMoving = speed > 0.22 || chef.dashRemainingMs > 0;
+            const isMoving = pos.isMoving;
             const stepPhase = nowMs / 95 + chef.seatIndex * 1.7;
             const bob =
               isMoving && !motion.matches ? Math.abs(Math.sin(stepPhase)) * (ts * 0.085) : 0;

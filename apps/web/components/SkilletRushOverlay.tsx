@@ -230,13 +230,25 @@ export function SkilletRushOverlay({
   const [chatDraft, setChatDraft] = useState("");
   const [unreadChat, setUnreadChat] = useState(0);
 
-  // Mobile thumbstick vector ref
+  // Mobile thumbstick vector & 60 FPS local prediction refs
   const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const localInputRef = useRef<{ moveX: number; moveY: number }>({ moveX: 0, moveY: 0 });
 
-  // Keyboard held state
+  // Keyboard held state + 20Hz input throttle refs
   const keysRef = useRef<Set<string>>(new Set());
   const holdActionBtnRef = useRef(false);
-  const lastInputSigRef = useRef("");
+  const lastSentInputRef = useRef<{ moveX: number; moveY: number; holdingAction: boolean }>({
+    moveX: 0,
+    moveY: 0,
+    holdingAction: false,
+  });
+  const pendingInputRef = useRef<{ moveX: number; moveY: number; holdingAction: boolean }>({
+    moveX: 0,
+    moveY: 0,
+    holdingAction: false,
+  });
+  const lastInputSendAtRef = useRef(0);
+  const inputThrottleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevPhaseRef = useRef<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -354,15 +366,18 @@ export function SkilletRushOverlay({
 
     return () => {
       disposed = true;
+      if (inputThrottleTimerRef.current) {
+        clearTimeout(inputThrottleTimerRef.current);
+        inputThrottleTimerRef.current = null;
+      }
       const r = roomRef.current;
       roomRef.current = null;
       if (r) void r.leave();
     };
   }, [gameRoomId, showToast, reconnectSeq]);
 
-  // Emit continuous movement/action input whenever keyboard or touch joystick changes
+  // Emit continuous movement/action input: frame-0 local canvas prediction + 20Hz throttled WebSocket sends
   const flushInput = useCallback(() => {
-    if (isSpectator || !roomRef.current) return;
     const keys = keysRef.current;
     let kx = 0;
     let ky = 0;
@@ -377,10 +392,63 @@ export function SkilletRushOverlay({
     const moveY = Math.abs(jx) > 0.05 || Math.abs(jy) > 0.05 ? jy : ky;
     const holdingAction = keys.has("KeyE") || holdActionBtnRef.current;
 
-    const sig = `${moveX.toFixed(2)}:${moveY.toFixed(2)}:${holdingAction ? 1 : 0}`;
-    if (sig === lastInputSigRef.current) return;
-    lastInputSigRef.current = sig;
-    sendAction({ type: "INPUT", moveX, moveY, holdingAction });
+    // Immediately feed 60 FPS local chef prediction (zero input latency!)
+    localInputRef.current = { moveX, moveY };
+    pendingInputRef.current = { moveX, moveY, holdingAction };
+
+    if (isSpectator || !roomRef.current) return;
+
+    const sendNow = () => {
+      if (inputThrottleTimerRef.current) {
+        clearTimeout(inputThrottleTimerRef.current);
+        inputThrottleTimerRef.current = null;
+      }
+      const cur = pendingInputRef.current;
+      const prev = lastSentInputRef.current;
+      if (
+        Math.abs(prev.moveX - cur.moveX) <= 0.03 &&
+        Math.abs(prev.moveY - cur.moveY) <= 0.03 &&
+        prev.holdingAction === cur.holdingAction
+      ) {
+        return;
+      }
+      lastSentInputRef.current = {
+        moveX: cur.moveX,
+        moveY: cur.moveY,
+        holdingAction: cur.holdingAction,
+      };
+      lastInputSendAtRef.current = performance.now();
+      sendAction({
+        type: "INPUT",
+        moveX: Math.round(cur.moveX * 100) / 100,
+        moveY: Math.round(cur.moveY * 100) / 100,
+        holdingAction: cur.holdingAction,
+      });
+    };
+
+    const prev = lastSentInputRef.current;
+    const prevMag = Math.hypot(prev.moveX, prev.moveY);
+    const curMag = Math.hypot(moveX, moveY);
+    const isMovingNow = curMag > 0.05;
+    const wasMoving = prevMag > 0.05;
+    const dot =
+      isMovingNow && wasMoving
+        ? (prev.moveX * moveX + prev.moveY * moveY) / (prevMag * curMag)
+        : 1;
+
+    // Immediate packet on stop, start from rest, action hold toggle, or sharp >25° turn; otherwise 20Hz cap
+    const urgent =
+      (!isMovingNow && wasMoving) ||
+      (isMovingNow && !wasMoving) ||
+      prev.holdingAction !== holdingAction ||
+      dot < 0.9;
+
+    const elapsed = performance.now() - lastInputSendAtRef.current;
+    if (urgent || elapsed >= 50) {
+      sendNow();
+    } else if (!inputThrottleTimerRef.current) {
+      inputThrottleTimerRef.current = setTimeout(sendNow, Math.max(8, 50 - elapsed));
+    }
   }, [isSpectator, sendAction]);
 
   // Keyboard Controls: WASD / Arrows, Space (Interact), E (Chop/Wash/Throw/Extinguish), Shift (Dash)
@@ -915,6 +983,7 @@ export function SkilletRushOverlay({
             myUserId={myUserId}
             showBothKitchens={showBothKitchens}
             targetTile={priv?.targetTile ?? null}
+            localInputRef={localInputRef}
             speakingUserIds={speakingUserIds}
             onPingTile={
               isSpectator || pub.phase === "FINISHED"

@@ -165,11 +165,18 @@ export function CrowdHuntOverlay({
   const joyVecRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const keysRef = useRef<Set<string>>(new Set());
   const sprintTouchRef = useRef(false);
+  const localInputRef = useRef<{ dx: number; dy: number; sprint: boolean }>({
+    dx: 0,
+    dy: 0,
+    sprint: false,
+  });
   const lastSentMoveRef = useRef<{ dx: number; dy: number; sprint: boolean }>({
     dx: 0,
     dy: 0,
     sprint: false,
   });
+  const lastMoveSendAtRef = useRef(0);
+  const moveThrottleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const roomRef = useRef<Room | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -341,6 +348,7 @@ export function CrowdHuntOverlay({
       active = false;
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (bonusTimerRef.current) clearTimeout(bonusTimerRef.current);
+      if (moveThrottleTimerRef.current) clearTimeout(moveThrottleTimerRef.current);
       void roomRef.current?.leave();
       roomRef.current = null;
     };
@@ -359,7 +367,6 @@ export function CrowdHuntOverlay({
   }, [canCapture, canControl, privateState?.myRole, privateState?.myJailed, privateState?.myActivity, readyTask, blending, sendAction]);
 
   const flushMovement = useCallback(() => {
-    if (isSpectator || !roomRef.current) return;
     const keys = keysRef.current;
     let dx = joyVecRef.current.dx;
     let dy = joyVecRef.current.dy;
@@ -381,19 +388,57 @@ export function CrowdHuntOverlay({
     const sprint =
       sprintTouchRef.current || keys.has("ShiftLeft") || keys.has("ShiftRight");
 
-    const prev = lastSentMoveRef.current;
-    if (
-      Math.abs(prev.dx - dx) > 0.04 ||
-      Math.abs(prev.dy - dy) > 0.04 ||
-      prev.sprint !== sprint
-    ) {
-      lastSentMoveRef.current = { dx, dy, sprint };
-      roomRef.current.send("game.action", {
+    // Feed 60 FPS local canvas prediction immediately (frame-0 responsiveness!)
+    localInputRef.current = { dx, dy, sprint };
+
+    if (isSpectator || !roomRef.current) return;
+
+    const sendNow = () => {
+      if (moveThrottleTimerRef.current) {
+        clearTimeout(moveThrottleTimerRef.current);
+        moveThrottleTimerRef.current = null;
+      }
+      const cur = localInputRef.current;
+      const prev = lastSentMoveRef.current;
+      if (
+        Math.abs(prev.dx - cur.dx) <= 0.03 &&
+        Math.abs(prev.dy - cur.dy) <= 0.03 &&
+        prev.sprint === cur.sprint
+      ) {
+        return;
+      }
+      lastSentMoveRef.current = { dx: cur.dx, dy: cur.dy, sprint: cur.sprint };
+      lastMoveSendAtRef.current = performance.now();
+      roomRef.current?.send("game.action", {
         type: "MOVE_INPUT",
-        dx: Math.round(dx * 100) / 100,
-        dy: Math.round(dy * 100) / 100,
-        sprint,
+        dx: Math.round(cur.dx * 100) / 100,
+        dy: Math.round(cur.dy * 100) / 100,
+        sprint: cur.sprint,
       });
+    };
+
+    const prev = lastSentMoveRef.current;
+    const prevMag = Math.hypot(prev.dx, prev.dy);
+    const curMag = Math.hypot(dx, dy);
+    const isMovingNow = curMag > 0.06;
+    const wasMoving = prevMag > 0.06;
+    const dot =
+      isMovingNow && wasMoving
+        ? (prev.dx * dx + prev.dy * dy) / (prevMag * curMag)
+        : 1;
+
+    // Immediate packet on stop, start from rest, sprint toggle, or sharp >25° turn; otherwise 20Hz cap
+    const urgent =
+      (!isMovingNow && wasMoving) ||
+      (isMovingNow && !wasMoving) ||
+      prev.sprint !== sprint ||
+      dot < 0.9;
+
+    const elapsed = performance.now() - lastMoveSendAtRef.current;
+    if (urgent || elapsed >= 50) {
+      sendNow();
+    } else if (!moveThrottleTimerRef.current) {
+      moveThrottleTimerRef.current = setTimeout(sendNow, Math.max(8, 50 - elapsed));
     }
   }, [isSpectator]);
 
@@ -902,6 +947,7 @@ export function CrowdHuntOverlay({
             isSpectator={isSpectator}
             cameraMode={cameraMode}
             bursts={bursts}
+            localInputRef={localInputRef}
             onClickCaptureTarget={canCapture ? actorId => sendAction({ type: "CAPTURE", targetActorId: actorId }) : undefined}
             onOutOfRange={() => showNotice("Move closer to that guest.", "info")}
           />

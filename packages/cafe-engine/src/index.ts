@@ -28,8 +28,13 @@ export function mountCafeEngine(
   parent: HTMLElement,
   callbacks: CafeEngineCallbacks
 ): CafeEngineHandle {
-  // Render at native device pixels (Retina / high-DPI phones) — capped at 3x for GPU budget
-  const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+  // Cap DPR to 1.5x on touch/mobile GPUs and 2x on desktop (avoids 9x pixel fill rate on 3x phones)
+  const isTouchDevice =
+    typeof window !== "undefined" &&
+    (window.matchMedia?.("(pointer: coarse)")?.matches ||
+      (typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0));
+  const maxDpr = isTouchDevice ? 1.5 : 2;
+  const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), maxDpr);
 
   const scene = new CozyCafeScene();
   scene.configure(callbacks, dpr);

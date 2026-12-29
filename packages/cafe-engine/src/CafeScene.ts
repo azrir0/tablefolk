@@ -91,11 +91,16 @@ export class CozyCafeScene extends Phaser.Scene {
   private callbacks!: CafeEngineCallbacks;
   private localSessionId = "";
   private avatars = new Map<string, PaperDollAvatar>();
-  private remoteTargets = new Map<string, { x: number; y: number }>();
+  private remoteTargets = new Map<
+    string,
+    { x: number; y: number; vx: number; vy: number; updatedAt: number; isMoving: boolean; isSeated: boolean }
+  >();
   private lastEmoteSeq = new Map<string, number>();
   private lastSpeechSeq = new Map<string, number>();
   private playerSnapshots = new Map<string, SyncedPlayerSnapshot>();
   private tableSnapshots = new Map<string, SyncedTableSnapshot>();
+  private readonly tableDefsById = new Map(COZY_CAFE_MAP.tables.map((t) => [t.id, t]));
+  private lastTablesSig = "";
 
   // Local player movement & controls
   private localPos = { x: COZY_CAFE_MAP.spawnPoint.x, y: COZY_CAFE_MAP.spawnPoint.y };
@@ -205,13 +210,13 @@ export class CozyCafeScene extends Phaser.Scene {
       if (isLocal) {
         const wasSeated = this.localSeated;
         this.localSeated = Boolean(p.seatedTableId);
-        // Only snap local position on first spawn, seating state change, or extreme server correction (>160px)
+        // Only snap local position on first spawn, seating state change, or extreme server correction (>280px)
         const serverDrift = Math.hypot(p.x - this.localPos.x, p.y - this.localPos.y);
         if (
           !this.localInitialized ||
           this.localSeated ||
           (wasSeated && !this.localSeated) ||
-          serverDrift > 160
+          serverDrift > 280
         ) {
           this.localPos.x = p.x;
           this.localPos.y = p.y;
@@ -222,7 +227,37 @@ export class CozyCafeScene extends Phaser.Scene {
           this.localInitialized = true;
         }
       } else {
-        this.remoteTargets.set(p.sessionId, { x: p.x, y: p.y });
+        const nowMs = performance.now();
+        const prevTarget = this.remoteTargets.get(p.sessionId);
+        const seated = Boolean(p.seatedTableId);
+        let vx = 0;
+        let vy = 0;
+        if (prevTarget && p.isMoving && !seated) {
+          const dtSnap = (nowMs - prevTarget.updatedAt) / 1000;
+          if (dtSnap >= 0.015 && dtSnap <= 0.35) {
+            const rawVx = (p.x - prevTarget.x) / dtSnap;
+            const rawVy = (p.y - prevTarget.y) / dtSnap;
+            const spd = Math.hypot(rawVx, rawVy);
+            if (spd > 1 && spd <= 340) {
+              const clamped = Math.min(spd, 235);
+              vx = (rawVx / spd) * clamped;
+              vy = (rawVy / spd) * clamped;
+            } else if (spd <= 1) {
+              // Keep smoothed prior velocity briefly if duplicate timestamp arrived
+              vx = prevTarget.vx * 0.5;
+              vy = prevTarget.vy * 0.5;
+            }
+          }
+        }
+        this.remoteTargets.set(p.sessionId, {
+          x: p.x,
+          y: p.y,
+          vx,
+          vy,
+          updatedAt: nowMs,
+          isMoving: p.isMoving,
+          isSeated: seated,
+        });
       }
 
       if (!this.sceneReady) continue;
@@ -288,9 +323,17 @@ export class CozyCafeScene extends Phaser.Scene {
   }
 
   public syncTables(tables: SyncedTableSnapshot[]) {
+    let sig = "";
     for (const t of tables) {
       this.tableSnapshots.set(t.tableId, t);
+      sig += `${t.tableId}:${t.status}:${t.selectedGameSlug}:`;
+      for (const s of t.seats) {
+        sig += `${s.status},${s.isBot ? 1 : 0},${s.occupantName}|`;
+      }
+      sig += ";";
     }
+    if (sig === this.lastTablesSig) return;
+    this.lastTablesSig = sig;
     if (this.sceneReady) {
       this.refreshTableVisuals();
     }
@@ -446,6 +489,10 @@ export class CozyCafeScene extends Phaser.Scene {
   update(_time: number, deltaMs: number) {
     const dt = Math.min(deltaMs / 1000, 0.05);
 
+    // Framerate-independent camera follow smoothing (consistent across 30/60/120Hz displays)
+    const camAlpha = this.motion.matches ? 1 : 1 - Math.exp(-10 * dt);
+    this.cameras.main.setLerp(camAlpha, camAlpha);
+
     this.updateLocalMovement(dt);
     this.updateRemoteInterpolation(dt);
     this.updateProximityHighlights();
@@ -526,6 +573,7 @@ export class CozyCafeScene extends Phaser.Scene {
       inputY = this.joystickVec.y;
     }
 
+    const prevFacing = this.localFacing;
     const maxSpeed = 205;
     let targetVx = 0;
     let targetVy = 0;
@@ -631,7 +679,7 @@ export class CozyCafeScene extends Phaser.Scene {
     this.localMoving = moved && Math.hypot(this.localVel.x, this.localVel.y) > 12;
     localAvatar.root.setPosition(this.localPos.x, this.localPos.y);
 
-    if (this.localMoving !== prevMoving || this.localMoving) {
+    if (this.localMoving !== prevMoving || this.localFacing !== prevFacing) {
       localAvatar.updateState({
         facing: this.localFacing,
         isMoving: this.localMoving,
@@ -652,13 +700,34 @@ export class CozyCafeScene extends Phaser.Scene {
   }
 
   private updateRemoteInterpolation(dt: number) {
-    const lerpFactor = 1 - Math.exp(-14 * dt);
+    const nowMs = performance.now();
+    const lerpFactor = 1 - Math.exp(-15 * dt);
     for (const [sid, target] of this.remoteTargets.entries()) {
       if (sid === this.localSessionId) continue;
       const avatar = this.avatars.get(sid);
       if (!avatar) continue;
-      avatar.root.x += (target.x - avatar.root.x) * lerpFactor;
-      avatar.root.y += (target.y - avatar.root.y) * lerpFactor;
+
+      let goalX = target.x;
+      let goalY = target.y;
+      if (target.isMoving && !target.isSeated) {
+        // Bounded velocity extrapolation between 65ms server position packets for continuous glide
+        const leadSec = Math.min(0.11, Math.max(0, (nowMs - target.updatedAt) / 1000));
+        const predX = target.x + target.vx * leadSec;
+        const predY = target.y + target.vy * leadSec;
+        if (isWalkableWorldPos(predX, predY, 10)) {
+          goalX = predX;
+          goalY = predY;
+        }
+      }
+
+      const dist = Math.hypot(goalX - avatar.root.x, goalY - avatar.root.y);
+      if (dist > 240) {
+        avatar.root.x = goalX;
+        avatar.root.y = goalY;
+      } else {
+        avatar.root.x += (goalX - avatar.root.x) * lerpFactor;
+        avatar.root.y += (goalY - avatar.root.y) * lerpFactor;
+      }
     }
   }
 
@@ -669,7 +738,7 @@ export class CozyCafeScene extends Phaser.Scene {
 
     // 1. Highlight available chairs whenever player walks within table interaction range
     for (const cv of this.chairVisuals) {
-      const tblDef = COZY_CAFE_MAP.tables.find((t) => t.id === cv.tableId);
+      const tblDef = this.tableDefsById.get(cv.tableId);
       const tblState = this.tableSnapshots.get(cv.tableId);
       const seatState = tblState?.seats[cv.seatIndex];
       if (!tblDef) continue;

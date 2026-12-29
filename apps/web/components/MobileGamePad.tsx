@@ -334,8 +334,21 @@ interface JoystickProps {
   onMove: (dx: number, dy: number) => void;
 }
 
-function Thumbstick({ mode, disabled = false, onMove }: JoystickProps) {
+const Thumbstick = React.memo(function Thumbstick({ mode, disabled = false, onMove }: JoystickProps) {
   const zoneRef = useRef<HTMLDivElement | null>(null);
+  const knobRef = useRef<HTMLDivElement | null>(null);
+  const ringRef = useRef<HTMLDivElement | null>(null);
+  const pipNRef = useRef<HTMLSpanElement | null>(null);
+  const pipSRef = useRef<HTMLSpanElement | null>(null);
+  const pipWRef = useRef<HTMLSpanElement | null>(null);
+  const pipERef = useRef<HTMLSpanElement | null>(null);
+  const lastLitRef = useRef<{ n: boolean; s: boolean; w: boolean; e: boolean }>({
+    n: false,
+    s: false,
+    w: false,
+    e: false,
+  });
+
   const pointerIdRef = useRef<number | null>(null);
   const originRef = useRef<{ x: number; y: number; maxR: number }>({
     x: 0,
@@ -345,23 +358,58 @@ function Thumbstick({ mode, disabled = false, onMove }: JoystickProps) {
   const onMoveRef = useRef(onMove);
   onMoveRef.current = onMove;
 
+  // Only toggle React state on gesture start/end — zero React re-renders during 60–120Hz drags!
   const [active, setActive] = useState(false);
-  const [knob, setKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [normVec, setNormVec] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
-  // Floating ring center inside the MLBB touch zone (null = resting center)
-  const [ringPos, setRingPos] = useState<{ left: number; top: number } | null>(null);
 
-  const resetStick = useCallback((emitZero = true) => {
-    const wasActive = pointerIdRef.current !== null;
-    pointerIdRef.current = null;
-    setActive(false);
-    setKnob({ x: 0, y: 0 });
-    setNormVec({ dx: 0, dy: 0 });
-    setRingPos(null);
-    if (emitZero && wasActive) {
-      onMoveRef.current(0, 0);
+  const applyKnobVisual = useCallback((kx: number, ky: number, nx: number, ny: number) => {
+    const knobEl = knobRef.current;
+    if (knobEl) {
+      knobEl.style.transform = `translate3d(${kx}px, ${ky}px, 0)`;
+    }
+
+    const n = ny < -0.35;
+    const s = ny > 0.35;
+    const w = nx < -0.35;
+    const e = nx > 0.35;
+    const prev = lastLitRef.current;
+    if (prev.n !== n && pipNRef.current) {
+      if (n) pipNRef.current.dataset.lit = "true";
+      else delete pipNRef.current.dataset.lit;
+      prev.n = n;
+    }
+    if (prev.s !== s && pipSRef.current) {
+      if (s) pipSRef.current.dataset.lit = "true";
+      else delete pipSRef.current.dataset.lit;
+      prev.s = s;
+    }
+    if (prev.w !== w && pipWRef.current) {
+      if (w) pipWRef.current.dataset.lit = "true";
+      else delete pipWRef.current.dataset.lit;
+      prev.w = w;
+    }
+    if (prev.e !== e && pipERef.current) {
+      if (e) pipERef.current.dataset.lit = "true";
+      else delete pipERef.current.dataset.lit;
+      prev.e = e;
     }
   }, []);
+
+  const resetStick = useCallback(
+    (emitZero = true) => {
+      const wasActive = pointerIdRef.current !== null;
+      pointerIdRef.current = null;
+      setActive(false);
+      applyKnobVisual(0, 0, 0, 0);
+      if (ringRef.current) {
+        ringRef.current.style.left = "";
+        ringRef.current.style.top = "";
+      }
+      if (emitZero && wasActive) {
+        onMoveRef.current(0, 0);
+      }
+    },
+    [applyKnobVisual]
+  );
 
   useEffect(() => {
     if (disabled) {
@@ -397,12 +445,11 @@ function Thumbstick({ mode, disabled = false, onMove }: JoystickProps) {
 
     const kx = Math.cos(angle) * clamped;
     const ky = Math.sin(angle) * clamped;
-    setKnob({ x: kx, y: ky });
 
     const ratio = maxR > 0 ? clamped / maxR : 0;
     const deadzone = 0.08;
     if (ratio <= deadzone) {
-      setNormVec({ dx: 0, dy: 0 });
+      applyKnobVisual(kx, ky, 0, 0);
       onMoveRef.current(0, 0);
       return;
     }
@@ -410,7 +457,7 @@ function Thumbstick({ mode, disabled = false, onMove }: JoystickProps) {
     const scaled = (ratio - deadzone) / (1 - deadzone);
     const nx = Math.cos(angle) * scaled;
     const ny = Math.sin(angle) * scaled;
-    setNormVec({ dx: nx, dy: ny });
+    applyKnobVisual(kx, ky, nx, ny);
     onMoveRef.current(nx, ny);
   };
 
@@ -446,7 +493,10 @@ function Thumbstick({ mode, disabled = false, onMove }: JoystickProps) {
       const ringRadius = Math.min(rect.width, rect.height) * 0.33;
       const localX = Math.max(ringRadius, Math.min(rect.width - ringRadius, e.clientX - rect.left));
       const localY = Math.max(ringRadius, Math.min(rect.height - ringRadius, e.clientY - rect.top));
-      setRingPos({ left: localX, top: localY });
+      if (ringRef.current) {
+        ringRef.current.style.left = `${localX}px`;
+        ringRef.current.style.top = `${localY}px`;
+      }
       const maxR = Math.max(26, ringRadius * 0.74);
       originRef.current = {
         x: rect.left + localX,
@@ -496,28 +546,28 @@ function Thumbstick({ mode, disabled = false, onMove }: JoystickProps) {
       >
         <span className="tf-mpad__dpad-cross" aria-hidden="true" />
         <span
+          ref={pipNRef}
           className="tf-mpad__dir-pip tf-mpad__dir-pip--n"
-          data-lit={normVec.dy < -0.35 ? "true" : undefined}
           aria-hidden="true"
         />
         <span
+          ref={pipSRef}
           className="tf-mpad__dir-pip tf-mpad__dir-pip--s"
-          data-lit={normVec.dy > 0.35 ? "true" : undefined}
           aria-hidden="true"
         />
         <span
+          ref={pipWRef}
           className="tf-mpad__dir-pip tf-mpad__dir-pip--w"
-          data-lit={normVec.dx < -0.35 ? "true" : undefined}
           aria-hidden="true"
         />
         <span
+          ref={pipERef}
           className="tf-mpad__dir-pip tf-mpad__dir-pip--e"
-          data-lit={normVec.dx > 0.35 ? "true" : undefined}
           aria-hidden="true"
         />
         <div
+          ref={knobRef}
           className="tf-mpad__gb-knob"
-          style={{ transform: `translate3d(${knob.x}px, ${knob.y}px, 0)` }}
           aria-hidden="true"
         />
       </div>
@@ -542,22 +592,18 @@ function Thumbstick({ mode, disabled = false, onMove }: JoystickProps) {
       className="tf-mpad__mlbb-joy-zone"
     >
       <div
+        ref={ringRef}
         className="tf-mpad__mlbb-ring"
-        style={
-          ringPos
-            ? { left: `${ringPos.left}px`, top: `${ringPos.top}px` }
-            : { left: "44%", top: "58%" }
-        }
         aria-hidden="true"
       >
         <div
+          ref={knobRef}
           className="tf-mpad__mlbb-knob"
-          style={{ transform: `translate3d(${knob.x}px, ${knob.y}px, 0)` }}
         />
       </div>
     </div>
   );
-}
+});
 
 export function MobileGamePad({
   onMove,

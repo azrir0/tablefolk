@@ -353,6 +353,8 @@
 
 .tf-mpad__mlbb-ring {
   position: absolute;
+  left: 44%;
+  top: 58%;
   width: var(--mpad-joy-ring);
   height: var(--mpad-joy-ring);
   margin-left: calc(var(--mpad-joy-ring) / -2);
@@ -360,21 +362,20 @@
   border-radius: 999px;
   background: radial-gradient(
     circle at 50% 50%,
-    rgba(28, 22, 19, 0.24) 0%,
-    rgba(28, 22, 19, 0.44) 78%,
-    rgba(28, 22, 19, 0.56) 100%
+    rgba(28, 22, 19, 0.32) 0%,
+    rgba(28, 22, 19, 0.52) 78%,
+    rgba(28, 22, 19, 0.64) 100%
   );
   border: 2px solid rgba(255, 245, 225, 0.42);
   box-shadow:
     0 6px 20px rgba(0, 0, 0, 0.34),
     inset 0 0 12px rgba(255, 250, 238, 0.12);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  opacity: 0.66;
+  opacity: 0.68;
+  will-change: left, top, opacity;
   transition:
     left 140ms ease-out,
     top 140ms ease-out,
