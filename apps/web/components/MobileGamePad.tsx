@@ -605,6 +605,46 @@ const Thumbstick = React.memo(function Thumbstick({ mode, disabled = false, onMo
   );
 });
 
+const PORTRAIT_HEIGHT_STORAGE_KEY = "tablefolk.mpad.portraitHeight";
+const LANDSCAPE_LIFT_STORAGE_KEY = "tablefolk.mpad.landscapeLift";
+const PORTRAIT_MIN_H = 140;
+const PORTRAIT_DEFAULT_H = 152;
+const LANDSCAPE_MIN_LIFT = 0;
+
+function getPortraitMaxHeight(): number {
+  if (typeof window === "undefined") return 380;
+  return Math.max(220, Math.min(420, Math.round(window.innerHeight * 0.52)));
+}
+
+function getLandscapeMaxLift(): number {
+  if (typeof window === "undefined") return 120;
+  return Math.max(64, Math.min(140, Math.round(window.innerHeight * 0.34)));
+}
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+function readStoredNumber(key: string): number | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredNumber(key: string, value: number | null) {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, String(Math.round(value)));
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
 export function MobileGamePad({
   onMove,
   moveDisabled = false,
@@ -624,11 +664,282 @@ export function MobileGamePad({
   const onModeChangeRef = useRef(onModeChange);
   onModeChangeRef.current = onModeChange;
 
+  // Resizable vertical thumb placement (persisted across games & reloads)
+  const portraitSectionRef = useRef<HTMLElement | null>(null);
+  const landscapeRootRef = useRef<HTMLDivElement | null>(null);
+  const [portraitHeight, setPortraitHeight] = useState<number | null>(null);
+  const [landscapeLift, setLandscapeLift] = useState<number>(0);
+  const [draggingPortrait, setDraggingPortrait] = useState(false);
+  const [draggingLandscape, setDraggingLandscape] = useState(false);
+
+  const dragRef = useRef<{
+    kind: "portrait" | "landscape" | null;
+    pointerId: number | null;
+    startY: number;
+    startVal: number;
+    currentVal: number;
+    moved: boolean;
+  }>({
+    kind: null,
+    pointerId: null,
+    startY: 0,
+    startVal: 0,
+    currentVal: 0,
+    moved: false,
+  });
+  const lastHandleTapRef = useRef<{ kind: "portrait" | "landscape"; at: number } | null>(null);
+
+  // Load saved thumb-height preferences on client mount (avoids SSR hydration mismatch)
+  useEffect(() => {
+    const savedPortrait = readStoredNumber(PORTRAIT_HEIGHT_STORAGE_KEY);
+    if (savedPortrait !== null) {
+      setPortraitHeight(clamp(savedPortrait, PORTRAIT_MIN_H, getPortraitMaxHeight()));
+    }
+    const savedLift = readStoredNumber(LANDSCAPE_LIFT_STORAGE_KEY);
+    if (savedLift !== null) {
+      setLandscapeLift(clamp(savedLift, LANDSCAPE_MIN_LIFT, getLandscapeMaxLift()));
+    }
+  }, []);
+
+  // Re-clamp smoothly if viewport height changes (e.g. mobile address bar or rotation)
+  useEffect(() => {
+    const onResize = () => {
+      setPortraitHeight((cur) =>
+        cur === null ? null : clamp(cur, PORTRAIT_MIN_H, getPortraitMaxHeight())
+      );
+      setLandscapeLift((cur) => clamp(cur, LANDSCAPE_MIN_LIFT, getLandscapeMaxLift()));
+    };
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+    };
+  }, []);
+
+  // Publish live portrait controller height so floating drawers (e.g. Café Chat) sit cleanly above it
+  useEffect(() => {
+    const root = document.documentElement;
+    if (mode !== "portrait") {
+      root.style.removeProperty("--tf-mpad-portrait-h");
+      return;
+    }
+    const measured = portraitHeight ?? portraitSectionRef.current?.offsetHeight ?? PORTRAIT_DEFAULT_H;
+    root.style.setProperty("--tf-mpad-portrait-h", `${Math.round(measured)}px`);
+    return () => {
+      root.style.removeProperty("--tf-mpad-portrait-h");
+    };
+  }, [mode, portraitHeight]);
+
   useEffect(() => {
     if (mode !== "hidden") {
       onModeChangeRef.current?.(mode);
     }
   }, [mode]);
+
+  const resetPortraitHeight = useCallback(() => {
+    setPortraitHeight(null);
+    writeStoredNumber(PORTRAIT_HEIGHT_STORAGE_KEY, null);
+    if (portraitSectionRef.current) {
+      portraitSectionRef.current.style.removeProperty("--mpad-portrait-h");
+    }
+    requestAnimationFrame(() => {
+      const naturalH = portraitSectionRef.current?.offsetHeight ?? PORTRAIT_DEFAULT_H;
+      document.documentElement.style.setProperty("--tf-mpad-portrait-h", `${Math.round(naturalH)}px`);
+    });
+  }, []);
+
+  const resetLandscapeLift = useCallback(() => {
+    setLandscapeLift(0);
+    writeStoredNumber(LANDSCAPE_LIFT_STORAGE_KEY, null);
+    if (landscapeRootRef.current) {
+      landscapeRootRef.current.style.setProperty("--mpad-landscape-lift", "0px");
+    }
+  }, []);
+
+  const handlePortraitResizeDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const now = performance.now();
+    const prevTap = lastHandleTapRef.current;
+    if (prevTap && prevTap.kind === "portrait" && now - prevTap.at < 320) {
+      lastHandleTapRef.current = null;
+      resetPortraitHeight();
+      return;
+    }
+    lastHandleTapRef.current = { kind: "portrait", at: now };
+
+    const startH = portraitSectionRef.current?.getBoundingClientRect().height ?? PORTRAIT_DEFAULT_H;
+    dragRef.current = {
+      kind: "portrait",
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      startVal: startH,
+      currentVal: startH,
+      moved: false,
+    };
+    setDraggingPortrait(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events
+    }
+  };
+
+  const handlePortraitResizeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (drag.kind !== "portrait" || drag.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const deltaY = drag.startY - e.clientY; // Dragging UP increases deck height
+    if (Math.abs(deltaY) > 5) {
+      drag.moved = true;
+      lastHandleTapRef.current = null;
+    }
+    const nextH = clamp(Math.round(drag.startVal + deltaY), PORTRAIT_MIN_H, getPortraitMaxHeight());
+    drag.currentVal = nextH;
+
+    // Direct 60 FPS DOM update (zero React re-renders during drag!)
+    if (portraitSectionRef.current) {
+      portraitSectionRef.current.style.setProperty("--mpad-portrait-h", `${nextH}px`);
+    }
+    document.documentElement.style.setProperty("--tf-mpad-portrait-h", `${nextH}px`);
+  };
+
+  const handlePortraitResizeEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (drag.kind !== "portrait" || drag.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+    const committed = drag.moved ? drag.currentVal : null;
+    dragRef.current.kind = null;
+    dragRef.current.pointerId = null;
+    setDraggingPortrait(false);
+
+    if (committed !== null) {
+      setPortraitHeight(committed);
+      writeStoredNumber(PORTRAIT_HEIGHT_STORAGE_KEY, committed);
+    }
+  };
+
+  const handlePortraitResizeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const base = portraitHeight ?? portraitSectionRef.current?.offsetHeight ?? PORTRAIT_DEFAULT_H;
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = clamp(Math.round(base + 16), PORTRAIT_MIN_H, getPortraitMaxHeight());
+      setPortraitHeight(next);
+      writeStoredNumber(PORTRAIT_HEIGHT_STORAGE_KEY, next);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const next = clamp(Math.round(base - 16), PORTRAIT_MIN_H, getPortraitMaxHeight());
+      setPortraitHeight(next);
+      writeStoredNumber(PORTRAIT_HEIGHT_STORAGE_KEY, next);
+    } else if (e.key === "Home" || e.key === "0") {
+      e.preventDefault();
+      resetPortraitHeight();
+    }
+  };
+
+  const handleLandscapeLiftDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const now = performance.now();
+    const prevTap = lastHandleTapRef.current;
+    if (prevTap && prevTap.kind === "landscape" && now - prevTap.at < 320) {
+      lastHandleTapRef.current = null;
+      resetLandscapeLift();
+      return;
+    }
+    lastHandleTapRef.current = { kind: "landscape", at: now };
+
+    dragRef.current = {
+      kind: "landscape",
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      startVal: landscapeLift,
+      currentVal: landscapeLift,
+      moved: false,
+    };
+    setDraggingLandscape(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events
+    }
+  };
+
+  const handleLandscapeLiftMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (drag.kind !== "landscape" || drag.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const deltaY = drag.startY - e.clientY; // Dragging UP raises joystick & skill arc
+    if (Math.abs(deltaY) > 5) {
+      drag.moved = true;
+      lastHandleTapRef.current = null;
+    }
+    const nextLift = clamp(
+      Math.round(drag.startVal + deltaY),
+      LANDSCAPE_MIN_LIFT,
+      getLandscapeMaxLift()
+    );
+    drag.currentVal = nextLift;
+
+    if (landscapeRootRef.current) {
+      landscapeRootRef.current.style.setProperty("--mpad-landscape-lift", `${nextLift}px`);
+    }
+  };
+
+  const handleLandscapeLiftEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (drag.kind !== "landscape" || drag.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+    const committed = drag.moved ? drag.currentVal : null;
+    dragRef.current.kind = null;
+    dragRef.current.pointerId = null;
+    setDraggingLandscape(false);
+
+    if (committed !== null) {
+      setLandscapeLift(committed);
+      writeStoredNumber(LANDSCAPE_LIFT_STORAGE_KEY, committed === 0 ? null : committed);
+    }
+  };
+
+  const handleLandscapeLiftKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = clamp(landscapeLift + 12, LANDSCAPE_MIN_LIFT, getLandscapeMaxLift());
+      setLandscapeLift(next);
+      writeStoredNumber(LANDSCAPE_LIFT_STORAGE_KEY, next);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const next = clamp(landscapeLift - 12, LANDSCAPE_MIN_LIFT, getLandscapeMaxLift());
+      setLandscapeLift(next);
+      writeStoredNumber(LANDSCAPE_LIFT_STORAGE_KEY, next === 0 ? null : next);
+    } else if (e.key === "Home" || e.key === "0") {
+      e.preventDefault();
+      resetLandscapeLift();
+    }
+  };
 
   if (mode === "hidden") return null;
 
@@ -651,65 +962,103 @@ export function MobileGamePad({
   if (mode === "portrait") {
     const bSkill = clampedSkills[0];
     const shoulderSkills = clampedSkills.slice(1, 3);
+    const portraitStyle =
+      portraitHeight !== null
+        ? ({ "--mpad-portrait-h": `${portraitHeight}px` } as React.CSSProperties)
+        : undefined;
 
     return (
       <section
+        ref={portraitSectionRef}
         aria-label={ariaLabel}
         data-tour={dataTour}
         data-mpad-mode="portrait"
         data-mpad-theme={theme}
+        data-resizing={draggingPortrait ? "true" : undefined}
+        style={portraitStyle}
         className={`tf-mpad tf-mpad--portrait ${className ?? ""}`.trim()}
       >
-        <div className="tf-mpad__deck-grid">
-          {/* Left Thumb Zone: Tactile Handheld Analog Thumbstick */}
-          <div className="tf-mpad__joy-col">
-            {!hideJoystick && (
-              <Thumbstick
-                mode="portrait"
-                disabled={moveDisabled}
-                onMove={onMove}
-              />
-            )}
-          </div>
+        {/* Top vertical drag-resize bar (drag up/down to match thumb placement; double-tap resets) */}
+        <div
+          role="slider"
+          tabIndex={0}
+          aria-label="Drag up or down to adjust controller height for your thumbs"
+          aria-orientation="vertical"
+          aria-valuemin={PORTRAIT_MIN_H}
+          aria-valuemax={getPortraitMaxHeight()}
+          aria-valuenow={Math.round(portraitHeight ?? PORTRAIT_DEFAULT_H)}
+          title="Drag up or down to fit your thumbs (double-tap to reset)"
+          data-dragging={draggingPortrait ? "true" : undefined}
+          onPointerDown={handlePortraitResizeDown}
+          onPointerMove={handlePortraitResizeMove}
+          onPointerUp={handlePortraitResizeEnd}
+          onPointerCancel={handlePortraitResizeEnd}
+          onLostPointerCapture={handlePortraitResizeEnd}
+          onDoubleClick={resetPortraitHeight}
+          onKeyDown={handlePortraitResizeKeyDown}
+          onContextMenu={(e) => e.preventDefault()}
+          className="tf-mpad__resize-bar"
+        >
+          <span className="tf-mpad__resize-pill" aria-hidden="true" />
+          {draggingPortrait && (
+            <span className="tf-mpad__resize-tip" aria-hidden="true">
+              Drag to thumb height · Double-tap to reset
+            </span>
+          )}
+        </div>
 
-          {/* Center Strip: Optional Status/Quick Slot + Classic Console Vents */}
-          <div className="tf-mpad__center-col">
-            {centerSlot && (
-              <div className="tf-mpad__center-slot">{centerSlot}</div>
-            )}
-            <div className="tf-mpad__vents" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-              <span />
+        <div className="tf-mpad__deck-body">
+          <div className="tf-mpad__deck-grid">
+            {/* Left Thumb Zone: Tactile Handheld Analog Thumbstick */}
+            <div className="tf-mpad__joy-col">
+              {!hideJoystick && (
+                <Thumbstick
+                  mode="portrait"
+                  disabled={moveDisabled}
+                  onMove={onMove}
+                />
+              )}
             </div>
-          </div>
 
-          {/* Right Thumb Zone: Shoulder X/Y Pills + Angled B & A Circular Buttons */}
-          <div className="tf-mpad__right-col">
-            {shoulderSkills.length > 0 && (
-              <div className="tf-mpad__shoulders">
-                {shoulderSkills.map((skill) => (
-                  <PadButton key={skill.id} action={skill} variant="pill" />
-                ))}
+            {/* Center Strip: Optional Status/Quick Slot + Classic Console Vents */}
+            <div className="tf-mpad__center-col">
+              {centerSlot && (
+                <div className="tf-mpad__center-slot">{centerSlot}</div>
+              )}
+              <div className="tf-mpad__vents" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+                <span />
               </div>
-            )}
+            </div>
 
-            <div className="tf-mpad__ba-cluster">
-              {bSkill && (
-                <div className="tf-mpad__ba-slot tf-mpad__ba-slot--b">
-                  <PadButton action={bSkill} variant="gb-b" />
-                  <span className="tf-mpad__ba-imprint" aria-hidden="true">
-                    B
-                  </span>
+            {/* Right Thumb Zone: Shoulder X/Y Pills + Angled B & A Circular Buttons */}
+            <div className="tf-mpad__right-col">
+              {shoulderSkills.length > 0 && (
+                <div className="tf-mpad__shoulders">
+                  {shoulderSkills.map((skill) => (
+                    <PadButton key={skill.id} action={skill} variant="pill" />
+                  ))}
                 </div>
               )}
 
-              <div className="tf-mpad__ba-slot tf-mpad__ba-slot--a">
-                <PadButton action={mainAction} variant="gb-a" />
-                <span className="tf-mpad__ba-imprint" aria-hidden="true">
-                  A
-                </span>
+              <div className="tf-mpad__ba-cluster">
+                {bSkill && (
+                  <div className="tf-mpad__ba-slot tf-mpad__ba-slot--b">
+                    <PadButton action={bSkill} variant="gb-b" />
+                    <span className="tf-mpad__ba-imprint" aria-hidden="true">
+                      B
+                    </span>
+                  </div>
+                )}
+
+                <div className="tf-mpad__ba-slot tf-mpad__ba-slot--a">
+                  <PadButton action={mainAction} variant="gb-a" />
+                  <span className="tf-mpad__ba-imprint" aria-hidden="true">
+                    A
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -719,13 +1068,20 @@ export function MobileGamePad({
   }
 
   // ================= 2. MOBILE LANDSCAPE: MLBB DUAL-THUMB FLOATING OVERLAY =================
+  const landscapeStyle = {
+    "--mpad-landscape-lift": `${landscapeLift}px`,
+  } as React.CSSProperties;
+
   return (
     <div
+      ref={landscapeRootRef}
       role="region"
       aria-label={ariaLabel}
       data-tour={dataTour}
       data-mpad-mode="landscape"
       data-mpad-theme={theme}
+      data-resizing={draggingLandscape ? "true" : undefined}
+      style={landscapeStyle}
       className={`tf-mpad tf-mpad--landscape ${className ?? ""}`.trim()}
     >
       {/* Bottom-Left: MLBB Floating Virtual Joystick */}
@@ -736,6 +1092,35 @@ export function MobileGamePad({
           onMove={onMove}
         />
       )}
+
+      {/* Bottom-Center: Discreet Vertical Thumb-Height Lift Handle */}
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-label="Drag up or down to move landscape controls to your thumb height"
+        aria-orientation="vertical"
+        aria-valuemin={LANDSCAPE_MIN_LIFT}
+        aria-valuemax={getLandscapeMaxLift()}
+        aria-valuenow={Math.round(landscapeLift)}
+        title="Drag up or down to lift controls (double-tap to reset)"
+        data-dragging={draggingLandscape ? "true" : undefined}
+        onPointerDown={handleLandscapeLiftDown}
+        onPointerMove={handleLandscapeLiftMove}
+        onPointerUp={handleLandscapeLiftEnd}
+        onPointerCancel={handleLandscapeLiftEnd}
+        onLostPointerCapture={handleLandscapeLiftEnd}
+        onDoubleClick={resetLandscapeLift}
+        onKeyDown={handleLandscapeLiftKeyDown}
+        onContextMenu={(e) => e.preventDefault()}
+        className="tf-mpad__mlbb-lift"
+      >
+        <span className="tf-mpad__mlbb-lift-grip" aria-hidden="true" />
+        {draggingLandscape && (
+          <span className="tf-mpad__resize-tip" aria-hidden="true">
+            Thumb height · Double-tap to reset
+          </span>
+        )}
+      </div>
 
       {/* Bottom-Right: MLBB Radial Skill-Arc Cluster */}
       <div className="tf-mpad__mlbb-arc">

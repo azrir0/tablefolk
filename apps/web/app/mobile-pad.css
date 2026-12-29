@@ -80,6 +80,9 @@
   display: flex;
   flex-direction: column;
   width: 100%;
+  height: var(--mpad-portrait-h, auto);
+  min-height: 140px;
+  max-height: 54dvh;
   flex-shrink: 0;
   background: var(--mpad-deck-bg);
   border-top: 2px solid var(--mpad-deck-border);
@@ -87,9 +90,88 @@
     inset 0 1px 0 var(--mpad-deck-inner),
     0 -6px 18px rgba(24, 15, 10, 0.22);
   color: var(--mpad-deck-ink);
-  padding: 10px max(14px, env(safe-area-inset-right))
-    max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  padding: 0 max(14px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   touch-action: none;
+}
+
+.tf-mpad.tf-mpad--portrait[data-resizing="true"] {
+  border-top-color: #ebb354;
+  box-shadow:
+    inset 0 2px 0 rgba(235, 179, 84, 0.5),
+    0 -6px 22px rgba(235, 179, 84, 0.24);
+}
+
+/* Tactile top drag-resize handle (drag up/down to lift or lower controls to thumb position) */
+.tf-mpad__resize-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 18px;
+  flex-shrink: 0;
+  cursor: ns-resize;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Invisible expanded thumb-grab zone extending slightly above top border */
+.tf-mpad__resize-bar::before {
+  content: "";
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  top: -12px;
+  bottom: -4px;
+}
+
+.tf-mpad__resize-pill {
+  position: relative;
+  width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--mpad-deck-muted);
+  opacity: 0.48;
+  transition: width 120ms ease-out, opacity 120ms ease-out, background-color 120ms ease-out;
+}
+
+.tf-mpad__resize-bar[data-dragging="true"] .tf-mpad__resize-pill,
+.tf-mpad__resize-bar:focus-visible .tf-mpad__resize-pill {
+  width: 64px;
+  opacity: 1;
+  background: #ebb354;
+  box-shadow: 0 0 10px rgba(235, 179, 84, 0.72);
+}
+
+.tf-mpad__resize-tip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(28, 20, 16, 0.94);
+  border: 1px solid rgba(235, 179, 84, 0.62);
+  color: #fde68a;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.36);
+  z-index: 40;
+}
+
+/* Anchors thumbstick & A/B buttons toward the top of the deck so dragging UP lifts them 1:1 */
+.tf-mpad__deck-body {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  padding-top: 2px;
+  min-height: 0;
 }
 
 .tf-mpad__deck-grid {
@@ -339,7 +421,7 @@
 .tf-mpad__mlbb-joy-zone {
   position: absolute;
   left: max(10px, env(safe-area-inset-left));
-  bottom: max(10px, env(safe-area-inset-bottom));
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + var(--mpad-landscape-lift, 0px));
   width: var(--mpad-joy-zone);
   height: var(--mpad-joy-zone);
   pointer-events: auto;
@@ -424,11 +506,51 @@
   transition: none;
 }
 
+/* Bottom-Center Discreet Vertical Lift Handle for MLBB Landscape Controls */
+.tf-mpad__mlbb-lift {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(6px, env(safe-area-inset-bottom)) + var(--mpad-landscape-lift, 0px));
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(24, 18, 15, 0.44);
+  border: 1px solid rgba(255, 245, 225, 0.28);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: ns-resize;
+  opacity: 0.62;
+  transition: opacity 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.tf-mpad__mlbb-lift[data-dragging="true"],
+.tf-mpad__mlbb-lift:focus-visible {
+  opacity: 1;
+  background: rgba(28, 20, 16, 0.85);
+  border-color: rgba(235, 179, 84, 0.85);
+  box-shadow: 0 0 12px rgba(235, 179, 84, 0.38);
+}
+
+.tf-mpad__mlbb-lift-grip {
+  width: 32px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 248, 232, 0.78);
+}
+
+.tf-mpad__mlbb-lift[data-dragging="true"] .tf-mpad__mlbb-lift-grip {
+  background: #ebb354;
+}
+
 /* Bottom-Right MLBB Radial Skill-Arc Cluster */
 .tf-mpad__mlbb-arc {
   position: absolute;
   right: max(10px, env(safe-area-inset-right));
-  bottom: max(10px, env(safe-area-inset-bottom));
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + var(--mpad-landscape-lift, 0px));
   width: var(--mpad-arc-w);
   height: var(--mpad-arc-h);
   pointer-events: none;
@@ -762,7 +884,7 @@
 
 @media (max-width: 365px) {
   .tf-mpad.tf-mpad--portrait {
-    padding: 8px max(10px, env(safe-area-inset-right))
+    padding: 0 max(10px, env(safe-area-inset-right))
       max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   }
   .tf-mpad__gb-stick {
@@ -793,7 +915,7 @@
 
 @media (orientation: portrait) and (max-height: 600px) {
   .tf-mpad.tf-mpad--portrait {
-    padding-top: 6px;
+    padding-top: 0;
     padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
   .tf-mpad__gb-stick {
@@ -835,7 +957,7 @@
 .tf-mpad.tf-mpad--portrait[data-tour] {
   display: flex;
   grid-template-columns: none;
-  height: auto;
+  height: var(--mpad-portrait-h, auto);
   width: 100%;
 }
 

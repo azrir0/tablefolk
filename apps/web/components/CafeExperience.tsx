@@ -1950,7 +1950,7 @@ export function CafeExperience() {
         <div
           className={`social-chat fixed right-3 z-30 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border border-oat-300 bg-oat-50/95 shadow-cozy backdrop-blur short:rounded-2xl ${
             isCafePadActive && padMode === "portrait"
-              ? "!bottom-44 !max-h-[calc(100dvh-230px)]"
+              ? "!bottom-[calc(var(--tf-mpad-portrait-h,176px)+10px)] !max-h-[calc(100dvh-var(--tf-mpad-portrait-h,176px)-74px)]"
               : isCafePadActive && padMode === "landscape"
                 ? "!top-14 !bottom-auto !h-[calc(100dvh-4.5rem)] !max-h-[calc(100dvh-4.5rem)]"
                 : "bottom-16 short:bottom-11 short:h-[calc(100dvh-5.5rem)]"
