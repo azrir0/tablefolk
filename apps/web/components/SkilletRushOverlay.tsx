@@ -54,6 +54,7 @@ import {
   type MobilePadMode,
 } from "./MobileGamePad";
 import { SkilletRushCanvas } from "./SkilletRushCanvas";
+import { FpsQuickButton } from "./FpsControls";
 
 interface SkilletRushOverlayProps {
   gameRoomId: string;
@@ -829,6 +830,7 @@ export function SkilletRushOverlay({
             <BookOpen className="h-3.5 w-3.5 text-[#FDE68A]" />
             <span className="hidden sm:inline">Rules</span>
           </button>
+          <FpsQuickButton />
           <button
             type="button"
             onClick={() => {

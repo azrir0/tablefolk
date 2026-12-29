@@ -3,6 +3,7 @@
 import { paintKitchenMark } from "./KitchenArt";
 
 import React, { useEffect, useRef } from "react";
+import { fpsStore, fpsToMinFrameMs } from "@/lib/fps";
 import {
   DEFAULT_AVATAR_CONFIG,
   avatarArt,
@@ -760,11 +761,20 @@ export function SkilletRushCanvas({
     const maxDpr = isCoarse ? 1.5 : 2;
     let lastTs = performance.now();
     let prevSt: SkilletPublicState | null = null;
+    let minFrameMs = fpsToMinFrameMs(fpsStore.getTargetFps());
+    const unsubFps = fpsStore.subscribe(() => {
+      minFrameMs = fpsToMinFrameMs(fpsStore.getTargetFps());
+    });
 
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const render = (time: number) => {
-      const dt = Math.min(0.05, Math.max(0.004, (time - lastTs) / 1000));
+      if (minFrameMs > 0 && time - lastTs < minFrameMs) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.002, (time - lastTs) / 1000));
       lastTs = time;
+      fpsStore.recordFrame(time);
       const nowMs = motion.matches ? 0 : time;
       const canvas = canvasRef.current;
       const st = stateRef.current;
@@ -1258,7 +1268,10 @@ export function SkilletRushCanvas({
     };
 
     rafId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      unsubFps();
+    };
   }, [myUserId, showBothKitchens, canPing]);
 
   const aspectRatio = `${state.width} / ${state.height}`;

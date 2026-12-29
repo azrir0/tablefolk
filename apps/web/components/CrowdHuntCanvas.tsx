@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
+import { fpsStore, fpsToMinFrameMs } from "@/lib/fps";
 import {
   DEFAULT_AVATAR_CONFIG,
   avatarArt,
@@ -624,10 +625,19 @@ export function CrowdHuntCanvas({
     let water: number[] = [];
     let lastTs = performance.now();
     let prevPub: CrowdPublicState | null = null;
+    let minFrameMs = fpsToMinFrameMs(fpsStore.getTargetFps());
+    const unsubFps = fpsStore.subscribe(() => {
+      minFrameMs = fpsToMinFrameMs(fpsStore.getTargetFps());
+    });
 
     const frame = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000));
+      if (minFrameMs > 0 && now - lastTs < minFrameMs) {
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.002, (now - lastTs) / 1000));
       lastTs = now;
+      fpsStore.recordFrame(now);
 
       const canvas = canvasRef.current;
       if (canvas) {
@@ -1240,7 +1250,10 @@ export function CrowdHuntCanvas({
     };
 
     rafId = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      unsubFps();
+    };
   }, []);
 
   // Allow Seekers to click/tap directly on a nearby guest to Capture them!

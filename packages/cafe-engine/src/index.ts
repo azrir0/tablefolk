@@ -13,6 +13,10 @@ export type {
   SyncedTableSnapshot,
 } from "./CafeScene.js";
 
+export interface CafeEngineOptions {
+  maxFps?: number;
+}
+
 export interface CafeEngineHandle {
   setLocalSessionId: (sessionId: string) => void;
   syncPlayers: (players: SyncedPlayerSnapshot[]) => void;
@@ -20,13 +24,15 @@ export interface CafeEngineHandle {
   setJoystickVector: (vx: number, vy: number) => void;
   triggerNearbyInteract: () => void;
   setPaused: (paused: boolean) => void;
+  setMaxFps: (fps: number) => void;
   resetInput: () => void;
   destroy: () => void;
 }
 
 export function mountCafeEngine(
   parent: HTMLElement,
-  callbacks: CafeEngineCallbacks
+  callbacks: CafeEngineCallbacks,
+  options?: CafeEngineOptions
 ): CafeEngineHandle {
   // Cap DPR to 1.5x on touch/mobile GPUs and 2x on desktop (avoids 9x pixel fill rate on 3x phones)
   const isTouchDevice =
@@ -35,6 +41,7 @@ export function mountCafeEngine(
       (typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0));
   const maxDpr = isTouchDevice ? 1.5 : 2;
   const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), maxDpr);
+  const initialFps = Math.max(30, Math.min(120, Math.round(options?.maxFps ?? 120)));
 
   const scene = new CozyCafeScene();
   scene.configure(callbacks, dpr);
@@ -49,6 +56,11 @@ export function mountCafeEngine(
     height: Math.round(cssHeight() * dpr),
     backgroundColor: "#F3E7D3",
     antialias: true,
+    fps: {
+      limit: initialFps,
+      target: initialFps,
+      smoothStep: false,
+    },
     render: {
       antialias: true,
       antialiasGL: true,
@@ -61,6 +73,21 @@ export function mountCafeEngine(
     },
     scene: [scene],
   });
+
+  const applyMaxFps = (fps: number) => {
+    const safeFps = Math.max(30, Math.min(120, Math.round(fps || 120)));
+    const loop = game.loop as Phaser.Core.TimeStep & {
+      _limitRate?: number;
+      _target?: number;
+    };
+    if (!loop) return;
+    loop.fpsLimit = safeFps;
+    loop.targetFps = safeFps;
+    loop._target = 1000 / safeFps;
+    // Slight 1.5ms tolerance prevents sub-ms RAF jitter on 60/90/120Hz panels from halving FPS
+    loop._limitRate = Math.max(0, 1000 / safeFps - 1.5);
+  };
+  applyMaxFps(initialFps);
 
   let destroyed = false;
   let lastW = 0;
@@ -98,6 +125,9 @@ export function mountCafeEngine(
         game.loop.wake();
         fitToParent();
       }
+    },
+    setMaxFps: (fps) => {
+      if (!destroyed) applyMaxFps(fps);
     },
     resetInput: () => {
       scene.resetInput();

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { FpsBadge } from "@/components/FpsControls";
 import { PwaServiceWorkerRegistrar } from "@/components/PwaServiceWorkerRegistrar";
 import "./globals.css";
 import "./system.css";
@@ -58,6 +59,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen bg-oat-100 text-espresso antialiased selection:bg-sage-300/40">
         <PwaServiceWorkerRegistrar />
+        <FpsBadge />
         {children}
       </body>
     </html>

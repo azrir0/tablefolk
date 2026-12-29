@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSy
 import { Headphones, Music, Play, Volume2, VolumeX, X } from "lucide-react";
 import { bgmEngine, type BgmSnapshot } from "@/lib/bgm";
 import { soundEngine } from "@/lib/sound";
+import { FpsSettingsSection } from "./FpsControls";
 
 export interface AudioControlsPopoverProps {
   compact?: boolean;
@@ -100,7 +101,7 @@ export function AudioControlsPopover({ compact = false, className = "" }: AudioC
     const vh = window.innerHeight;
     const margin = 10;
     const width = Math.min(286, Math.max(230, vw - margin * 2));
-    const estimatedHeight = popoverRef.current?.offsetHeight || 256;
+    const estimatedHeight = popoverRef.current?.offsetHeight || 380;
 
     // Right-align with trigger button when possible, then clamp within viewport.
     let left = rect.right - width;
@@ -281,7 +282,7 @@ export function AudioControlsPopover({ compact = false, className = "" }: AudioC
           aria-label="Audio controls"
           data-testid="audio-controls-popover"
           onKeyDown={(event) => event.stopPropagation()}
-          className="pointer-events-auto fixed z-[60] rounded-2xl border border-oat-300 bg-oat-50/98 p-3.5 text-espresso shadow-cozy backdrop-blur-md"
+          className="pointer-events-auto fixed z-[60] max-h-[calc(100dvh-20px)] overflow-y-auto rounded-2xl border border-oat-300 bg-oat-50/98 p-3.5 text-espresso shadow-cozy backdrop-blur-md"
           style={{
             top: panelPos?.top ?? 64,
             left: panelPos?.left ?? 12,
@@ -420,6 +421,9 @@ export function AudioControlsPopover({ compact = false, className = "" }: AudioC
               {sfxMuted ? "Off" : "On"}
             </button>
           </div>
+
+          {/* Display Frame Rate (30 / 60 / 90 / 120 FPS) */}
+          <FpsSettingsSection className="mt-2.5" />
         </div>
       )}
     </div>

@@ -68,6 +68,7 @@ import {
   type ActiveGameRef,
 } from "@/lib/api";
 import { bgmEngine } from "@/lib/bgm";
+import { fpsStore } from "@/lib/fps";
 import { soundEngine } from "@/lib/sound";
 import { TableFolkVoiceEngine, type VoiceStateSnapshot } from "@/lib/voiceEngine";
 import { AudioControlsPopover } from "./AudioControlsPopover";
@@ -541,21 +542,26 @@ export function CafeExperience() {
 
     import("@tablefolk/cafe-engine").then(({ mountCafeEngine }) => {
       if (disposed || !mountRef.current) return;
-      const handle = mountCafeEngine(mountRef.current, {
-        onLocalMove: (payload) => {
-          localPosRef.current = { x: payload.x, y: payload.y };
-          refreshNearbyTableSeat(payload.x, payload.y);
-          cafeRoomRef.current?.send("player.move", payload);
+      const handle = mountCafeEngine(
+        mountRef.current,
+        {
+          onLocalMove: (payload) => {
+            localPosRef.current = { x: payload.x, y: payload.y };
+            refreshNearbyTableSeat(payload.x, payload.y);
+            cafeRoomRef.current?.send("player.move", payload);
+          },
+          onChairClick: (tableId, seatIndex) => {
+            cafeRoomRef.current?.send("table.reserveSeat", { tableId, seatIndex });
+          },
+          onSpectateTable: (tableId) => {
+            cafeRoomRef.current?.send("table.spectate", { tableId });
+          },
+          onInteract: handleInteract,
+          onNearbyPromptChange: setNearbyPrompt,
+          onFrameRendered: fpsStore.recordFrame,
         },
-        onChairClick: (tableId, seatIndex) => {
-          cafeRoomRef.current?.send("table.reserveSeat", { tableId, seatIndex });
-        },
-        onSpectateTable: (tableId) => {
-          cafeRoomRef.current?.send("table.spectate", { tableId });
-        },
-        onInteract: handleInteract,
-        onNearbyPromptChange: setNearbyPrompt,
-      });
+        { maxFps: fpsStore.getTargetFps() }
+      );
       engineRef.current = handle;
       setEngineReady(true);
     });
@@ -567,6 +573,16 @@ export function CafeExperience() {
       engineRef.current = null;
     };
   }, [userId, handleInteract, refreshNearbyTableSeat]);
+
+  // Live FPS limit sync into Phaser engine whenever user adjusts Frame Rate setting
+  useEffect(() => {
+    if (!engineReady) return;
+    const syncFps = () => {
+      engineRef.current?.setMaxFps(fpsStore.getTargetFps());
+    };
+    syncFps();
+    return fpsStore.subscribe(syncFps);
+  }, [engineReady]);
 
   // Push initial sessionId + cached snapshots into Phaser ONLY when engine mounts or room changes
   useEffect(() => {

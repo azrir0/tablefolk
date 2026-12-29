@@ -37,6 +37,7 @@ import { WS_BASE_URL, getStoredToken } from "@/lib/api";
 import { buildCrowdHuntGuide } from "@/lib/guides/crowd-hunt";
 import { soundEngine } from "@/lib/sound";
 import { CrowdHuntCanvas, type CrowdBurstFx } from "./CrowdHuntCanvas";
+import { FpsQuickButton } from "./FpsControls";
 import { GameStamp } from "./GameStamp";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
@@ -861,6 +862,8 @@ export function CrowdHuntOverlay({
             <BookOpen className="h-3.5 w-3.5 text-amberwarm-400" />
             <span className="hidden md:inline short:hidden">Rules</span>
           </button>
+
+          <FpsQuickButton />
 
           <button
             type="button"

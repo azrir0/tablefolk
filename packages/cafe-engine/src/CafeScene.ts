@@ -75,6 +75,7 @@ export interface CafeEngineCallbacks {
   onSpectateTable?: (tableId: string) => void;
   onInteract: (interactable: InteractableDefinition) => void;
   onNearbyPromptChange: (prompt: { label: string; subtitle: string; interactableId: string } | null) => void;
+  onFrameRendered?: (nowMs: number) => void;
 }
 
 interface ChairVisual {
@@ -487,6 +488,7 @@ export class CozyCafeScene extends Phaser.Scene {
   }
 
   update(_time: number, deltaMs: number) {
+    this.callbacks?.onFrameRendered?.(performance.now());
     const dt = Math.min(deltaMs / 1000, 0.05);
 
     // Framerate-independent camera follow smoothing (consistent across 30/60/120Hz displays)
