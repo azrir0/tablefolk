@@ -63,11 +63,19 @@ import { Dialog } from "./Dialog";
 import { GameQuickTour } from "./GameQuickTour";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
+import {
+  TvControllerShell,
+  TvWatchBanner,
+  type ControllerStatusTone,
+} from "./TvControllerShell";
 
 interface GildedDeedsOverlayProps {
   gameRoomId: string;
   myUserId: string;
   tutorialMode?: boolean;
+  controllerMode?: boolean;
+  tvMode?: boolean;
+  onToggleControllerMode?: () => void;
   onExitGame: (info?: { finished?: boolean; notice?: string }) => void;
   onOpenTutorial: () => void;
 }
@@ -166,6 +174,9 @@ export function GildedDeedsOverlay({
   gameRoomId,
   myUserId,
   tutorialMode = false,
+  controllerMode = false,
+  tvMode = false,
+  onToggleControllerMode,
   onExitGame,
   onOpenTutorial,
 }: GildedDeedsOverlayProps) {
@@ -208,6 +219,7 @@ export function GildedDeedsOverlay({
   const [payTableIds, setPayTableIds] = useState<string[]>([]);
 
   // UI chrome states
+  const [controllerTab, setControllerTab] = useState<"hand" | "table">("hand");
   const [showVictoryModal, setShowVictoryModal] = useState(true);
   const [showQuickTour, setShowQuickTour] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(() => !soundEngine.isMuted());
@@ -446,12 +458,21 @@ export function GildedDeedsOverlay({
 
   const hasPublicState = Boolean(publicState);
   useEffect(() => {
-    if (!hasPublicState || isSpectator || tutorialMode || !hasDedicatedQuickTour) return;
+    if (
+      !hasPublicState ||
+      isSpectator ||
+      tutorialMode ||
+      tvMode ||
+      controllerMode ||
+      !hasDedicatedQuickTour
+    ) {
+      return;
+    }
     if (!hasCompletedQuickTour("gilded-deeds" as SupportedGameSlug)) {
       const t = setTimeout(() => setShowQuickTour(true), 650);
       return () => clearTimeout(t);
     }
-  }, [hasPublicState, isSpectator, tutorialMode, hasDedicatedQuickTour]);
+  }, [hasPublicState, isSpectator, tutorialMode, tvMode, controllerMode, hasDedicatedQuickTour]);
 
   const sendAction = (action: GildedAction) => {
     roomRef.current?.send("game.action", action);
@@ -1544,6 +1565,770 @@ export function GildedDeedsOverlay({
     );
   };
 
+  // ================= JACKBOX PHONE CONTROLLER MODE =================
+  if (controllerMode && !isSpectator && !isFinished) {
+    const isMyReactionNow =
+      publicState.phase === "AWAITING_REACTION" && Boolean(privateState?.isMyReaction) && Boolean(pa);
+    const isMyPaymentNow =
+      publicState.phase === "AWAITING_PAYMENT" &&
+      Boolean(privateState?.isMyPayment) &&
+      Boolean(pa) &&
+      Boolean(myPublic);
+    const isMyDiscardNow =
+      publicState.phase === "DISCARD_EXCESS" && Boolean(privateState && privateState.mustDiscardCount > 0);
+
+    let statusText = `${activePlayer?.displayName ?? "Rival"}'s Turn — Watch the TV`;
+    let statusTone: ControllerStatusTone = "waiting";
+
+    if (isMyReactionNow && pa) {
+      statusText = `REACT NOW! ${pa.sourceCardName.toUpperCase()} TARGETS YOU`;
+      statusTone = "urgent";
+    } else if (isMyPaymentNow && pa) {
+      statusText = `PAY $${pa.amountOwed}M TO ${getPlayerName(pa.sourcePlayerId).toUpperCase()}`;
+      statusTone = "urgent";
+    } else if (isMyDiscardNow && privateState) {
+      statusText = `HAND LIMIT 7 · TAP ${privateState.mustDiscardCount} CARD${privateState.mustDiscardCount === 1 ? "" : "S"} TO DISCARD`;
+      statusTone = "urgent";
+    } else if (publicState.phase === "AWAITING_REACTION" && pa) {
+      statusText = `Waiting for ${getPlayerName(pa.responderId)} to React...`;
+      statusTone = "waiting";
+    } else if (publicState.phase === "AWAITING_PAYMENT" && pa) {
+      statusText = `${getPlayerName(pa.currentTargetId)} Paying $${pa.amountOwed}M...`;
+      statusTone = "waiting";
+    } else if (isMyTurn && publicState.phase === "PLAY_CARDS") {
+      statusText =
+        publicState.playsRemaining > 0
+          ? `Your Turn · ${publicState.playsRemaining}/3 Plays Left`
+          : "All 3 Plays Used · Move Wilds or End Turn!";
+      statusTone = "active";
+    }
+
+    const handCount = privateState?.hand.length ?? 0;
+    const willDiscardOnEnd = handCount > 7;
+
+    const controllerHeaderMeta = (
+      <div className="flex items-center gap-1">
+        <span className="rounded-full bg-amberwarm-400/20 px-2 py-0.5 text-[10px] font-black text-amberwarm-300">
+          {myPublic?.completeSetCount ?? 0}/{publicState.setsToWin} Sets
+        </span>
+        <span className="rounded-full bg-sage-500/25 px-2 py-0.5 font-mono text-[10px] font-black text-sage-100">
+          ${myPublic?.bankTotal ?? 0}M
+        </span>
+        {isMyTurn && publicState.phase === "PLAY_CARDS" && (
+          <span className="rounded-full bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-black text-white">
+            {publicState.playsRemaining}/3
+          </span>
+        )}
+      </div>
+    );
+
+    const controllerFooter = isMyReactionNow ? null : isMyPaymentNow && pa ? (
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setPayBankIds([]);
+            setPayTableIds([]);
+          }}
+          className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 text-xs font-black uppercase text-oat-100 active:scale-[0.98]"
+        >
+          Clear
+        </button>
+        <button
+          type="button"
+          disabled={!paymentComputation.valid}
+          onClick={() =>
+            sendAction({
+              type: "PAY_DEBT",
+              bankCardIds: payBankIds,
+              tableCardIds: payTableIds,
+            })
+          }
+          className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-amberwarm-400 px-4 py-3.5 font-display text-base font-black uppercase text-espresso shadow-lg active:scale-[0.98] disabled:bg-white/10 disabled:text-oat-300/50"
+        >
+          <CheckCircle2 className="h-5 w-5" />
+          PAY NOW (${paymentComputation.selectedTotal}M / ${pa.amountOwed}M)
+        </button>
+      </div>
+    ) : isMyDiscardNow && privateState ? (
+      <button
+        type="button"
+        disabled={discardIds.length !== privateState.mustDiscardCount}
+        onClick={() => sendAction({ type: "DISCARD_CARDS", cardIds: discardIds })}
+        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-terracotta-500 px-4 py-3.5 font-display text-base font-black uppercase text-white shadow-lg active:scale-[0.98] disabled:bg-white/10 disabled:text-oat-300/50"
+      >
+        <Trash2 className="h-5 w-5" />
+        CONFIRM DISCARD ({discardIds.length}/{privateState.mustDiscardCount})
+      </button>
+    ) : isMyTurn && publicState.phase === "PLAY_CARDS" ? (
+      <button
+        type="button"
+        onClick={() => sendAction({ type: "END_TURN" })}
+        className={`flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 font-display text-base font-black uppercase shadow-lg active:scale-[0.98] ${
+          publicState.playsRemaining === 0
+            ? "animate-pulse bg-sage-500 text-white"
+            : "border border-amberwarm-400/50 bg-amberwarm-400/20 text-amberwarm-300"
+        }`}
+      >
+        <CheckCircle2 className="h-5 w-5" />
+        {willDiscardOnEnd ? `End Turn (Discard ${handCount - 7})` : "End Turn"}
+      </button>
+    ) : (
+      <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs font-bold text-oat-200">
+        <span className="truncate">
+          {activePlayer?.displayName ?? "Rival"} · {publicState.playsRemaining}/3 plays left
+        </span>
+        {privateState && privateState.myNoDealCardIds.length > 0 && (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-terracotta-500/30 px-2 py-0.5 text-[10px] font-black text-terracotta-100">
+            <Shield className="h-3 w-3" /> {privateState.myNoDealCardIds.length}× No Deal!
+          </span>
+        )}
+      </div>
+    );
+
+    return (
+      <>
+        {disconnected && (
+          <ConnectionLost
+            retry={() => {
+              setDisconnected(false);
+              setPublicState(null);
+              setRetryCount((c) => c + 1);
+            }}
+            leave={() => onExitGame({ finished: false })}
+          />
+        )}
+
+        <TvControllerShell
+          gameTitle="Deal Steal"
+          accent="amber"
+          statusText={statusText}
+          statusTone={statusTone}
+          timerText={`${remainingSec}s`}
+          headerMeta={controllerHeaderMeta}
+          onToggleFullView={onToggleControllerMode}
+          onOpenTutorial={onOpenTutorial}
+          leaveNode={
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && !isFinished}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: isFinished })}
+              className="inline-flex h-7 items-center gap-1 rounded-xl border border-white/15 bg-white/10 px-2 text-[11px] font-bold text-oat-100 hover:bg-terracotta-500"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </LeaveMatchButton>
+          }
+          footer={controllerFooter}
+        >
+          {actionToast && (
+            <div className="mb-3 rounded-2xl border border-amberwarm-400/70 bg-[#322217] px-3.5 py-2 text-center text-xs font-extrabold text-amberwarm-200 shadow">
+              {actionToast}
+            </div>
+          )}
+
+          {/* URGENT TAKEOVER 1: REACTION / NO DEAL! COUNTER WINDOW */}
+          {isMyReactionNow && pa && privateState ? (
+            <section className="flex flex-1 flex-col justify-between gap-4 rounded-3xl border-2 border-terracotta-400 bg-gradient-to-b from-[#3A1B17] to-[#231210] p-4 shadow-xl">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-terracotta-500 px-3 py-1 text-xs font-black uppercase tracking-wider text-white">
+                    <ShieldAlert className="h-4 w-4" /> Urgent Defense
+                  </span>
+                  {pa.counterChain.length > 0 && (
+                    <span className="rounded-full bg-amberwarm-400 px-2.5 py-1 text-xs font-black text-espresso">
+                      Counter Chain ×{pa.counterChain.length}
+                    </span>
+                  )}
+                </div>
+
+                <h2 className="font-display text-xl font-black leading-snug text-white">
+                  {renderReactionHeadline()}
+                </h2>
+
+                {pa.counterChain.length > 0 && (
+                  <div className="space-y-1.5 rounded-2xl border border-white/15 bg-black/30 p-3">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-oat-300">
+                      No Deal! Stack
+                    </div>
+                    {pa.counterChain.map((entry, idx) => (
+                      <div
+                        key={`${entry.cardId}-${idx}`}
+                        className="flex items-center justify-between rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white"
+                      >
+                        <span>
+                          #{idx + 1} {entry.playerName} played No Deal!
+                        </span>
+                        <span
+                          className={`rounded px-2 py-0.5 text-[10px] font-black ${
+                            idx % 2 === 0
+                              ? "bg-sage-500 text-white"
+                              : "bg-terracotta-500 text-white"
+                          }`}
+                        >
+                          {idx % 2 === 0 ? "BLOCKS" : "OVERRIDES"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <p className="text-xs font-semibold leading-relaxed text-oat-200">
+                  {pa.counterChain.length % 2 === 1
+                    ? `Your ${pa.sourceCardName} is BLOCKED! Slam a No Deal! to override, or accept the block.`
+                    : pa.amountOwed > 0
+                      ? `Slam No Deal! to cancel this $${pa.amountOwed}M charge completely — or accept to choose payment cards.`
+                      : `Slam No Deal! to block this action completely — or accept and let it resolve.`}
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-3">
+                {privateState.myNoDealCardIds.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      sendAction({
+                        type: "RESPOND_REACTION",
+                        decision: "counter",
+                        cardId: privateState.myNoDealCardIds[0],
+                      })
+                    }
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-amberwarm-300 bg-terracotta-500 px-4 py-4 font-display text-lg font-black uppercase text-white shadow-xl active:scale-[0.98]"
+                  >
+                    <Shield className="h-5 w-5" />
+                    NO DEAL! ({pa.counterChain.length % 2 === 1 ? "OVERRIDE" : "BLOCK"} ·{" "}
+                    {privateState.myNoDealCardIds.length} Left)
+                  </button>
+                ) : (
+                  <div className="rounded-2xl border border-white/10 bg-black/25 px-4 py-2.5 text-center text-xs font-bold text-oat-300">
+                    No &ldquo;No Deal!&rdquo; card in hand
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => sendAction({ type: "RESPOND_REACTION", decision: "accept" })}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amberwarm-400 px-4 py-4 font-display text-base font-black uppercase text-espresso shadow-lg active:scale-[0.98]"
+                >
+                  <Check className="h-5 w-5 stroke-[3]" />
+                  {pa.counterChain.length % 2 === 1
+                    ? "Accept Block"
+                    : pa.amountOwed > 0
+                      ? `Accept & Pay $${pa.amountOwed}M`
+                      : "Accept"}
+                </button>
+              </div>
+            </section>
+          ) : isMyPaymentNow && pa && myPublic && privateState ? (
+            /* URGENT TAKEOVER 2: PAYMENT PICKER */
+            <section className="space-y-3 pb-2">
+              <div className="rounded-3xl border-2 border-amberwarm-400/80 bg-[#2C1E14] p-3.5 shadow-lg">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-black uppercase tracking-wider text-amberwarm-300">
+                      Payment Settlement · No Change Given
+                    </div>
+                    <h2 className="font-display text-lg font-black text-white">
+                      Pay {getPlayerName(pa.sourcePlayerId)} ${pa.amountOwed}M
+                    </h2>
+                    <div className="text-xs font-semibold text-oat-300">{pa.sourceCardName}</div>
+                  </div>
+                  <div className="rounded-2xl bg-black/40 px-3 py-1.5 text-right">
+                    <div className="text-[9.5px] font-bold uppercase text-oat-300">Selected</div>
+                    <div
+                      className={`font-mono text-base font-black ${
+                        paymentComputation.valid ? "text-emerald-300" : "text-amberwarm-300"
+                      }`}
+                    >
+                      ${paymentComputation.selectedTotal}M / ${pa.amountOwed}M
+                    </div>
+                  </div>
+                </div>
+
+                {privateState.suggestedPayment && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playBrushClick();
+                      setPayBankIds(privateState.suggestedPayment!.bankCardIds);
+                      setPayTableIds(privateState.suggestedPayment!.tableCardIds);
+                    }}
+                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-sage-500 px-4 py-3 font-display text-sm font-black text-white shadow active:scale-[0.98]"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    Auto-Select Minimum (${privateState.suggestedPayment.totalValue}M)
+                  </button>
+                )}
+
+                {paymentComputation.warning && (
+                  <div
+                    className={`mt-2.5 flex items-center gap-2 rounded-2xl px-3 py-2 text-xs font-bold ${
+                      paymentComputation.valid
+                        ? "bg-amberwarm-400/20 text-amberwarm-200"
+                        : "bg-terracotta-500/25 text-terracotta-100"
+                    }`}
+                  >
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>{paymentComputation.warning}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Bank Cards */}
+              <div className="rounded-2xl border border-white/15 bg-white/[0.04] p-3">
+                <div className="mb-2 text-xs font-black uppercase tracking-wider text-sage-200">
+                  Your Bank (${myPublic.bankTotal}M)
+                </div>
+                {myPublic.bank.length === 0 ? (
+                  <p className="text-xs font-semibold text-oat-300">No cards in Bank.</p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {myPublic.bank.map((c) => {
+                      const checked = payBankIds.includes(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playBrushClick();
+                            setPayBankIds((prev) =>
+                              prev.includes(c.id)
+                                ? prev.filter((id) => id !== c.id)
+                                : [...prev, c.id]
+                            );
+                          }}
+                          className={`flex items-center justify-between rounded-2xl border-2 px-3 py-2.5 text-left transition active:scale-[0.98] ${
+                            checked
+                              ? "border-sage-400 bg-sage-500 text-white shadow"
+                              : "border-white/15 bg-white/10 text-oat-50"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-mono text-sm font-black">${c.value}M</div>
+                            <div className="truncate text-[11px] font-semibold opacity-90">
+                              {c.name}
+                            </div>
+                          </div>
+                          {checked && <Check className="h-4 w-4 shrink-0 stroke-[3]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Table Properties */}
+              <div className="rounded-2xl border border-white/15 bg-white/[0.04] p-3">
+                <div className="mb-2 text-xs font-black uppercase tracking-wider text-amberwarm-300">
+                  Your Table Properties &amp; Buildings
+                </div>
+                {myPublic.sets.length === 0 ? (
+                  <p className="text-xs font-semibold text-oat-300">No properties on table.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {myPublic.sets.map((s) => {
+                      const m = PROPERTY_COLOR_META[s.color];
+                      const allCards: Array<{ card: GildedCard; label: string }> = [
+                        ...s.cards.map((c) => ({ card: c, label: c.name })),
+                        ...(s.boutiqueCard
+                          ? [{ card: s.boutiqueCard, label: "Boutique (Bank)" }]
+                          : []),
+                        ...(s.villaCard
+                          ? [{ card: s.villaCard, label: "Grand Villa (Bank)" }]
+                          : []),
+                      ];
+                      return (
+                        <div
+                          key={s.color}
+                          style={{ borderColor: m.hex }}
+                          className="rounded-2xl border-2 bg-black/25 p-2.5"
+                        >
+                          <div className="mb-1.5 flex items-center justify-between text-xs font-black">
+                            <span
+                              className="rounded-md px-2 py-0.5 text-[10.5px]"
+                              style={{ backgroundColor: m.hex, color: m.textHex }}
+                            >
+                              {m.label}
+                            </span>
+                            {s.isComplete && (
+                              <span className="rounded bg-amberwarm-400 px-1.5 py-0.5 text-[9.5px] text-espresso">
+                                COMPLETE SET
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                            {allCards.map(({ card: c, label }) => {
+                              const unpayable = c.value <= 0;
+                              const checked = payTableIds.includes(c.id);
+                              return (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  disabled={unpayable}
+                                  onClick={() => {
+                                    soundEngine.playBrushClick();
+                                    setPayTableIds((prev) =>
+                                      prev.includes(c.id)
+                                        ? prev.filter((id) => id !== c.id)
+                                        : [...prev, c.id]
+                                    );
+                                  }}
+                                  className={`flex items-center justify-between rounded-xl border-2 px-3 py-2 text-xs font-extrabold transition ${
+                                    unpayable
+                                      ? "cursor-not-allowed border-white/10 bg-white/5 text-oat-300/40 line-through"
+                                      : checked
+                                        ? "border-terracotta-400 bg-terracotta-500 text-white"
+                                        : "border-white/15 bg-white/10 text-oat-50"
+                                  }`}
+                                >
+                                  <span className="truncate">
+                                    <span className="mr-1.5 font-mono">${c.value}M</span>
+                                    {label}
+                                  </span>
+                                  {checked && <Check className="h-4 w-4 shrink-0 stroke-[3]" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </section>
+          ) : isMyDiscardNow && privateState ? (
+            /* URGENT TAKEOVER 3: DISCARD OVER-LIMIT */
+            <section className="space-y-3 pb-2">
+              <div className="rounded-3xl border-2 border-terracotta-400 bg-[#351A16] p-3.5 text-center">
+                <h2 className="font-display text-base font-black text-white">
+                  Tap {privateState.mustDiscardCount} Excess Card
+                  {privateState.mustDiscardCount === 1 ? "" : "s"} to Discard
+                </h2>
+                <p className="mt-0.5 text-xs font-semibold text-oat-200">
+                  Selected {discardIds.length} / {privateState.mustDiscardCount} — Hand limit is 7
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {privateState.hand.map((card) => {
+                  const isMarked = discardIds.includes(card.id);
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={() => handleSelectHandCard(card)}
+                      className={`relative flex min-h-[126px] flex-col overflow-hidden rounded-2xl border-2 bg-oat-50 text-left text-espresso shadow transition active:scale-[0.97] ${
+                        isMarked
+                          ? "border-terracotta-400 ring-4 ring-terracotta-500/80"
+                          : "border-white/30"
+                      }`}
+                    >
+                      <div
+                        style={cardHeaderStyle(card)}
+                        className="flex w-full items-center justify-between px-2 py-1.5 text-[10px] font-black uppercase"
+                      >
+                        <span className="truncate">{cardKindTag(card)}</span>
+                        <span className="ml-1 shrink-0 rounded bg-black/25 px-1.5 font-mono">
+                          ${card.value}M
+                        </span>
+                      </div>
+                      <div className="flex flex-1 flex-col justify-between p-2.5">
+                        <div className="font-display text-xs font-bold leading-snug text-espresso">
+                          {card.name}
+                        </div>
+                        <div className="mt-1 flex items-center justify-between">
+                          <span className="text-[10px] font-semibold text-espresso-muted">
+                            {card.kind === "CASH" ? "Cash" : cardKindTag(card)}
+                          </span>
+                          {isMarked && (
+                            <span className="rounded-md bg-terracotta-500 px-1.5 py-0.5 text-[10px] font-black text-white">
+                              DISCARD
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ) : (
+            /* NORMAL CONTROLLER VIEW: 2 CLEAN TABS */
+            <div className="flex flex-1 flex-col gap-3 pb-2">
+              {/* 2-Tab Switcher */}
+              <div className="grid shrink-0 grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-white/[0.06] p-1">
+                <button
+                  type="button"
+                  onClick={() => setControllerTab("hand")}
+                  className={`rounded-xl py-2.5 font-display text-xs font-black uppercase tracking-wide transition ${
+                    controllerTab === "hand"
+                      ? "bg-amberwarm-400 text-espresso shadow"
+                      : "text-oat-200 hover:bg-white/10"
+                  }`}
+                >
+                  My Hand ({privateState?.hand.length ?? 0})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setControllerTab("table")}
+                  className={`rounded-xl py-2.5 font-display text-xs font-black uppercase tracking-wide transition ${
+                    controllerTab === "table"
+                      ? "bg-amberwarm-400 text-espresso shadow"
+                      : "text-oat-200 hover:bg-white/10"
+                  }`}
+                >
+                  My Table (${myPublic?.bankTotal ?? 0}M)
+                </button>
+              </div>
+
+              {controllerTab === "hand" ? (
+                <div className="flex flex-1 flex-col gap-3">
+                  {/* Waiting banner when another player is resolving reaction/payment */}
+                  {publicState.phase === "AWAITING_REACTION" && pa && (
+                    <TvWatchBanner
+                      title={`Waiting for ${getPlayerName(pa.responderId)}`}
+                      subtitle={renderReactionHeadline()}
+                    />
+                  )}
+                  {publicState.phase === "AWAITING_PAYMENT" && pa && (
+                    <TvWatchBanner
+                      title={`${getPlayerName(pa.currentTargetId)} Owes $${pa.amountOwed}M`}
+                      subtitle="Watch the TV while payment settles!"
+                    />
+                  )}
+
+                  {/* Selected Card Huge Action Panel */}
+                  {selectedCard && privateState?.canPlayCards && (
+                    <section className="rounded-3xl border-2 border-amberwarm-400 bg-oat-50 p-3.5 text-espresso shadow-xl">
+                      {renderActionDockContent()}
+                    </section>
+                  )}
+
+                  {/* Giant Crisp Private Hand Grid */}
+                  {!privateState || privateState.hand.length === 0 ? (
+                    <TvWatchBanner
+                      title="Empty Hand!"
+                      subtitle="You'll draw 5 fresh cards automatically at the start of your next turn."
+                    />
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                      {privateState.hand.map((card) => {
+                        const isSelected = selectedHandCardId === card.id;
+                        const interactive = Boolean(privateState.canPlayCards);
+                        const rentMeta =
+                          card.kind === "PROPERTY" && card.color
+                            ? PROPERTY_COLOR_META[card.color]
+                            : null;
+                        return (
+                          <button
+                            key={card.id}
+                            type="button"
+                            disabled={!interactive}
+                            onClick={() => handleSelectHandCard(card)}
+                            className={`deed-card relative flex min-h-[146px] flex-col overflow-hidden rounded-2xl border-2 bg-oat-50 text-left text-espresso shadow-md transition-all active:scale-[0.97] ${
+                              isSelected
+                                ? "-translate-y-1 border-amberwarm-400 ring-4 ring-amberwarm-400/80 shadow-xl"
+                                : interactive
+                                  ? "border-white/60 hover:border-amberwarm-400"
+                                  : "border-white/20 opacity-80"
+                            }`}
+                          >
+                            <div
+                              style={cardHeaderStyle(card)}
+                              className="flex w-full items-center justify-between px-2.5 py-1.5 text-[10.5px] font-black uppercase tracking-tight"
+                            >
+                              <span className="truncate">{cardKindTag(card)}</span>
+                              <span className="ml-1 shrink-0 rounded bg-black/25 px-1.5 py-0.5 font-mono text-[10px]">
+                                ${card.value}M
+                              </span>
+                            </div>
+                            <DeedPrint kind={card.kind} />
+                            <div className="flex flex-1 flex-col justify-between p-2.5">
+                              <div className="font-display text-sm font-black leading-tight text-espresso">
+                                {card.name}
+                              </div>
+                              {rentMeta ? (
+                                <div className="mt-1 text-[10.5px] font-bold text-espresso-muted">
+                                  Set {rentMeta.setSize} · ${rentMeta.rentLadder.join("/")}M
+                                </div>
+                              ) : (
+                                <div className="mt-1 line-clamp-2 text-[10.5px] font-semibold leading-snug text-espresso-soft">
+                                  {card.description}
+                                </div>
+                              )}
+                              <div className="mt-1.5 flex items-center justify-between text-[9.5px] font-extrabold text-espresso-soft">
+                                <span>
+                                  {card.kind === "CASH"
+                                    ? "Bank Only"
+                                    : isBankableCard(card)
+                                      ? "Play / Bank"
+                                      : "Estate Only"}
+                                </span>
+                                {isSelected && (
+                                  <span className="rounded-md bg-amberwarm-400 px-1.5 py-0.5 text-espresso">
+                                    SELECTED
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* MY PROPERTIES & BANK TAB */
+                <div className="space-y-3">
+                  {/* Free Wild Move Picker inside Table Tab */}
+                  {movingWild && privateState?.canMoveWild && (
+                    <div className="rounded-3xl border-2 border-sage-400 bg-oat-50 p-3.5 text-espresso shadow-lg">
+                      {renderActionDockContent()}
+                    </div>
+                  )}
+
+                  {/* My Bank Summary */}
+                  <div className="rounded-3xl border border-sage-400/40 bg-[#142C21] p-3.5">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 font-display text-sm font-black uppercase text-sage-100">
+                        <Coins className="h-4 w-4 text-amberwarm-400" /> My Bank
+                      </span>
+                      <span className="rounded-full bg-sage-500 px-3 py-0.5 font-mono text-sm font-black text-white">
+                        ${myPublic?.bankTotal ?? 0}M
+                      </span>
+                    </div>
+                    {!myPublic || myPublic.bank.length === 0 ? (
+                      <p className="mt-2 text-xs font-semibold text-sage-200/75">
+                        No banked cash yet — bank Cash or spare Action cards to protect your estates!
+                      </p>
+                    ) : (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {[...myPublic.bank]
+                          .sort((a, b) => b.value - a.value)
+                          .map((c) => (
+                            <span
+                              key={c.id}
+                              className="inline-flex items-center gap-1 rounded-xl border border-sage-300/40 bg-white/10 px-2.5 py-1 text-xs font-extrabold text-white"
+                            >
+                              <span className="font-mono text-amberwarm-300">${c.value}M</span>
+                              {c.kind !== "CASH" && (
+                                <span className="max-w-[90px] truncate text-[10.5px] opacity-85">
+                                  {c.name}
+                                </span>
+                              )}
+                            </span>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* My Property Sets List (ONLY mine!) */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-xs font-black uppercase tracking-wider text-oat-300">
+                        My Property Sets ({myPublic?.completeSetCount ?? 0}/{publicState.setsToWin} Complete)
+                      </span>
+                      {privateState?.canMoveWild &&
+                        myPublic?.sets.some((s) => s.cards.some(isWildCard)) && (
+                          <span className="rounded-full bg-sage-500/25 px-2 py-0.5 text-[10px] font-black text-sage-200">
+                            Free Wild Moves Active
+                          </span>
+                        )}
+                    </div>
+
+                    {!myPublic || myPublic.sets.length === 0 ? (
+                      <div className="rounded-3xl border border-dashed border-white/20 bg-white/[0.04] p-6 text-center text-xs font-semibold text-oat-300">
+                        No properties laid down yet — switch to My Hand to play deeds!
+                      </div>
+                    ) : (
+                      myPublic.sets.map((s) => {
+                        const m = PROPERTY_COLOR_META[s.color];
+                        return (
+                          <div
+                            key={s.color}
+                            style={{ borderColor: m.hex }}
+                            className={`overflow-hidden rounded-2xl border-2 bg-oat-50 text-espresso shadow ${
+                              s.isComplete ? "ring-2 ring-amberwarm-400" : ""
+                            }`}
+                          >
+                            <div
+                              style={{ backgroundColor: m.hex, color: m.textHex }}
+                              className="flex items-center justify-between px-3 py-2 text-xs font-black"
+                            >
+                              <span className="flex items-center gap-1.5">
+                                {m.label} ({s.cards.length}/{s.requiredSize})
+                                {s.isComplete && <Crown className="h-3.5 w-3.5" />}
+                              </span>
+                              <span className="rounded-full bg-black/25 px-2 py-0.5 font-mono text-[11px]">
+                                Rent ${s.currentRent}M
+                              </span>
+                            </div>
+                            <div className="space-y-1.5 p-2.5">
+                              {(s.boutiqueCard || s.villaCard) && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {s.boutiqueCard && (
+                                    <span className="inline-flex items-center gap-1 rounded-lg bg-amberwarm-100 px-2 py-0.5 text-[10px] font-black text-amberwarm-600">
+                                      <Home className="h-3 w-3" /> Boutique +$3M
+                                    </span>
+                                  )}
+                                  {s.villaCard && (
+                                    <span className="inline-flex items-center gap-1 rounded-lg bg-espresso px-2 py-0.5 text-[10px] font-black text-amberwarm-400">
+                                      <Building2 className="h-3 w-3" /> Grand Villa +$4M
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              {s.cards.map((c) => {
+                                const canMoveThisWild =
+                                  Boolean(privateState?.canMoveWild) && isWildCard(c);
+                                return (
+                                  <div
+                                    key={c.id}
+                                    className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs font-bold shadow-sm"
+                                  >
+                                    <span className="truncate">
+                                      {c.kind === "WILD_RAINBOW"
+                                        ? "🌈 "
+                                        : c.kind === "WILD_DUAL"
+                                          ? "🔀 "
+                                          : ""}
+                                      {c.name}
+                                    </span>
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                      <span className="font-mono text-[11px] text-espresso-muted">
+                                        ${c.value}M
+                                      </span>
+                                      {canMoveThisWild && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setMovingWild({ card: c, fromColor: s.color })
+                                          }
+                                          className="rounded-lg bg-sage-500 px-2.5 py-1 text-[10.5px] font-black text-white shadow-sm active:scale-95"
+                                        >
+                                          {c.kind === "WILD_DUAL" ? "Flip Wild" : "Move Wild"}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </TvControllerShell>
+      </>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-oat-100 text-espresso">
       {disconnected && (
@@ -1617,7 +2402,16 @@ export function GildedDeedsOverlay({
 
         {/* Right Controls */}
         <div className="flex shrink-0 items-center gap-1.5 short:gap-1">
-          {hasDedicatedQuickTour && (
+          {tvMode && isFinished && !showVictoryModal && (
+            <button
+              type="button"
+              onClick={() => setShowVictoryModal(true)}
+              className="rounded-xl bg-amberwarm-400 px-3 py-1 text-xs font-black text-espresso hover:brightness-105"
+            >
+              Show Results
+            </button>
+          )}
+          {!tvMode && hasDedicatedQuickTour && (
             <button
               type="button"
               aria-label="Quick tour"
@@ -1630,55 +2424,63 @@ export function GildedDeedsOverlay({
             </button>
           )}
 
-          <button
-            type="button"
-            aria-label="Rules"
-            onClick={onOpenTutorial}
-            title="Deal Steal Rules"
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-amberwarm-400" />
-            <span className="hidden md:inline short:hidden">Rules</span>
-          </button>
+          {!tvMode && (
+            <button
+              type="button"
+              aria-label="Rules"
+              onClick={onOpenTutorial}
+              title="Deal Steal Rules"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-amberwarm-400" />
+              <span className="hidden md:inline short:hidden">Rules</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={toggleSound}
-            title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
-            className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
-          >
-            {soundEnabled ? (
-              <Volume2 className="h-3.5 w-3.5" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5 text-terracotta-100" />
-            )}
-          </button>
+          {!tvMode && (
+            <button
+              type="button"
+              onClick={toggleSound}
+              title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
+              className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-terracotta-100" />
+              )}
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setChatOpen((v) => !v)}
-            title="Table Chat & Quick Quips"
-            className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-            {unreadChat > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
-                {unreadChat}
-              </span>
-            )}
-          </button>
+          {!tvMode && (
+            <button
+              type="button"
+              onClick={() => setChatOpen((v) => !v)}
+              title="Table Chat & Quick Quips"
+              className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              {unreadChat > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
+                  {unreadChat}
+                </span>
+              )}
+            </button>
+          )}
 
-          <VoiceChatDock />
-          <LeaveMatchButton
-            type="button"
-            active={!isSpectator && !isFinished}
-            practice={tutorialMode}
-            onLeave={() => onExitGame({ finished: isFinished })}
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-oat-100/15 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-terracotta-500 short:px-1.5 short:py-0.5"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline short:hidden">Café</span>
-          </LeaveMatchButton>
+          {!tvMode && <VoiceChatDock />}
+          {!tvMode && (
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && !isFinished}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: isFinished })}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-oat-100/15 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-terracotta-500 short:px-1.5 short:py-0.5"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline short:hidden">Café</span>
+            </LeaveMatchButton>
+          )}
         </div>
       </header>
 
@@ -1690,6 +2492,146 @@ export function GildedDeedsOverlay({
       )}
 
       {/* ================= MAIN CARD-TABLE WORKSPACE ================= */}
+      {tvMode ? (
+        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-gradient-to-b from-oat-100 via-oat-100 to-oat-200/80 p-4">
+          {/* LIVE ACTION DRAMA BANNER FOR TV */}
+          {(publicState.phase === "AWAITING_REACTION" ||
+            publicState.phase === "AWAITING_PAYMENT") &&
+            pa && (
+              <section className="shrink-0 rounded-3xl border-2 border-terracotta-500 bg-gradient-to-r from-[#3B1B16] via-[#54221B] to-[#3B1B16] px-5 py-3.5 text-white shadow-xl">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amberwarm-400 text-espresso shadow">
+                      {publicState.phase === "AWAITING_PAYMENT" ? (
+                        <HandCoins className="h-6 w-6" />
+                      ) : (
+                        <ShieldAlert className="h-6 w-6" />
+                      )}
+                    </span>
+                    <div>
+                      <div className="text-xs font-black uppercase tracking-wider text-amberwarm-300">
+                        {publicState.phase === "AWAITING_PAYMENT"
+                          ? `Payment Settlement · $${pa.amountOwed}M Due`
+                          : `Action Counter Window${pa.counterChain.length > 0 ? ` · Chain ×${pa.counterChain.length}` : ""}`}
+                      </div>
+                      <div className="font-display text-lg font-black leading-tight text-white">
+                        {renderReactionHeadline()}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="rounded-2xl bg-white/15 px-3.5 py-1.5 text-xs font-black uppercase tracking-wide text-amberwarm-200">
+                    {publicState.phase === "AWAITING_PAYMENT"
+                      ? `${getPlayerName(pa.currentTargetId)} Selecting Payment...`
+                      : `Waiting for ${getPlayerName(pa.responderId)}`}
+                  </span>
+                </div>
+              </section>
+            )}
+
+          {/* ALL PLAYERS' PROPERTY BOARDS + BANK PILES + LIVE DEAL LEDGER */}
+          <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+            <section
+              className={`grid min-h-0 flex-1 content-start gap-3 overflow-y-auto pr-1 ${
+                publicState.players.length <= 2
+                  ? "grid-cols-1 md:grid-cols-2"
+                  : publicState.players.length <= 4
+                    ? "grid-cols-1 md:grid-cols-2"
+                    : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3"
+              }`}
+            >
+              {publicState.players.map((p) => (
+                <div
+                  key={p.userId}
+                  className={`flex flex-col rounded-3xl border-2 p-3.5 shadow-sm transition ${
+                    p.isActive
+                      ? "border-amberwarm-400 bg-gradient-to-br from-[#FFFDF7] to-amberwarm-100/40 ring-2 ring-amberwarm-400/50"
+                      : "border-oat-300 bg-oat-50"
+                  }`}
+                >
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-oat-200 pb-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
+                          p.isActive
+                            ? "bg-amberwarm-400 text-espresso shadow"
+                            : "bg-oat-200 text-espresso"
+                        }`}
+                      >
+                        {shortInitials(p.displayName)}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate font-display text-base font-black text-espresso">
+                          {p.displayName}
+                        </div>
+                        <div className="text-[11px] font-bold text-espresso-muted">
+                          🂠 {p.handCount} cards in hand
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-black">
+                      <span className="rounded-xl bg-sage-500 px-2.5 py-1 font-mono text-white shadow-sm">
+                        Bank ${p.bankTotal}M
+                      </span>
+                      <span
+                        className={`rounded-xl px-2.5 py-1 ${
+                          p.completeSetCount >= publicState.setsToWin - 1
+                            ? "bg-terracotta-500 text-white"
+                            : "bg-amberwarm-100 text-amberwarm-600"
+                        }`}
+                      >
+                        {p.completeSetCount}/{publicState.setsToWin} Sets
+                      </span>
+                    </div>
+                  </div>
+
+                  {p.sets.length === 0 ? (
+                    <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-oat-300 bg-white/70 py-6 text-xs font-bold text-espresso-muted">
+                      No property sets built yet
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap content-start gap-2">
+                      {p.sets.map((s) => renderSetCard(s, false))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </section>
+
+            {/* TV Deal Ledger Sidebar */}
+            <aside className="flex w-full shrink-0 flex-col rounded-3xl border-2 border-oat-300 bg-oat-50 p-3.5 shadow-sm lg:w-72">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-display text-xs font-black uppercase tracking-wider text-espresso">
+                  Live Deal Ledger
+                </span>
+                <span className="rounded-full bg-amberwarm-100 px-2 py-0.5 text-[10px] font-black text-amberwarm-600">
+                  Goal {publicState.setsToWin} Sets
+                </span>
+              </div>
+              <div className="deeds-ledger flex-1 space-y-1.5 overflow-y-auto pr-1 text-xs leading-snug">
+                {[...publicState.log].reverse().map((entry) => (
+                  <div
+                    key={entry.id}
+                    className={`rounded-xl px-2.5 py-1.5 font-semibold ${
+                      entry.tone === "gold"
+                        ? "bg-amberwarm-100 text-amberwarm-600"
+                        : entry.tone === "counter"
+                          ? "bg-terracotta-100 text-terracotta-700"
+                          : entry.tone === "money"
+                            ? "bg-sage-100 text-sage-700"
+                            : entry.tone === "action"
+                              ? "bg-oat-200 text-espresso"
+                              : "bg-oat-100 text-espresso-soft"
+                    }`}
+                  >
+                    {entry.text}
+                  </div>
+                ))}
+              </div>
+            </aside>
+          </div>
+        </main>
+      ) : (
       <main className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden bg-gradient-to-b from-oat-100 via-oat-100 to-oat-200/80 p-2 sm:p-2.5 short:gap-1.5 short:p-1.5">
         {/* TOP: RIVAL ESTATES STRIP */}
         <section
@@ -2056,6 +2998,7 @@ export function GildedDeedsOverlay({
           </section>
         )}
       </main>
+      )}
 
       {/* ================= DEDICATED REACTION & COUNTER STACK MODAL ================= */}
       {publicState.phase === "AWAITING_REACTION" &&
@@ -2383,7 +3326,7 @@ export function GildedDeedsOverlay({
         )}
 
       {/* ================= TABLE CHAT DRAWER ================= */}
-      {chatOpen && (
+      {!tvMode && chatOpen && (
         <div className="fixed bottom-3 right-3 z-50 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-espresso/30 bg-oat-50 shadow-cozy">
           <div className="flex items-center justify-between border-b border-oat-200 bg-espresso px-3.5 py-2 text-oat-50">
             <span className="font-display text-xs font-bold text-amberwarm-400">
@@ -2478,7 +3421,7 @@ export function GildedDeedsOverlay({
       )}
 
       {/* ================= INTERACTIVE QUICK TOUR ================= */}
-      {hasDedicatedQuickTour && (
+      {!tvMode && hasDedicatedQuickTour && (
         <GameQuickTour
           gameSlug={"gilded-deeds" as SupportedGameSlug}
           open={showQuickTour}

@@ -27,6 +27,7 @@ import {
   DEFAULT_AVATAR_CONFIG,
   generateRandomAvatarConfig,
   getGameDisplayName,
+  getTvCastPolicy,
   type AvatarConfig,
   type TvSessionDTO,
 } from "@tablefolk/shared";
@@ -308,6 +309,7 @@ export function TvScreenExperience() {
         const room = await client.joinById(tvSess.roomId, {
           token: tvSess.tvToken,
           accessCode: tvSess.accessCode || undefined,
+          tableId: tvSess.tableId,
         });
 
         if (nonce !== bootNonceRef.current) {
@@ -460,6 +462,7 @@ export function TvScreenExperience() {
       gameRoomId: activeGame.gameRoomId,
       myUserId: tvUserId,
       tutorialMode: false,
+      tvMode: true,
       onExitGame: () => {
         setActiveGame(null);
       },
@@ -773,6 +776,20 @@ export function TvScreenExperience() {
                     <span className="inline-flex items-center gap-1 rounded-full bg-sage-500/30 px-2.5 py-0.5 text-[11px] font-extrabold text-sage-100">
                       <Sparkles className="h-3 w-3" /> Selected Game
                     </span>
+                    {(() => {
+                      const selPolicy = getTvCastPolicy(selectedGame.slug);
+                      return (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                            selPolicy.hideBoardOnPhoneController
+                              ? "bg-amberwarm-400/20 text-amberwarm-200 ring-1 ring-amberwarm-400/40"
+                              : "bg-white/10 text-oat-200 ring-1 ring-white/20"
+                          }`}
+                        >
+                          <Smartphone className="h-3 w-3" /> {selPolicy.badgeLabel}
+                        </span>
+                      );
+                    })()}
                     <span className="text-xs font-bold text-oat-300">
                       {selectedGame.min}–{maxForGame} players · {selectedGame.genre} · ~
                       {selectedGame.minutes} min
@@ -784,13 +801,18 @@ export function TvScreenExperience() {
                   <p className="mt-1 text-sm font-semibold text-oat-200">
                     {selectedGame.intro}
                   </p>
+                  <p className="mt-1 text-xs font-bold text-amberwarm-200/90">
+                    Phone: {getTvCastPolicy(selectedGame.slug).phoneSummary}
+                  </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => setShowGamePicker((v) => !v)}
                       className="rounded-xl bg-white/15 px-3.5 py-2 text-xs font-extrabold text-white transition hover:bg-white/25"
                     >
-                      {showGamePicker ? "Hide Games" : "Switch Game (13 Available)"}
+                      {showGamePicker
+                        ? "Hide Games"
+                        : `Switch Game (${compatibleGames.length} Available)`}
                     </button>
                     {table?.status === "IN_PROGRESS" && table.activeGameRoomId && (
                       <button
@@ -810,11 +832,12 @@ export function TvScreenExperience() {
                 </div>
               </div>
 
-              {/* Expandable 13-Game Picker Strip */}
+              {/* Expandable 14-Game Picker Strip */}
               {showGamePicker && (
                 <div className="grid max-h-52 grid-cols-2 gap-2 overflow-y-auto rounded-2xl border border-white/10 bg-black/30 p-3 sm:grid-cols-3 md:grid-cols-4">
                   {compatibleGames.map((g) => {
                     const isSelected = g.slug === selectedGame.slug;
+                    const gPolicy = getTvCastPolicy(g.slug);
                     return (
                       <button
                         key={g.slug}
@@ -827,8 +850,19 @@ export function TvScreenExperience() {
                         }`}
                       >
                         <div className="truncate font-display text-sm font-bold">{g.title}</div>
-                        <div className="text-[11px] font-semibold text-oat-300">
-                          {g.min}–{Math.min(g.max, table?.capacity ?? 8)}p · {g.genre}
+                        <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] font-bold">
+                          <span
+                            className={
+                              gPolicy.hideBoardOnPhoneController
+                                ? "text-amberwarm-300"
+                                : "text-oat-300"
+                            }
+                          >
+                            {gPolicy.badgeLabel}
+                          </span>
+                          <span className="text-oat-300">
+                            {g.min}–{Math.min(g.max, table?.capacity ?? 8)}p
+                          </span>
                         </div>
                       </button>
                     );

@@ -12,6 +12,7 @@ import {
   BookOpen,
   ChefHat,
   Clock,
+  Flame,
   Hand,
   Megaphone,
   MessageCircle,
@@ -24,6 +25,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { AvatarSvg } from "@tablefolk/ui";
 import type { GameResultSummary } from "@tablefolk/game-engine";
 import {
   DASH_COOLDOWN_MS,
@@ -33,6 +35,8 @@ import {
   SKILLET_ROLE_META,
   SKILLET_SHOUT_KEYS,
   SKILLET_SHOUT_TEXT,
+  type HeldItem,
+  type KitchenTile,
   type SkilletClientAction,
   type SkilletColorId,
   type SkilletEvent,
@@ -50,13 +54,19 @@ import { MatchCountdownOverlay } from "./MatchCountdownOverlay";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
 import {
   MobileGamePad,
+  useMobilePadMode,
   type MobilePadAction,
   type MobilePadMode,
 } from "./MobileGamePad";
 import { SkilletRushCanvas, type SkilletLocalPose } from "./SkilletRushCanvas";
 import { FpsQuickButton } from "./FpsControls";
+import {
+  TvControllerShell,
+  type ControllerStatusTone,
+  type TvOverlayModeProps,
+} from "./TvControllerShell";
 
-interface SkilletRushOverlayProps {
+interface SkilletRushOverlayProps extends TvOverlayModeProps {
   gameRoomId: string;
   myUserId: string;
   tutorialMode?: boolean;
@@ -94,6 +104,226 @@ const SHORT_SHOUTS: Record<SkilletShoutKey, string> = {
   need_plate: "Plate", fire_help: "Fire!", toss_here: "Toss",
   wash_up: "Wash", order_up: "Ready", behind: "Behind",
 };
+
+const CONTROLLER_SHOUTS: Record<SkilletShoutKey, string> = {
+  need_plate: "Plate!",
+  fire_help: "Fire!",
+  toss_here: "Toss!",
+  wash_up: "Wash!",
+  order_up: "Ready!",
+  behind: "Behind!",
+};
+
+const CHEF_COLOR_RING: Record<SkilletColorId, string> = {
+  terracotta: "border-[#D65A4F] bg-[#D65A4F]/20",
+  ocean: "border-[#4A8FD1] bg-[#4A8FD1]/20",
+  sage: "border-[#4EA076] bg-[#4EA076]/20",
+  honey: "border-[#EAB34B] bg-[#EAB34B]/20",
+};
+
+function describeHeldItem(held: HeldItem | null | undefined): {
+  emoji: string;
+  title: string;
+  detail: string;
+  tone: "empty" | "ready" | "prep" | "danger" | "tool";
+} {
+  if (!held) {
+    return {
+      emoji: "🙌",
+      title: "Empty Hands",
+      detail: "Walk up to a crate, counter, or plate and tap Grab",
+      tone: "empty",
+    };
+  }
+  if (held.kind === "extinguisher") {
+    return {
+      emoji: "🧯",
+      title: "Fire Extinguisher",
+      detail: "Face flames and hold Spray!",
+      tone: "danger",
+    };
+  }
+  if (held.kind === "ingredient") {
+    const meta = SKILLET_INGREDIENTS[held.ingredientId];
+    if (held.state === "burned") {
+      return {
+        emoji: "💨",
+        title: `Burned ${meta.name}`,
+        detail: "Dump in the Trash bin",
+        tone: "danger",
+      };
+    }
+    if (held.state === "cooked") {
+      return {
+        emoji: meta.emoji,
+        title: `Cooked ${meta.name}`,
+        detail: "Ready to Plate!",
+        tone: "ready",
+      };
+    }
+    if (held.state === "chopped") {
+      return {
+        emoji: meta.emoji,
+        title: `Chopped ${meta.name}`,
+        detail: meta.cookTool
+          ? `Load into ${meta.cookTool === "pot" ? "Soup Pot" : meta.cookTool === "pan" ? "Skillet Pan" : "Oven"}`
+          : "Ready to Plate!",
+        tone: meta.cookTool ? "prep" : "ready",
+      };
+    }
+    return {
+      emoji: meta.emoji,
+      title: `Raw ${meta.name}`,
+      detail: meta.needsChop
+        ? "Place on a Chopping Board & hold Chop"
+        : meta.cookTool
+          ? `Load into ${meta.cookTool === "pot" ? "Soup Pot" : meta.cookTool === "pan" ? "Skillet Pan" : "Oven"}`
+          : "Ready to Plate!",
+      tone: meta.needsChop || meta.cookTool ? "prep" : "ready",
+    };
+  }
+  if (held.kind === "plate") {
+    if (!held.clean) {
+      return {
+        emoji: "🍽️",
+        title: "Dirty Plate",
+        detail: "Drop in the Sink & hold Wash",
+        tone: "prep",
+      };
+    }
+    if (held.burned) {
+      return {
+        emoji: "💨",
+        title: "Burned Plate",
+        detail: "Dump in Trash, then reuse plate",
+        tone: "danger",
+      };
+    }
+    if (held.ingredients.length === 0) {
+      return {
+        emoji: "🍽️",
+        title: "Clean Plate",
+        detail: "Combine cooked & prepped ingredients",
+        tone: "tool",
+      };
+    }
+    const itemsText = held.ingredients
+      .map((i) => `${SKILLET_INGREDIENTS[i.ingredientId].emoji} ${SKILLET_INGREDIENTS[i.ingredientId].shortName}`)
+      .join(" + ");
+    return {
+      emoji: "🍽️",
+      title: held.baked
+        ? `Baked Plate (${held.ingredients.length})`
+        : `Plated Dish (${held.ingredients.length})`,
+      detail: itemsText,
+      tone: "ready",
+    };
+  }
+  const toolLabel = held.tool === "pot" ? "Soup Pot" : "Skillet Pan";
+  const toolEmoji = held.tool === "pot" ? "🍲" : "🍳";
+  if (held.burned) {
+    return {
+      emoji: "💨",
+      title: `Burned ${toolLabel}`,
+      detail: "Empty in Trash bin",
+      tone: "danger",
+    };
+  }
+  if (held.contents.length === 0) {
+    return {
+      emoji: toolEmoji,
+      title: `Empty ${toolLabel}`,
+      detail: "Place on Stove & load chopped items",
+      tone: "tool",
+    };
+  }
+  const contentsText = held.contents
+    .map((i) => `${SKILLET_INGREDIENTS[i.ingredientId].emoji} ${SKILLET_INGREDIENTS[i.ingredientId].shortName}`)
+    .join(" + ");
+  return {
+    emoji: toolEmoji,
+    title: held.cookProgress >= 1 ? `${toolLabel} · Cooked!` : `${toolLabel} · Cooking`,
+    detail: contentsText,
+    tone: held.cookProgress >= 1 ? "ready" : "prep",
+  };
+}
+
+function describeFacingStation(tile: KitchenTile | null): {
+  emoji: string;
+  text: string;
+  tone: "normal" | "urgent" | "ready";
+} | null {
+  if (!tile || tile.kind === "floor" || tile.kind === "wall") return null;
+  if (tile.onFire) {
+    return { emoji: "🔥", text: "Station ON FIRE! Grab extinguisher & Spray!", tone: "urgent" };
+  }
+  switch (tile.kind) {
+    case "serve":
+      return { emoji: "🔔", text: "Serve Window · Tap Serve with a finished plate", tone: "ready" };
+    case "chop_board":
+      if (tile.item?.kind === "ingredient" && tile.item.state === "raw") {
+        const meta = SKILLET_INGREDIENTS[tile.item.ingredientId];
+        return { emoji: "🔪", text: `Chopping Board · ${meta.name} ready to chop`, tone: "ready" };
+      }
+      return { emoji: "🔪", text: "Chopping Board", tone: "normal" };
+    case "sink":
+      if ((tile.dirtyPlatesQueued ?? 0) > 0) {
+        return {
+          emoji: "🫧",
+          text: `Sink · ${tile.dirtyPlatesQueued} dirty plate${(tile.dirtyPlatesQueued ?? 0) > 1 ? "s" : ""} (Hold Wash)`,
+          tone: "ready",
+        };
+      }
+      if ((tile.cleanPlatesQueued ?? 0) > 0) {
+        return { emoji: "🍽️", text: `Sink · ${tile.cleanPlatesQueued} clean plate${(tile.cleanPlatesQueued ?? 0) > 1 ? "s" : ""} ready`, tone: "ready" };
+      }
+      return { emoji: "🫧", text: "Dish Sink", tone: "normal" };
+    case "crate":
+      if (tile.crateIngredient) {
+        const meta = SKILLET_INGREDIENTS[tile.crateIngredient];
+        return { emoji: meta.emoji, text: `${meta.name} Crate · Tap Grab`, tone: "normal" };
+      }
+      return { emoji: "📦", text: "Ingredient Crate", tone: "normal" };
+    case "stove":
+      if (tile.item?.kind === "cookware" && tile.item.contents.length > 0) {
+        const pct = Math.min(100, Math.round(tile.item.cookProgress * 100));
+        return {
+          emoji: tile.item.cookProgress >= 1 ? "✨" : "🔥",
+          text:
+            tile.item.cookProgress >= 1
+              ? `Stove · ${tile.item.tool === "pot" ? "Pot" : "Pan"} READY — plate before it burns!`
+              : `Stove · Cooking (${pct}%)`,
+          tone: tile.item.cookProgress >= 1 ? "ready" : "normal",
+        };
+      }
+      return { emoji: "🔥", text: "Stove Burner", tone: "normal" };
+    case "oven":
+      if (tile.item?.kind === "plate") {
+        const pct = Math.min(100, Math.round((tile.item.cookProgress ?? 0) * 100));
+        return {
+          emoji: tile.item.baked ? "✨" : "🔥",
+          text: tile.item.baked ? "Oven · Baked & READY! Grab now!" : `Oven · Baking (${pct}%)`,
+          tone: tile.item.baked ? "ready" : "normal",
+        };
+      }
+      return { emoji: "🔥", text: "Baking Oven", tone: "normal" };
+    case "plate_return":
+      return {
+        emoji: "🍽️",
+        text:
+          (tile.dirtyPlatesQueued ?? 0) > 0
+            ? `Plate Return · ${tile.dirtyPlatesQueued} dirty waiting`
+            : "Plate Return",
+        tone: (tile.dirtyPlatesQueued ?? 0) > 0 ? "ready" : "normal",
+      };
+    case "extinguisher_stand":
+      return { emoji: "🧯", text: "Extinguisher Stand", tone: "normal" };
+    case "trash":
+      return { emoji: "🗑️", text: "Trash Bin", tone: "normal" };
+    default:
+      return null;
+  }
+}
 
 const SKILLET_SFX_PRELOAD: readonly SfxKey[] = [
   "countdownTick",
@@ -191,6 +421,9 @@ export function SkilletRushOverlay({
   onVoiceChannelChange,
   onExitGame,
   onOpenTutorial,
+  controllerMode = false,
+  tvMode = false,
+  onToggleControllerMode,
 }: SkilletRushOverlayProps) {
   const roomRef = useRef<Room | null>(null);
   const [pub, setPub] = useState<SkilletPublicState | null>(null);
@@ -964,6 +1197,24 @@ export function SkilletRushOverlay({
     });
   }, [tutorialMode, pub, myChef, myTeamKey, myTeamState]);
 
+  const detectedPadMode = useMobilePadMode("auto");
+  const controllerPadMode: "portrait" | "landscape" =
+    detectedPadMode === "landscape" ? "landscape" : "portrait";
+
+  // Clear local canvas predicted pose whenever running headless AirConsole controller mode
+  // so the server cleanly integrates joystick vectors without stale canvas x/y clamping.
+  useEffect(() => {
+    if (controllerMode) {
+      localPoseRef.current = {
+        x: null,
+        y: null,
+        latestSentSeq: localPoseRef.current.latestSentSeq,
+      };
+      lastSentInputRef.current.x = null;
+      lastSentInputRef.current.y = null;
+    }
+  }, [controllerMode]);
+
   const sendChat = (text: string, isQuick = false) => {
     const clean = text.trim();
     if (!clean) return;
@@ -1099,6 +1350,465 @@ export function SkilletRushOverlay({
     return SKILLET_INGREDIENTS[held.ingredientId].shortName;
   })();
 
+  const teamTiles = pub.tiles.filter(
+    (t) => pub.config.mode === "coop" || t.team === myTeamKey
+  );
+  const hasTeamFire = teamTiles.some((t) => t.onFire);
+
+  // ================= AIRCONSOLE PHONE CONTROLLER MODE =================
+  if (controllerMode && !isSpectator && pub.phase !== "FINISHED") {
+    const heldInfo = describeHeldItem(held);
+    const workTile = (() => {
+      if (!myChef?.workingTileKey) return null;
+      const [wxStr, wyStr] = myChef.workingTileKey.split(",");
+      const wx = Number(wxStr);
+      const wy = Number(wyStr);
+      if (!Number.isInteger(wx) || !Number.isInteger(wy)) return null;
+      return pub.tiles[wy * pub.width + wx] ?? null;
+    })();
+
+    const activeWorkFeedback = (() => {
+      if (!workTile) return null;
+      if (workTile.onFire || held?.kind === "extinguisher") {
+        return {
+          emoji: "🧯",
+          label: "Extinguishing Fire!",
+          pct: Math.min(100, Math.round((workTile.fireProgress ?? 0) * 100)),
+          bar: "bg-terracotta-500",
+        };
+      }
+      if (workTile.kind === "chop_board" && workTile.item?.kind === "ingredient") {
+        const meta = SKILLET_INGREDIENTS[workTile.item.ingredientId];
+        return {
+          emoji: "🔪",
+          label: `Chopping ${meta.name}`,
+          pct: Math.min(100, Math.round(workTile.item.chopProgress * 100)),
+          bar: "bg-amberwarm-400",
+        };
+      }
+      if (workTile.kind === "sink") {
+        return {
+          emoji: "🫧",
+          label: "Washing Dish",
+          pct: Math.min(100, Math.round((workTile.washProgress ?? 0) * 100)),
+          bar: "bg-sky-400",
+        };
+      }
+      return null;
+    })();
+
+    const facingStationInfo = describeFacingStation(targetTile);
+
+    let ctrlStatusText = "Eyes on the TV · Move with stick, tap to Grab & Prep!";
+    let ctrlStatusTone: ControllerStatusTone = "active";
+    if (hasTeamFire) {
+      ctrlStatusText = "FIRE IN YOUR KITCHEN! Grab the extinguisher!";
+      ctrlStatusTone = "urgent";
+    } else if (pub.phase === "PREVIEW") {
+      ctrlStatusText = `Get Ready! ${pub.metrics.archetypeLabel} · ${pub.metrics.cuisineLabel}`;
+      ctrlStatusTone = "waiting";
+    } else if (pub.shiftRemainingMs <= 20_000) {
+      ctrlStatusText = "FINAL 20 SECONDS! Serve every dish!";
+      ctrlStatusTone = "urgent";
+    } else if (facingServeWithPlate) {
+      ctrlStatusText = "At Serve Window — Tap SERVE now!";
+      ctrlStatusTone = "success";
+    } else if (pub.twistActive) {
+      ctrlStatusText = `TWIST ACTIVE: ${pub.metrics.twistLabel}`;
+      ctrlStatusTone = "urgent";
+    }
+
+    const controllerMainAction: MobilePadAction = {
+      ...padMainAction,
+      disabled: pub.phase !== "SHIFT",
+    };
+    const controllerSkills: MobilePadAction[] = padSkills.map((s) => ({
+      ...s,
+      disabled: pub.phase !== "SHIFT" ? true : s.disabled,
+    }));
+
+    const isLandscapeCtrl = controllerPadMode === "landscape";
+
+    return (
+      <TvControllerShell
+        gameTitle="Cook Rush"
+        accent="amber"
+        noScroll
+        statusText={ctrlStatusText}
+        statusTone={ctrlStatusTone}
+        timerText={
+          pub.phase === "PREVIEW"
+            ? `Preview ${Math.ceil(pub.previewRemainingMs / 1000)}s`
+            : formatClock(pub.shiftRemainingMs)
+        }
+        headerMeta={
+          pub.config.mode === "coop" ? (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-black/35 px-2 py-0.5 text-[11px] font-black text-amberwarm-300">
+              ${coopScore}
+              <span className="inline-flex items-center">
+                {[1, 2, 3].map((n) => (
+                  <Star
+                    key={n}
+                    className={`h-2.5 w-2.5 ${
+                      liveCoopStars >= n ? "fill-[#F2B749] text-[#F2B749]" : "text-white/25"
+                    }`}
+                  />
+                ))}
+              </span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-black/35 px-2 py-0.5 text-[10.5px] font-black">
+              <span className="text-rose-400">R ${pub.teams.red?.score ?? 0}</span>
+              <span className="text-white/40">·</span>
+              <span className="text-sky-400">B ${pub.teams.blue?.score ?? 0}</span>
+            </span>
+          )
+        }
+        onToggleFullView={onToggleControllerMode}
+        onOpenTutorial={onOpenTutorial}
+        leaveNode={
+          <LeaveMatchButton
+            active
+            practice={tutorialMode}
+            onLeave={() => onExitGame({ finished: false })}
+            className="inline-flex items-center rounded-xl bg-terracotta-500/85 px-2 py-1 text-[11px] font-extrabold text-white hover:bg-terracotta-500"
+          >
+            Leave
+          </LeaveMatchButton>
+        }
+      >
+        {/* Top Compact Controller HUD (flex-1 above Portrait Deck, centered above/between Landscape MLBB Pad) */}
+        <div
+          className={`flex min-h-0 flex-1 flex-col justify-between gap-2 overflow-hidden px-3 py-2.5 ${
+            isLandscapeCtrl ? "mx-auto w-full max-w-md pb-10" : ""
+          }`}
+        >
+          <div className="flex flex-col gap-2">
+            {/* 1. Chef Identity + Held Item Hero Card */}
+            <div className="rounded-2xl border border-amberwarm-400/30 bg-[#261b15] p-3 shadow-lg">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 ${
+                      myChef ? CHEF_COLOR_RING[myChef.color] : "border-amberwarm-400/50 bg-white/10"
+                    }`}
+                  >
+                    <AvatarSvg config={myChef?.avatarConfig} size={42} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate font-display text-sm font-bold text-white">
+                        {myChef?.displayName ?? "Chef"}
+                      </span>
+                      {pub.config.mode === "versus" && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-white ${
+                            myTeamKey === "red" ? "bg-rose-600" : "bg-sky-600"
+                          }`}
+                        >
+                          {myTeamKey === "red" ? "Red Team" : "Blue Team"}
+                        </span>
+                      )}
+                      {myChef?.roleTag && (
+                        <button
+                          type="button"
+                          onClick={() => pub.phase === "SHIFT" && setChoosingRole(true)}
+                          className="inline-flex items-center gap-0.5 rounded-full bg-amberwarm-400/20 px-2 py-0.5 text-[9.5px] font-black text-amberwarm-200"
+                        >
+                          <KitchenMark symbol={SKILLET_ROLE_META[myChef.roleTag].emoji} />
+                          {SKILLET_ROLE_META[myChef.roleTag].label}
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-2 text-[11px] font-bold text-oat-300">
+                      <span className="text-amberwarm-300">${myTeamState?.score ?? 0}</span>
+                      {(myTeamState?.tipStreak ?? 0) > 0 && (
+                        <span className="rounded-full bg-sage-500/85 px-1.5 py-0.5 text-[9.5px] font-black text-white">
+                          ×{(myTeamState?.tipStreak ?? 0) + 1} Streak
+                        </span>
+                      )}
+                      <span>{myChef?.dishesServed ?? 0} served</span>
+                    </div>
+                  </div>
+                </div>
+
+                {!myChef?.roleTag && pub.phase === "SHIFT" && (
+                  <button
+                    type="button"
+                    onClick={() => setChoosingRole(true)}
+                    className="shrink-0 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1 text-[10.5px] font-extrabold text-oat-100 active:scale-95"
+                  >
+                    Role +
+                  </button>
+                )}
+              </div>
+
+              {/* Currently Holding Readout */}
+              <div
+                className={`mt-2.5 flex items-center gap-3 rounded-xl border-2 px-3 py-2 transition ${
+                  heldInfo.tone === "danger"
+                    ? "border-terracotta-400 bg-terracotta-950/70 text-terracotta-50"
+                    : heldInfo.tone === "ready"
+                      ? "border-sage-400/70 bg-sage-950/60 text-sage-50"
+                      : heldInfo.tone === "prep"
+                        ? "border-amberwarm-400/65 bg-amberwarm-400/15 text-amberwarm-50"
+                        : "border-white/12 bg-black/30 text-oat-100"
+                }`}
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-black/30 text-2xl">
+                  <KitchenMark symbol={heldInfo.emoji} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[9.5px] font-black uppercase tracking-widest opacity-75">
+                    Holding
+                  </div>
+                  <div className="truncate font-display text-lg font-bold leading-tight text-white">
+                    {heldInfo.title}
+                  </div>
+                  <div className="truncate text-[11px] font-semibold opacity-85">
+                    {heldInfo.detail}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Live Station Feedback / Fire & Twist Warning Pill / Preview Role Bar */}
+            {activeWorkFeedback ? (
+              <div className="rounded-2xl border border-amberwarm-400/50 bg-[#2f2119] px-3 py-2 shadow">
+                <div className="flex items-center justify-between text-xs font-extrabold text-white">
+                  <span className="inline-flex items-center gap-1.5">
+                    <KitchenMark symbol={activeWorkFeedback.emoji} />
+                    {activeWorkFeedback.label}
+                  </span>
+                  <span className="font-mono text-amberwarm-300">{activeWorkFeedback.pct}%</span>
+                </div>
+                <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-black/45">
+                  <div
+                    className={`h-full rounded-full transition-all duration-100 ${activeWorkFeedback.bar}`}
+                    style={{ width: `${activeWorkFeedback.pct}%` }}
+                  />
+                </div>
+              </div>
+            ) : hasTeamFire ? (
+              <div className="flex items-center justify-center gap-2 rounded-2xl border-2 border-terracotta-400 bg-terracotta-600/90 px-3 py-2 text-xs font-black uppercase tracking-wide text-white shadow-lg animate-pulse">
+                <Flame className="h-4 w-4 shrink-0" />
+                Fire burning in your kitchen! Grab the extinguisher!
+              </div>
+            ) : pub.phase === "PREVIEW" ? (
+              <div className="rounded-2xl border border-amberwarm-400/40 bg-[#261b15] px-3 py-2 text-center">
+                <div className="text-[10px] font-black uppercase tracking-wider text-amberwarm-300">
+                  Pick a Kitchen Role · {pub.metrics.twistLabel} Twist
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
+                  {SKILLET_ROLE_IDS.map((rId: SkilletRoleId) => {
+                    const active = myChef?.roleTag === rId;
+                    const meta = SKILLET_ROLE_META[rId];
+                    return (
+                      <button
+                        key={rId}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => sendAction({ type: "SET_ROLE", role: rId })}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold transition active:scale-95 ${
+                          active
+                            ? "bg-amberwarm-400 text-espresso shadow"
+                            : "bg-white/10 text-oat-100 hover:bg-white/20"
+                        }`}
+                      >
+                        <KitchenMark symbol={meta.emoji} /> {meta.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                {facingStationInfo ? (
+                  <div
+                    className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-extrabold ${
+                      facingStationInfo.tone === "urgent"
+                        ? "animate-pulse border-terracotta-400 bg-terracotta-600/80 text-white"
+                        : facingStationInfo.tone === "ready"
+                          ? "border-sage-400/60 bg-sage-700/50 text-sage-50"
+                          : "border-white/12 bg-white/[0.06] text-oat-200"
+                    }`}
+                  >
+                    <KitchenMark symbol={facingStationInfo.emoji} />
+                    <span className="truncate">{facingStationInfo.text}</span>
+                  </div>
+                ) : (
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-bold text-oat-300">
+                    <span>Orders &amp; kitchen are live on the TV</span>
+                  </div>
+                )}
+                {pub.twistActive && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-orange-500 px-2.5 py-1.5 text-[10.5px] font-black text-white shadow">
+                    <Zap className="h-3 w-3" /> {pub.metrics.twistLabel}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 3. 1-Tap Kitchen Shout Buttons */}
+          {!isLandscapeCtrl && (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-2">
+              <div className="mb-1.5 flex items-center gap-1 px-0.5 text-[9.5px] font-black uppercase tracking-wider text-amberwarm-300">
+                <Megaphone className="h-3 w-3" /> 1-Tap Kitchen Shouts
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {SKILLET_SHOUT_KEYS.map((key: SkilletShoutKey) => (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={pub.phase !== "SHIFT"}
+                    aria-label={SKILLET_SHOUT_TEXT[key].label}
+                    onClick={() => sendAction({ type: "SHOUT", key })}
+                    className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-extrabold transition active:scale-95 disabled:opacity-45 ${
+                      key === "fire_help" && hasTeamFire
+                        ? "animate-pulse border-terracotta-300 bg-terracotta-600 text-white"
+                        : "border-white/15 bg-white/10 text-oat-50 hover:bg-white/20"
+                    }`}
+                  >
+                    <KitchenMark symbol={SKILLET_SHOUT_TEXT[key].emoji} />
+                    <span>{CONTROLLER_SHOUTS[key]}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {toast && (
+            <div
+              role="status"
+              className="pointer-events-none mx-auto max-w-full truncate rounded-full border border-amberwarm-400/60 bg-[#231915]/95 px-3.5 py-1 text-center text-[11px] font-extrabold text-amberwarm-200 shadow-lg"
+            >
+              {toast}
+            </div>
+          )}
+        </div>
+
+        {/* Landscape Quick Shout Popover */}
+        {shoutPickerOpen && pub.phase === "SHIFT" && isLandscapeCtrl && (
+          <div
+            role="region"
+            aria-label="Quick kitchen shouts"
+            className="fixed bottom-3 left-1/2 z-30 flex w-[min(320px,calc(100vw-24px))] -translate-x-1/2 flex-col gap-1.5 rounded-2xl border border-[#F2B749]/60 bg-[#231915]/95 p-2 text-oat-50 shadow-2xl backdrop-blur"
+          >
+            <div className="flex items-center justify-between px-1">
+              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-[#FDE68A]">
+                <Megaphone className="h-3 w-3" /> Quick Shout
+              </span>
+              <button
+                type="button"
+                aria-label="Close quick shouts"
+                onClick={() => setShoutPickerOpen(false)}
+                className="rounded-lg p-1 text-oat-200 hover:bg-white/15"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {SKILLET_SHOUT_KEYS.map((key: SkilletShoutKey) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label={SKILLET_SHOUT_TEXT[key].label}
+                  onClick={() => {
+                    sendAction({ type: "SHOUT", key });
+                    setShoutPickerOpen(false);
+                  }}
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-white/15 bg-white/10 px-2 py-1.5 text-[11px] font-extrabold text-oat-50 transition hover:bg-white/20 active:scale-95"
+                >
+                  <KitchenMark symbol={SKILLET_SHOUT_TEXT[key].emoji} />
+                  <span>{CONTROLLER_SHOUTS[key]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Role Picker Dialog */}
+        {choosingRole && pub.phase === "SHIFT" && (
+          <Dialog label="Choose kitchen role" className="role-dialog" onClose={() => setChoosingRole(false)}>
+            <section className="role-picker">
+              <h2>Choose your role</h2>
+              <p>Pick a job or tap your current role to clear it.</p>
+              <div>
+                {SKILLET_ROLE_IDS.map((id) => {
+                  const meta = SKILLET_ROLE_META[id];
+                  const others = pub.chefs.filter(
+                    (c) => c.team === myTeamKey && c.userId !== myUserId && c.roleTag === id
+                  );
+                  return (
+                    <button
+                      type="button"
+                      key={id}
+                      aria-pressed={myChef?.roleTag === id}
+                      onClick={() => {
+                        sendAction({ type: "SET_ROLE", role: id });
+                        setChoosingRole(false);
+                      }}
+                    >
+                      <KitchenMark symbol={meta.emoji} /> {meta.label}
+                      <small>
+                        {myChef?.roleTag === id
+                          ? "Your role"
+                          : others.map((c) => c.displayName).join(", ") || "Available"}
+                      </small>
+                    </button>
+                  );
+                })}
+              </div>
+              <button type="button" onClick={() => setChoosingRole(false)}>
+                Cancel
+              </button>
+            </section>
+          </Dialog>
+        )}
+
+        {/* Always-Live AirConsole Gamepad (Portrait Game Boy Deck / Landscape MLBB Arc — NEVER desktop!) */}
+        <MobileGamePad
+          forceMode={controllerPadMode}
+          theme="kitchen"
+          dataTour="srush-controls"
+          ariaLabel="Cook Rush AirConsole gamepad"
+          onMove={handlePadMove}
+          moveDisabled={pub.phase !== "SHIFT"}
+          mainAction={controllerMainAction}
+          skills={controllerSkills}
+          centerSlot={
+            <div className="flex flex-col items-center gap-1 text-center">
+              <span className="rush-held">{heldBadgeLabel}</span>
+              {(myTeamState?.tipStreak ?? 0) > 0 && (
+                <span className="rounded-full bg-sage-500/90 px-2 py-0.5 text-[9.5px] font-black text-white">
+                  Streak ×{(myTeamState?.tipStreak ?? 0) + 1}
+                </span>
+              )}
+            </div>
+          }
+        />
+
+        {/* 3-2-1 Preview & COOK! Countdown Overlay */}
+        <MatchCountdownOverlay
+          isCountingDown={pub.phase === "PREVIEW"}
+          remainingMs={pub.previewRemainingMs}
+          isActivePlay={pub.phase === "SHIFT"}
+          sessionKey={`${matchSeq}-${pub.metrics.seedCode}`}
+          badge={
+            pub.config.mode === "versus"
+              ? `${myTeamKey === "red" ? "Red" : "Blue"} Kitchen`
+              : "Cook Rush"
+          }
+          subtitle="Eyes on the TV!"
+          goLabel="COOK!"
+          goSubtitle="Service is live!"
+          tone="kitchen"
+        />
+      </TvControllerShell>
+    );
+  }
+
   return (
     <div data-pad={padMode} className="rush-game fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#2D201B] text-espresso select-none">
       {/* TOP BAR HUD */}
@@ -1164,7 +1874,7 @@ export function SkilletRushOverlay({
           )}
         </div>
 
-        {!isSpectator && pub.phase === "SHIFT" && (
+        {!tvMode && !isSpectator && pub.phase === "SHIFT" && (
           <button type="button" className="role-switch" aria-haspopup="dialog" aria-expanded={choosingRole}
             aria-label={`Choose kitchen role · ${myChef?.roleTag ? SKILLET_ROLE_META[myChef.roleTag].label : "Unassigned"}`}
             onClick={() => setChoosingRole(true)}>
@@ -1172,123 +1882,162 @@ export function SkilletRushOverlay({
           </button>
         )}
         {/* Right Utility Buttons */}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            aria-label="Rules"
-            onClick={onOpenTutorial}
-            className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-100 hover:bg-white/20"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-[#FDE68A]" />
-            <span className="hidden sm:inline">Rules</span>
-          </button>
-          <FpsQuickButton />
-          <button
-            type="button"
-            onClick={() => {
-              const next = !muted;
-              soundEngine.setMuted(next);
-              setMuted(next);
-            }}
-            aria-label={muted ? "Unmute sound" : "Mute sound"}
-            className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20"
-          >
-            {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setChatOpen((o) => !o);
-              setUnreadChat(0);
-            }}
-            aria-label="Toggle kitchen chat"
-            className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-            {unreadChat > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] font-black text-white">
-                {unreadChat}
-              </span>
-            )}
-          </button>
-          <VoiceChatDock />
-          <LeaveMatchButton
-            active={!isSpectator && pub.phase !== "FINISHED"}
-            practice={tutorialMode}
-            onLeave={() => onExitGame({ finished: pub.phase === "FINISHED" })}
-            className="inline-flex items-center gap-1 rounded-xl bg-rose-600/85 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-600"
-          >
-            Café
-          </LeaveMatchButton>
-        </div>
+        {!tvMode && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Rules"
+              onClick={onOpenTutorial}
+              className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-100 hover:bg-white/20"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-[#FDE68A]" />
+              <span className="hidden sm:inline">Rules</span>
+            </button>
+            <FpsQuickButton />
+            <button
+              type="button"
+              onClick={() => {
+                const next = !muted;
+                soundEngine.setMuted(next);
+                setMuted(next);
+              }}
+              aria-label={muted ? "Unmute sound" : "Mute sound"}
+              className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20"
+            >
+              {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setChatOpen((o) => !o);
+                setUnreadChat(0);
+              }}
+              aria-label="Toggle kitchen chat"
+              className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              {unreadChat > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] font-black text-white">
+                  {unreadChat}
+                </span>
+              )}
+            </button>
+            <VoiceChatDock />
+            <LeaveMatchButton
+              active={!isSpectator && pub.phase !== "FINISHED"}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: pub.phase === "FINISHED" })}
+              className="inline-flex items-center gap-1 rounded-xl bg-rose-600/85 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-600"
+            >
+              Café
+            </LeaveMatchButton>
+          </div>
+        )}
       </header>
 
       {/* ACTIVE ORDER TICKET RAIL */}
-      <div
-        data-tour="srush-orders"
-        className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-oat-300/20 bg-[#352620] px-3 py-1.5 short:py-1"
-      >
-        <div className="rush-order-heading shrink-0 text-[10px] font-black uppercase tracking-wider text-oat-200/80">
-          {pub.config.mode === "versus"
-            ? `${myTeamKey === "red" ? "Red" : "Blue"} Tickets`
-            : "Orders"}
-          {!isSpectator && pub.config.mode === "versus" && pub.phase !== "FINISHED" && (
-            <button type="button" className="kitchen-view" aria-pressed={showBothKitchens}
-              aria-label="Show both kitchens" onClick={() => setShowBothKitchens(v => !v)}>
-              {showBothKitchens ? "My side" : "Both sides"}
-            </button>
-          )}
-        </div>
-        {(myTeamState?.orders ?? []).length === 0 ? (
-          <div className="text-xs font-semibold text-oat-200/75">
-            {pub.phase === "PREVIEW"
-              ? "Check your stations before the first ticket."
-              : "Waiting for next ticket..."}
-          </div>
-        ) : (
-          (myTeamState?.orders ?? []).map((ord, idx) => (
-            <OrderTicketCard
-              key={ord.orderId}
-              order={ord}
-              isLeftmost={idx === 0}
-              streak={myTeamState?.tipStreak ?? 0}
-              myUserId={myUserId}
-              onToggleClaim={
-                isSpectator || pub.phase === "FINISHED"
-                  ? undefined
-                  : (orderId) => sendAction({ type: "CLAIM_ORDER", orderId })
-              }
-            />
-          ))
-        )}
-        {!isSpectator && pub.phase === "SHIFT" && (
-          <div className="role-row ml-auto hidden shrink-0 items-center gap-1 md:flex">
-            <span className="text-[10px] font-black uppercase tracking-wider text-oat-200/80">
-              Role
-            </span>
-            {SKILLET_ROLE_IDS.map((rId: SkilletRoleId) => {
-              const active = myChef?.roleTag === rId;
-              const meta = SKILLET_ROLE_META[rId];
-              return (
-                <button
-                  key={rId}
-                  type="button"
-                  onClick={() => sendAction({ type: "SET_ROLE", role: rId })}
-                  aria-pressed={active}
-                  title={active ? "Clear my role" : `Choose ${meta.label} role`}
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold transition ${
-                    active
-                      ? "bg-[#F2B749] text-espresso shadow-sm"
-                      : "bg-white/10 text-oat-100 hover:bg-white/20"
+      {tvMode && pub.config.mode === "versus" ? (
+        <div
+          data-tour="srush-orders"
+          className="grid shrink-0 grid-cols-2 divide-x divide-oat-300/20 border-b border-oat-300/20 bg-[#352620]"
+        >
+          {(["red", "blue"] as const).map((teamId) => {
+            const tState = pub.teams[teamId];
+            return (
+              <div key={teamId} className="flex items-center gap-2 overflow-x-auto px-3 py-1.5">
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white ${
+                    teamId === "red" ? "bg-rose-600" : "bg-sky-600"
                   }`}
                 >
-                  <KitchenMark symbol={meta.emoji} /> {meta.label}
-                </button>
-              );
-            })}
+                  {teamId === "red" ? "Red" : "Blue"}
+                </span>
+                {(tState?.orders ?? []).length === 0 ? (
+                  <span className="text-xs font-semibold text-oat-200/75">
+                    {pub.phase === "PREVIEW" ? "Get ready..." : "Waiting..."}
+                  </span>
+                ) : (
+                  (tState?.orders ?? []).map((ord, idx) => (
+                    <OrderTicketCard
+                      key={ord.orderId}
+                      order={ord}
+                      isLeftmost={idx === 0}
+                      streak={tState?.tipStreak ?? 0}
+                      myUserId={myUserId}
+                    />
+                  ))
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div
+          data-tour="srush-orders"
+          className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-oat-300/20 bg-[#352620] px-3 py-1.5 short:py-1"
+        >
+          <div className="rush-order-heading shrink-0 text-[10px] font-black uppercase tracking-wider text-oat-200/80">
+            {pub.config.mode === "versus"
+              ? `${myTeamKey === "red" ? "Red" : "Blue"} Tickets`
+              : "Orders"}
+            {!tvMode && !isSpectator && pub.config.mode === "versus" && pub.phase !== "FINISHED" && (
+              <button type="button" className="kitchen-view" aria-pressed={showBothKitchens}
+                aria-label="Show both kitchens" onClick={() => setShowBothKitchens(v => !v)}>
+                {showBothKitchens ? "My side" : "Both sides"}
+              </button>
+            )}
           </div>
-        )}
-      </div>
+          {(myTeamState?.orders ?? []).length === 0 ? (
+            <div className="text-xs font-semibold text-oat-200/75">
+              {pub.phase === "PREVIEW"
+                ? "Check your stations before the first ticket."
+                : "Waiting for next ticket..."}
+            </div>
+          ) : (
+            (myTeamState?.orders ?? []).map((ord, idx) => (
+              <OrderTicketCard
+                key={ord.orderId}
+                order={ord}
+                isLeftmost={idx === 0}
+                streak={myTeamState?.tipStreak ?? 0}
+                myUserId={myUserId}
+                onToggleClaim={
+                  tvMode || isSpectator || pub.phase === "FINISHED"
+                    ? undefined
+                    : (orderId) => sendAction({ type: "CLAIM_ORDER", orderId })
+                }
+              />
+            ))
+          )}
+          {!tvMode && !isSpectator && pub.phase === "SHIFT" && (
+            <div className="role-row ml-auto hidden shrink-0 items-center gap-1 md:flex">
+              <span className="text-[10px] font-black uppercase tracking-wider text-oat-200/80">
+                Role
+              </span>
+              {SKILLET_ROLE_IDS.map((rId: SkilletRoleId) => {
+                const active = myChef?.roleTag === rId;
+                const meta = SKILLET_ROLE_META[rId];
+                return (
+                  <button
+                    key={rId}
+                    type="button"
+                    onClick={() => sendAction({ type: "SET_ROLE", role: rId })}
+                    aria-pressed={active}
+                    title={active ? "Clear my role" : `Choose ${meta.label} role`}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold transition ${
+                      active
+                        ? "bg-[#F2B749] text-espresso shadow-sm"
+                        : "bg-white/10 text-oat-100 hover:bg-white/20"
+                    }`}
+                  >
+                    <KitchenMark symbol={meta.emoji} /> {meta.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {choosingRole && !isSpectator && pub.phase === "SHIFT" && (
         <Dialog label="Choose kitchen role" className="role-dialog" onClose={() => setChoosingRole(false)}>
@@ -1335,16 +2084,16 @@ export function SkilletRushOverlay({
           <SkilletRushCanvas
             state={pub}
             myUserId={myUserId}
-            showBothKitchens={showBothKitchens}
-            landscapePad={padMode === "landscape" && !isSpectator && pub.phase === "SHIFT"}
-            targetTile={priv?.targetTile ?? null}
+            showBothKitchens={tvMode ? true : showBothKitchens}
+            landscapePad={!tvMode && padMode === "landscape" && !isSpectator && pub.phase === "SHIFT"}
+            targetTile={tvMode ? null : priv?.targetTile ?? null}
             ackSeq={priv?.lastAckSeq}
             localInputRef={localInputRef}
             localPoseRef={localPoseRef}
             onRequestPoseSync={handleRequestPoseSync}
             speakingUserIds={speakingUserIds}
             onPingTile={
-              isSpectator || pub.phase === "FINISHED"
+              tvMode || isSpectator || pub.phase === "FINISHED"
                 ? undefined
                 : (x, y) => {
                     if (pub.config.mode === "versus" && pub.tiles[y * pub.width + x]?.team !== myTeamKey) {
@@ -1464,7 +2213,7 @@ export function SkilletRushOverlay({
         )}
 
         {/* MOBILE GAMEPAD (Portrait Game Boy Deck / Landscape MLBB Radial) + DESKTOP BAR */}
-        {!isSpectator && pub.phase === "SHIFT" && (
+        {!tvMode && !isSpectator && pub.phase === "SHIFT" && (
           <MobileGamePad
             theme="kitchen"
             dataTour="srush-controls"
@@ -1580,7 +2329,7 @@ export function SkilletRushOverlay({
       </main>
 
       {/* CHAT DRAWER */}
-      {chatOpen && (
+      {!tvMode && chatOpen && (
         <div role="region" aria-label="Kitchen chat"
           onKeyDown={event => {
             if (event.key === "Escape") {

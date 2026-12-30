@@ -54,11 +54,19 @@ import { soundEngine } from "@/lib/sound";
 import { Dialog } from "./Dialog";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
+import {
+  TvControllerShell,
+  TvWatchBanner,
+  type ControllerStatusTone,
+} from "./TvControllerShell";
 
 export interface ChromaFlipOverlayProps {
   gameRoomId: string;
   myUserId: string;
   tutorialMode?: boolean;
+  controllerMode?: boolean;
+  tvMode?: boolean;
+  onToggleControllerMode?: () => void;
   onExitGame: (info?: { finished?: boolean; notice?: string }) => void;
   onOpenTutorial: () => void;
 }
@@ -376,6 +384,9 @@ export function ChromaFlipOverlay({
   gameRoomId,
   myUserId,
   tutorialMode = false,
+  controllerMode = false,
+  tvMode = false,
+  onToggleControllerMode,
   onExitGame,
   onOpenTutorial,
 }: ChromaFlipOverlayProps) {
@@ -883,6 +894,619 @@ export function ChromaFlipOverlay({
 
   const lastRoundRecord = publicState.roundHistory[publicState.roundHistory.length - 1] ?? null;
 
+  // ================= JACKBOX PHONE CONTROLLER MODE =================
+  if (controllerMode && !isSpectator && !isFinished) {
+    let statusText = `${currentActor?.displayName ?? "Player"}'s Turn — Watch the TV`;
+    let statusTone: ControllerStatusTone = "waiting";
+
+    if (privateState?.canCatchChroma && catchablePlayer) {
+      statusText = `CATCH ${catchablePlayer.displayName}! Forgot ONE CARD (+2)`;
+      statusTone = "urgent";
+    } else if (privateState?.canCallChroma) {
+      statusText = "1 CARD LEFT! TAP CALL ONE CARD NOW!";
+      statusTone = "urgent";
+    } else if (isRoundEnd) {
+      statusText = `Round ${publicState.roundNumber} Complete — Check TV`;
+      statusTone = "success";
+    } else if (pendingWildCard) {
+      statusText =
+        pendingWildCard.card.value === "wild4"
+          ? "Choose New Active Color for Wild +4"
+          : "Choose New Active Color for Wild";
+      statusTone = "active";
+    } else if (publicState.phase === "WILD4_CHALLENGE" && privateState?.isMyTurn) {
+      statusText = `Incoming Wild +4 (+${publicState.pendingDrawCount}) — Respond Now!`;
+      statusTone = "urgent";
+    } else if (publicState.phase === "CHOOSE_SWAP_TARGET" && privateState?.canChooseSwapTarget) {
+      statusText = "7-Swap! Tap a Rival to Trade Hands";
+      statusTone = "urgent";
+    } else if (
+      publicState.phase === "DRAWN_CARD_DECISION" &&
+      privateState?.canPlayDrawnCard &&
+      privateState.drawnCard
+    ) {
+      statusText = `Drew Playable ${formatCardLabel(privateState.drawnCard)} — Play or Pass!`;
+      statusTone = "active";
+    } else if (privateState?.isMyTurn && publicState.pendingDrawCount > 0) {
+      statusText = `Facing +${publicState.pendingDrawCount} Stack — Deflect or Accept!`;
+      statusTone = "urgent";
+    } else if (privateState?.isMyTurn) {
+      statusText =
+        privateState.playableCardIds.length > 0
+          ? `Your Turn · ${privateState.playableCardIds.length} Playable — Tap a Card`
+          : "Your Turn · No Match — Tap Draw Card";
+      statusTone = "active";
+    }
+
+    const controllerHeaderMeta = (
+      <div className="flex items-center gap-1.5">
+        <span
+          className={`inline-flex items-center gap-1 rounded-full border border-white/60 px-2 py-0.5 text-[10px] font-black shadow ${activeColorStyle.pillBg} ${activeColorStyle.pillText}`}
+          title={`Active color: ${activeColorMeta.name}`}
+        >
+          <span>{activeColorMeta.symbol}</span>
+          <span className="hidden xs:inline sm:inline">{activeColorMeta.name}</span>
+        </span>
+        {publicState.pendingDrawCount > 0 && (
+          <span className="animate-pulse rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
+            +{publicState.pendingDrawCount}
+          </span>
+        )}
+        <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] font-black text-oat-100">
+          {privateState?.hand.length ?? 0}
+        </span>
+      </div>
+    );
+
+    const controllerFooter = (
+      <div className="flex flex-col gap-2">
+        {/* Panic & Catch Row */}
+        {(privateState?.canCallChroma ||
+          (privateState?.canCatchChroma && catchablePlayer) ||
+          privateState?.canArmChroma ||
+          isArmed) && (
+          <div className="flex gap-2">
+            {privateState?.canCatchChroma && catchablePlayer && (
+              <button
+                type="button"
+                onClick={() => sendAction({ type: "CATCH_CHROMA" })}
+                className="animate-bounce flex flex-1 items-center justify-center gap-1.5 rounded-2xl border-2 border-rose-200 bg-rose-600 px-3 py-3 font-display text-sm font-black uppercase text-white shadow-lg active:scale-[0.98]"
+              >
+                <ShieldAlert className="h-4 w-4 shrink-0" />
+                CATCH {catchablePlayer.displayName}! (+2)
+              </button>
+            )}
+
+            {privateState?.canCallChroma && (
+              <button
+                type="button"
+                onClick={() => sendAction({ type: "CALL_CHROMA" })}
+                className="animate-pulse flex flex-1 items-center justify-center gap-1.5 rounded-2xl border-2 border-oat-50 bg-gradient-to-r from-[#D9443C] via-[#D98A12] to-[#1E8E5A] px-3 py-3 font-display text-sm font-black uppercase tracking-wider text-white shadow-lg active:scale-[0.98]"
+              >
+                <Megaphone className="h-4 w-4 shrink-0" />
+                CALL ONE CARD!
+              </button>
+            )}
+
+            {!privateState?.canCallChroma && (privateState?.canArmChroma || isArmed) && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playBrushClick();
+                  setLocalChromaArmed((v) => !v);
+                }}
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-2xl border-2 px-3 py-2.5 font-display text-xs font-black uppercase tracking-wide transition active:scale-[0.98] ${
+                  isArmed
+                    ? "border-[#FDE68A] bg-amberwarm-400 text-espresso shadow-[0_0_14px_rgba(235,179,84,0.45)]"
+                    : "border-amberwarm-400/60 bg-amberwarm-400/15 text-[#FDE68A]"
+                }`}
+              >
+                {isArmed ? (
+                  <>
+                    <Check className="h-4 w-4 stroke-[3]" /> ONE CARD! Armed
+                  </>
+                ) : (
+                  <>
+                    <Megaphone className="h-4 w-4" /> Arm ONE CARD! (2 cards left)
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Primary Turn Action Row */}
+        {isRoundEnd ? (
+          <button
+            type="button"
+            onClick={() => setShowVictoryModal(true)}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-sage-500 px-4 py-3.5 font-display text-sm font-black uppercase text-white shadow-lg active:scale-[0.98]"
+          >
+            <Trophy className="h-4 w-4" /> Round Tally / Next Round
+          </button>
+        ) : privateState?.canPlayDrawnCard && privateState.drawnCard ? (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handlePlayDrawnButton}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-sage-500 px-4 py-3.5 font-display text-sm font-black text-white shadow-lg active:scale-[0.98]"
+            >
+              <Sparkles className="h-4 w-4 shrink-0" />
+              PLAY {formatCardLabel(privateState.drawnCard)}
+            </button>
+            <button
+              type="button"
+              onClick={() => sendAction({ type: "PASS_AFTER_DRAW" })}
+              className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3.5 font-display text-sm font-black uppercase text-oat-50 active:scale-[0.98]"
+            >
+              PASS TURN
+            </button>
+          </div>
+        ) : privateState?.canAcceptPenalty && publicState.phase === "PLAY_OR_DRAW" ? (
+          <button
+            type="button"
+            onClick={() => sendAction({ type: "ACCEPT_PENALTY" })}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 px-4 py-3.5 font-display text-sm font-black uppercase text-white shadow-lg active:scale-[0.98]"
+          >
+            <AlertTriangle className="h-4 w-4" />
+            ACCEPT +{publicState.pendingDrawCount} CARDS
+          </button>
+        ) : privateState?.canDrawCard ? (
+          <button
+            type="button"
+            onClick={() => sendAction({ type: "DRAW_CARD" })}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-amberwarm-400/70 bg-amberwarm-400 px-4 py-3.5 font-display text-base font-black uppercase tracking-wide text-espresso shadow-lg active:scale-[0.98]"
+          >
+            <Layers className="h-5 w-5" />
+            DRAW CARD ({publicState.drawPileCount})
+          </button>
+        ) : (
+          <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs font-bold text-oat-200">
+            <span className="truncate">
+              Top on TV: {activeColorMeta.symbol} {activeColorMeta.name} ·{" "}
+              {formatCardLabel(publicState.topCard)}
+            </span>
+            <span className="shrink-0 font-mono text-[11px] text-amberwarm-300">
+              {publicState.direction === 1 ? "↻ CW" : "↺ CCW"}
+            </span>
+          </div>
+        )}
+      </div>
+    );
+
+    return (
+      <>
+        {disconnected && (
+          <ConnectionLost
+            retry={() => {
+              setDisconnected(false);
+              setPublicState(null);
+              setRetryCount((c) => c + 1);
+            }}
+            leave={() => onExitGame({ finished: false })}
+          />
+        )}
+
+        <TvControllerShell
+          gameTitle="One Card"
+          accent="crimson"
+          statusText={statusText}
+          statusTone={statusTone}
+          timerText={!isRoundEnd ? `${remainingSec}s` : undefined}
+          headerMeta={controllerHeaderMeta}
+          onToggleFullView={onToggleControllerMode}
+          onOpenTutorial={onOpenTutorial}
+          leaveNode={
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && !isFinished}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: isFinished })}
+              className="inline-flex h-7 items-center gap-1 rounded-xl border border-white/15 bg-white/10 px-2 text-[11px] font-bold text-oat-100 hover:bg-rose-600/80"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </LeaveMatchButton>
+          }
+          footer={controllerFooter}
+        >
+          {/* Floating Notice / Event Banner */}
+          {(actionToast || eventFlash) && (
+            <div className="mb-3 flex flex-col gap-1.5">
+              {eventFlash && (
+                <div
+                  className={`rounded-2xl border-2 px-3.5 py-2 text-center font-display text-xs font-black shadow-md ${
+                    eventFlash.tone === "alert"
+                      ? "border-rose-300 bg-rose-600 text-white"
+                      : eventFlash.tone === "emerald"
+                        ? "border-emerald-300 bg-emerald-600 text-white"
+                        : "border-amberwarm-200 bg-amberwarm-400 text-espresso"
+                  }`}
+                >
+                  {eventFlash.text}
+                </div>
+              )}
+              {actionToast && (
+                <div className="rounded-2xl border border-amberwarm-400/60 bg-[#2C211D] px-3.5 py-2 text-center text-xs font-extrabold text-[#FDE68A]">
+                  {actionToast}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PRIORITY 1: WILD COLOR PICKER */}
+          {pendingWildCard && (
+            <section className="mb-4 rounded-3xl border-2 border-amberwarm-400 bg-[#261B17] p-4 shadow-xl">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-lg font-black text-white">
+                    Pick Active Color
+                  </h2>
+                  <p className="text-xs font-semibold text-oat-300">
+                    {pendingWildCard.card.value === "wild4"
+                      ? "Choose the new color for your Wild +4"
+                      : "Choose the new color for your Wild card"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingWildCard(null)}
+                  className="rounded-xl bg-white/10 p-2 text-oat-100 hover:bg-white/20"
+                  aria-label="Cancel wild color choice"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                {CHROMA_COLORS.map((color) => {
+                  const meta = CHROMA_COLOR_META[color];
+                  const st = COLOR_STYLES[color];
+                  return (
+                    <button
+                      key={color}
+                      type="button"
+                      onClick={() => handleWildColorSelect(color)}
+                      className={`flex flex-col items-center justify-center gap-1 rounded-2xl border-2 border-white/90 bg-gradient-to-br ${st.bg} py-6 text-white shadow-lg transition active:scale-[0.97]`}
+                    >
+                      <span className="text-4xl leading-none drop-shadow">{meta.symbol}</span>
+                      <span className="font-display text-base font-black tracking-wide">
+                        {meta.name}
+                      </span>
+                      <span className="text-[11px] font-bold opacity-85">{meta.shapeLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* PRIORITY 2: WILD +4 BLUFF CHALLENGE PROMPT */}
+          {publicState.phase === "WILD4_CHALLENGE" &&
+            privateState?.isMyTurn &&
+            publicState.wild4Info &&
+            !pendingWildCard && (
+              <section className="mb-4 rounded-3xl border-2 border-rose-400 bg-[#2E1718] p-4 shadow-xl">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-rose-600 font-display text-xl font-black text-white shadow">
+                    +{publicState.pendingDrawCount}
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-lg font-black leading-tight text-white">
+                      {publicState.wild4Info.offenderName} Dropped Wild +4!
+                    </h2>
+                    <p className="text-xs font-semibold text-rose-100/90">
+                      Color:{" "}
+                      {CHROMA_COLOR_META[publicState.wild4Info.previousColor].symbol}{" "}
+                      {CHROMA_COLOR_META[publicState.wild4Info.previousColor].name} →{" "}
+                      {CHROMA_COLOR_META[publicState.wild4Info.chosenColor].symbol}{" "}
+                      {CHROMA_COLOR_META[publicState.wild4Info.chosenColor].name}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-col gap-2.5">
+                  {privateState.canStackWild4 && (
+                    <button
+                      type="button"
+                      onClick={handleStackWild4FromModal}
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-amberwarm-300 bg-gradient-to-r from-[#36243E] to-[#562950] px-4 py-4 font-display text-base font-black text-[#FDE68A] shadow-lg active:scale-[0.98]"
+                    >
+                      <Layers className="h-5 w-5" />
+                      STACK WILD +4! (→ +
+                      {Math.min(
+                        publicState.rules.maxStackPenalty,
+                        publicState.pendingDrawCount + 4
+                      )}
+                      )
+                    </button>
+                  )}
+
+                  {privateState.canChallengeWild4 && (
+                    <button
+                      type="button"
+                      onClick={() => sendAction({ type: "CHALLENGE_WILD4" })}
+                      className="flex w-full flex-col items-center justify-center rounded-2xl bg-terracotta-500 px-4 py-3.5 text-white shadow-lg active:scale-[0.98]"
+                    >
+                      <span className="inline-flex items-center gap-2 font-display text-base font-black uppercase">
+                        <Swords className="h-5 w-5" /> CHALLENGE BLUFF!
+                      </span>
+                      <span className="mt-0.5 text-[11px] font-bold text-white/90">
+                        Guilty: They draw +4 · Innocent: You draw +6
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => sendAction({ type: "ACCEPT_PENALTY" })}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-3.5 font-display text-sm font-extrabold text-white active:scale-[0.98]"
+                  >
+                    Accept +{publicState.pendingDrawCount} Cards &amp; Skip
+                  </button>
+                </div>
+              </section>
+            )}
+
+          {/* PRIORITY 3: 7-SWAP PLAYER PICKER */}
+          {publicState.phase === "CHOOSE_SWAP_TARGET" && privateState?.canChooseSwapTarget && (
+            <section className="mb-4 rounded-3xl border-2 border-amberwarm-400 bg-[#2C2016] p-4 shadow-xl">
+              <div className="mb-3 flex items-center gap-2">
+                <ArrowLeftRight className="h-5 w-5 text-amberwarm-400" />
+                <div>
+                  <h2 className="font-display text-lg font-black text-white">
+                    7-Swap! Choose a Hand to Steal
+                  </h2>
+                  <p className="text-xs font-semibold text-oat-300">
+                    Tap any rival below to trade hands immediately.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-col gap-2.5">
+                {rivalsOrdered.map((r) => (
+                  <button
+                    key={r.userId}
+                    type="button"
+                    onClick={() =>
+                      sendAction({ type: "CHOOSE_SWAP_TARGET", targetPlayerId: r.userId })
+                    }
+                    className="flex w-full items-center justify-between rounded-2xl border-2 border-amberwarm-400/70 bg-amberwarm-400/15 px-4 py-3.5 text-left text-white shadow active:scale-[0.98]"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amberwarm-400 font-display text-sm font-black text-espresso">
+                        {shortInitials(r.displayName)}
+                      </span>
+                      <div>
+                        <div className="font-display text-base font-black">{r.displayName}</div>
+                        <div className="text-xs font-bold text-amberwarm-200">
+                          {r.cardCount} {r.cardCount === 1 ? "card" : "cards"} in hand
+                        </div>
+                      </div>
+                    </div>
+                    <span className="rounded-xl bg-amberwarm-400 px-3 py-1.5 font-display text-xs font-black uppercase text-espresso">
+                      Swap
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* ROUND END BANNER */}
+          {isRoundEnd ? (
+            <TvWatchBanner
+              title={`Round ${publicState.roundNumber} Complete`}
+              subtitle="Watch the TV leaderboard or open the round tally to deal the next hand."
+              action={
+                <button
+                  type="button"
+                  onClick={() => setShowVictoryModal(true)}
+                  className="w-full rounded-2xl bg-sage-500 py-3 font-display text-sm font-black text-white shadow-lg"
+                >
+                  Open Round Tally
+                </button>
+              }
+            />
+          ) : (
+            /* PRIVATE HAND GRID — GIANT TACTILE CARDS */
+            <section className="flex flex-1 flex-col">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <span className="text-xs font-black uppercase tracking-wider text-oat-300">
+                  Your Private Hand ({sortedHand.length})
+                </span>
+                {publicState.rules.mode === "classic150" && (
+                  <span className="rounded-full bg-amberwarm-400/15 px-2.5 py-0.5 text-[11px] font-black text-amberwarm-300">
+                    {myPublic?.score ?? 0}/{publicState.rules.targetScore} pts
+                  </span>
+                )}
+              </div>
+
+              {sortedHand.length === 0 ? (
+                <TvWatchBanner
+                  title="Hand Empty!"
+                  subtitle="You played your last card — watch the TV!"
+                />
+              ) : (
+                <div className="grid grid-cols-2 gap-3 pb-2 xs:grid-cols-3 sm:grid-cols-3 md:grid-cols-4">
+                  {sortedHand.map((card) => {
+                    const isDrawnHighlight =
+                      publicState.phase === "DRAWN_CARD_DECISION" &&
+                      privateState?.drawnCard?.id === card.id;
+                    const isPlayable = isDrawnHighlight || playableSet.has(card.id);
+                    const canTapNow = Boolean(privateState?.isMyTurn && isPlayable);
+                    const shouldDim =
+                      Boolean(privateState?.isMyTurn) &&
+                      publicState.phase !== "CHOOSE_SWAP_TARGET" &&
+                      !isPlayable;
+                    const isWild = card.color === "wild";
+                    const cMeta = card.color === "wild" ? null : CHROMA_COLOR_META[card.color];
+                    const cStyle = card.color === "wild" ? null : COLOR_STYLES[card.color];
+                    const cornerText = cardCornerLabel(card);
+                    const shapeSymbol = isWild ? "✦" : cMeta!.symbol;
+                    const isSelected = pendingWildCard?.card.id === card.id;
+
+                    return (
+                      <button
+                        key={card.id}
+                        type="button"
+                        disabled={!canTapNow}
+                        onClick={() => handleCardTap(card)}
+                        aria-label={`${formatCardLabel(card)}${isWild ? "" : ` (${cMeta!.shapeLabel})`}`}
+                        className={`relative flex aspect-[3/4] w-full flex-col items-center justify-center overflow-hidden rounded-3xl border-[3px] border-oat-50/95 text-white transition-all duration-150 ${
+                          isWild
+                            ? "bg-gradient-to-br from-[#342733] via-[#261D29] to-[#18121B]"
+                            : `bg-gradient-to-br ${cStyle!.bg}`
+                        } ${
+                          isSelected
+                            ? "-translate-y-1.5 scale-[1.02] ring-4 ring-[#FDE68A] shadow-[0_12px_28px_rgba(253,230,138,0.45)]"
+                            : canTapNow
+                              ? "-translate-y-1 cursor-pointer ring-4 ring-[#FDE68A]/90 shadow-[0_10px_24px_rgba(0,0,0,0.45)] active:scale-[0.96]"
+                              : shouldDim
+                                ? "cursor-not-allowed opacity-40 saturate-50"
+                                : "cursor-default opacity-90"
+                        }`}
+                      >
+                        <div className="pointer-events-none absolute inset-[4px] rounded-[18px] border border-white/25" />
+                        <SuitPrint suit={card.color} />
+
+                        <div className="pointer-events-none absolute left-2.5 top-2 flex flex-col items-center font-display text-sm font-black leading-none drop-shadow">
+                          <span>{cornerText}</span>
+                          <span className="mt-0.5 text-xs leading-none opacity-95">
+                            {shapeSymbol}
+                          </span>
+                        </div>
+
+                        <div className="pointer-events-none absolute bottom-2 right-2.5 flex rotate-180 flex-col items-center font-display text-sm font-black leading-none drop-shadow">
+                          <span>{cornerText}</span>
+                          <span className="mt-0.5 text-xs leading-none opacity-95">
+                            {shapeSymbol}
+                          </span>
+                        </div>
+
+                        <div className="relative z-10 flex flex-col items-center justify-center">
+                          {card.value === "wild" ? (
+                            <div className="flex flex-col items-center">
+                              <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/95 p-1.5 shadow-md">
+                                <span className="flex h-5 w-5 items-center justify-center rounded-sm bg-[#D9443C] text-[10px] text-white">
+                                  ◆
+                                </span>
+                                <span className="flex h-5 w-5 items-center justify-center rounded-sm bg-[#2563EB] text-[10px] text-white">
+                                  ●
+                                </span>
+                                <span className="flex h-5 w-5 items-center justify-center rounded-sm bg-[#1E8E5A] text-[10px] text-white">
+                                  ▲
+                                </span>
+                                <span className="flex h-5 w-5 items-center justify-center rounded-sm bg-[#D98A12] text-[10px] text-white">
+                                  ★
+                                </span>
+                              </div>
+                              <span className="mt-1.5 font-display text-xs font-black uppercase tracking-wider text-oat-50 drop-shadow">
+                                WILD
+                              </span>
+                            </div>
+                          ) : card.value === "wild4" ? (
+                            <div className="flex flex-col items-center">
+                              <div className="flex -space-x-1.5">
+                                <span className="flex h-6 w-4 -rotate-12 items-center justify-center rounded-[4px] border border-white bg-[#D9443C] text-[8px] shadow">
+                                  ◆
+                                </span>
+                                <span className="flex h-6 w-4 -rotate-3 items-center justify-center rounded-[4px] border border-white bg-[#2563EB] text-[8px] shadow">
+                                  ●
+                                </span>
+                                <span className="flex h-6 w-4 rotate-3 items-center justify-center rounded-[4px] border border-white bg-[#1E8E5A] text-[8px] shadow">
+                                  ▲
+                                </span>
+                                <span className="flex h-6 w-4 rotate-12 items-center justify-center rounded-[4px] border border-white bg-[#D98A12] text-[8px] shadow">
+                                  ★
+                                </span>
+                              </div>
+                              <span className="mt-1 font-display text-2xl font-black leading-none text-[#FDE68A] drop-shadow">
+                                +4
+                              </span>
+                            </div>
+                          ) : card.value === "skip" ? (
+                            <div className="flex flex-col items-center">
+                              <Ban className="h-11 w-11 stroke-[2.6] drop-shadow" />
+                              <span className="mt-1 text-[11px] font-black uppercase tracking-wider">
+                                SKIP
+                              </span>
+                            </div>
+                          ) : card.value === "reverse" ? (
+                            <div className="flex flex-col items-center">
+                              <RefreshCw className="h-11 w-11 stroke-[2.6] drop-shadow" />
+                              <span className="mt-1 text-[11px] font-black uppercase tracking-wider">
+                                FLIP
+                              </span>
+                            </div>
+                          ) : card.value === "draw2" ? (
+                            <div className="flex flex-col items-center">
+                              <span className="font-display text-5xl font-black leading-none drop-shadow">
+                                +2
+                              </span>
+                              <span className="mt-1 text-[10px] font-black uppercase tracking-wider">
+                                DRAW
+                              </span>
+                            </div>
+                          ) : (
+                            <span
+                              className={`font-display text-5xl font-black leading-none drop-shadow-[0_2px_3px_rgba(0,0,0,0.4)] ${
+                                card.value === "6" || card.value === "9"
+                                  ? "underline decoration-white/80 decoration-2 underline-offset-4"
+                                  : ""
+                              }`}
+                            >
+                              {card.value}
+                            </span>
+                          )}
+                        </div>
+
+                        {isDrawnHighlight && (
+                          <span className="pointer-events-none absolute inset-x-2 top-2 z-20 rounded-full bg-[#FDE68A] px-2 py-0.5 text-center text-[9px] font-black uppercase tracking-wider text-espresso shadow">
+                            NEW PLAYABLE
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+        </TvControllerShell>
+
+        {isRoundEnd && showVictoryModal && lastRoundRecord && (
+          <MatchResults
+            slug={"chroma-flip" as unknown as SupportedGameSlug}
+            title={`${lastRoundRecord.winnerName} wins Round ${lastRoundRecord.roundNumber}!`}
+            summary={`+${lastRoundRecord.pointsEarned} pts earned · First to ${publicState.rules.targetScore} pts wins the match`}
+            inspectLabel="View hand"
+            onInspect={() => setShowVictoryModal(false)}
+            rows={[...lastRoundRecord.breakdown]
+              .sort((a, b) => b.totalScore - a.totalScore)
+              .map((b) => ({
+                id: b.userId,
+                name: b.displayName,
+                winner: b.userId === lastRoundRecord.winnerId,
+                score: `${b.totalScore} / ${publicState.rules.targetScore} pts`,
+                detail:
+                  b.userId === lastRoundRecord.winnerId
+                    ? `Emptied hand (+${lastRoundRecord.pointsEarned} pts)`
+                    : `${b.cardsLeft} card${b.cardsLeft === 1 ? "" : "s"} left (${b.handPoints} pts given)`,
+              }))}
+            myUserId={myUserId}
+            isSpectator={isSpectator}
+            votes={[]}
+            needed={1}
+            nextRound={{
+              number: publicState.roundNumber + 1,
+              start: () => sendAction({ type: "START_NEXT_ROUND" }),
+            }}
+            onRematch={() => {}}
+            onExit={() => onExitGame({ finished: false })}
+          />
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#231A17] text-espresso">
       {disconnected && (
@@ -976,55 +1600,72 @@ export function ChromaFlipOverlay({
             </span>
           )}
 
-          <button
-            type="button"
-            aria-label="Rules"
-            onClick={onOpenTutorial}
-            title="One Card Rules & House Modes"
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-[#FDE68A]" />
-            <span className="hidden md:inline short:hidden">Rules</span>
-          </button>
+          {tvMode && (isFinished || isRoundEnd) && !showVictoryModal && (
+            <button
+              type="button"
+              onClick={() => setShowVictoryModal(true)}
+              className="rounded-xl bg-amberwarm-400 px-3 py-1 text-xs font-black text-espresso hover:brightness-105"
+            >
+              Show Results
+            </button>
+          )}
+          {!tvMode && (
+            <button
+              type="button"
+              aria-label="Rules"
+              onClick={onOpenTutorial}
+              title="One Card Rules & House Modes"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-[#FDE68A]" />
+              <span className="hidden md:inline short:hidden">Rules</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={toggleSound}
-            title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
-            className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
-          >
-            {soundEnabled ? (
-              <Volume2 className="h-3.5 w-3.5" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5 text-rose-300" />
-            )}
-          </button>
+          {!tvMode && (
+            <button
+              type="button"
+              onClick={toggleSound}
+              title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
+              className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-rose-300" />
+              )}
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setChatOpen((v) => !v)}
-            title="Table Chat & Quick Lines"
-            className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-            {unreadChat > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
-                {unreadChat}
-              </span>
-            )}
-          </button>
+          {!tvMode && (
+            <button
+              type="button"
+              onClick={() => setChatOpen((v) => !v)}
+              title="Table Chat & Quick Lines"
+              className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              {unreadChat > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
+                  {unreadChat}
+                </span>
+              )}
+            </button>
+          )}
 
-          <VoiceChatDock />
-          <LeaveMatchButton
-            type="button"
-            active={!isSpectator && !isFinished}
-            practice={tutorialMode}
-            onLeave={() => onExitGame({ finished: isFinished })}
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-oat-100/15 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-rose-600/80 short:px-1.5 short:py-0.5"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline short:hidden">Café</span>
-          </LeaveMatchButton>
+          {!tvMode && <VoiceChatDock />}
+          {!tvMode && (
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && !isFinished}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: isFinished })}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-oat-100/15 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-rose-600/80 short:px-1.5 short:py-0.5"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline short:hidden">Café</span>
+            </LeaveMatchButton>
+          )}
         </div>
       </header>
 
@@ -1147,9 +1788,15 @@ export function ChromaFlipOverlay({
           <div
             data-tour="cf-pile"
             style={{
-              boxShadow: `0 18px 44px rgba(0,0,0,0.45), inset 0 0 0 3px rgba(235, 179, 84, 0.28), 0 0 36px ${activeColorStyle.glow}`,
+              boxShadow: tvMode
+                ? `0 24px 64px rgba(0,0,0,0.55), inset 0 0 0 4px rgba(235, 179, 84, 0.35), 0 0 64px ${activeColorStyle.glow}`
+                : `0 18px 44px rgba(0,0,0,0.45), inset 0 0 0 3px rgba(235, 179, 84, 0.28), 0 0 36px ${activeColorStyle.glow}`,
             }}
-            className="relative flex w-full max-w-3xl flex-col items-center justify-center rounded-[56px] border-4 border-[#6B4A34] bg-gradient-to-br from-[#234F3E] via-[#1C4133] to-[#153126] px-4 py-4 sm:rounded-[90px] sm:px-8 sm:py-6 short:rounded-[36px] short:px-4 short:py-2"
+            className={`relative flex w-full flex-col items-center justify-center border-4 border-[#6B4A34] bg-gradient-to-br from-[#234F3E] via-[#1C4133] to-[#153126] ${
+              tvMode
+                ? "max-w-4xl rounded-[110px] px-10 py-10"
+                : "max-w-3xl rounded-[56px] px-4 py-4 sm:rounded-[90px] sm:px-8 sm:py-6 short:rounded-[36px] short:px-4 short:py-2"
+            }`}
           >
             {/* Direction Ring Indicator */}
             <div className="pointer-events-none absolute inset-3 rounded-[46px] border-2 border-dashed border-white/15 sm:rounded-[78px] short:inset-1.5 short:rounded-[28px]" />
@@ -1205,7 +1852,11 @@ export function ChromaFlipOverlay({
             )}
 
             {/* Center Piles: Draw Stack + Glowing Discard Pile */}
-            <div className="relative z-10 flex items-center justify-center gap-6 sm:gap-10 short:gap-5">
+            <div
+              className={`relative z-10 flex items-center justify-center ${
+                tvMode ? "my-6 scale-125 gap-12" : "gap-6 sm:gap-10 short:gap-5"
+              }`}
+            >
               {/* DRAW STACK */}
               <div className="flex flex-col items-center gap-1.5 short:gap-0.5">
                 <button
@@ -1288,7 +1939,8 @@ export function ChromaFlipOverlay({
         </section>
 
         {/* BOTTOM PLAYER ZONE: CHROMA! & ACTION BAR + PLAYER HAND */}
-        <section className="mx-auto flex w-full max-w-5xl shrink-0 flex-col gap-2 short:gap-1">
+        {!tvMode && (
+          <section className="mx-auto flex w-full max-w-5xl shrink-0 flex-col gap-2 short:gap-1">
           {/* CHROMA! / CATCH / TACTICAL ACTION STRIP [data-tour="cf-chroma"] */}
           <div
             data-tour="cf-chroma"
@@ -1513,7 +2165,8 @@ export function ChromaFlipOverlay({
               </div>
             )}
           </div>
-        </section>
+          </section>
+        )}
       </main>
 
       {/* ================= WILD COLOR WHEEL PICKER MODAL ================= */}
@@ -1683,7 +2336,7 @@ export function ChromaFlipOverlay({
         )}
 
       {/* ================= TABLE CHAT DRAWER ================= */}
-      {chatOpen && (
+      {!tvMode && chatOpen && (
         <div className="fixed bottom-3 right-3 z-50 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-amberwarm-400/40 bg-oat-50 shadow-cozy">
           <div className="flex items-center justify-between border-b border-oat-200 bg-[#2A1F1B] px-3.5 py-2 text-oat-50">
             <span className="font-display text-xs font-bold">Chroma Table Chat</span>

@@ -52,11 +52,20 @@ import { GameIcon, type GameIconName } from "./GameIcons";
 import { GameQuickTour } from "./GameQuickTour";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { buildLanternWatchGuide } from "@/lib/guidedTutorials";
+import {
+  HoldToPeekCard,
+  TvControllerShell,
+  TvWatchBanner,
+  type ControllerStatusTone,
+} from "./TvControllerShell";
 
 interface LanternWatchOverlayProps {
   gameRoomId: string;
   myUserId: string;
   tutorialMode?: boolean;
+  controllerMode?: boolean;
+  tvMode?: boolean;
+  onToggleControllerMode?: () => void;
   onExitGame: (info?: { finished?: boolean; notice?: string }) => void;
   onOpenTutorial: () => void;
 }
@@ -100,6 +109,9 @@ export function LanternWatchOverlay({
   gameRoomId,
   myUserId,
   tutorialMode = false,
+  controllerMode = false,
+  tvMode = false,
+  onToggleControllerMode,
   onExitGame,
   onOpenTutorial,
 }: LanternWatchOverlayProps) {
@@ -333,15 +345,15 @@ export function LanternWatchOverlay({
     return () => clearInterval(id);
   }, []);
 
-  // Auto-open interactive Quick Tour on first visit (skipped in interactive tutorialMode)
+  // Auto-open interactive Quick Tour on first visit (skipped in interactive tutorialMode, TV, or controller mode)
   const hasPublicState = Boolean(publicState);
   useEffect(() => {
-    if (!hasPublicState || isSpectator || tutorialMode) return;
+    if (!hasPublicState || isSpectator || tutorialMode || controllerMode || tvMode) return;
     if (!hasCompletedQuickTour("lantern-watch")) {
       const t = setTimeout(() => setShowQuickTour(true), 650);
       return () => clearTimeout(t);
     }
-  }, [hasPublicState, isSpectator, tutorialMode]);
+  }, [hasPublicState, isSpectator, tutorialMode, controllerMode, tvMode]);
 
   const sendAction = (action: LanternAction) => {
     roomRef.current?.send("game.action", action);
@@ -494,6 +506,601 @@ export function LanternWatchOverlay({
     }
   };
 
+  // =========================================================================
+  // JACKBOX PHONE CONTROLLER MODE (Spy Vote — Private Role + Big Tactile Pad)
+  // =========================================================================
+  if (controllerMode && !isSpectator && !isFinished) {
+    const spyglassHolderName =
+      publicState.players.find((p) => p.userId === publicState.spyglassHolderId)?.displayName ??
+      "Holder";
+    const canSabotage = Boolean(privateState?.allowedMissionCards.includes("sabotage"));
+    const selectedTargetName = selectedTargetId
+      ? publicState.players.find((p) => p.userId === selectedTargetId)?.displayName ?? "Player"
+      : null;
+
+    let statusText = renderPhaseTag();
+    let statusTone: ControllerStatusTone = "waiting";
+    if (publicState.phase === "PROPOSE_TEAM") {
+      if (privateState?.canPropose) {
+        statusText = `You're Commander · Select ${currentMission.teamSize} Players`;
+        statusTone = "active";
+      } else {
+        statusText = `${commander?.displayName ?? "Commander"} Is Picking Team`;
+        statusTone = "waiting";
+      }
+    } else if (publicState.phase === "VOTE_TEAM") {
+      if (privateState?.canVote) {
+        statusText =
+          publicState.rejectTrack >= 4
+            ? "FINAL PROPOSAL (5/5) · VOTE NOW!"
+            : "Cast Your Council Vote!";
+        statusTone = publicState.rejectTrack >= 4 ? "urgent" : "active";
+      } else {
+        statusText = `Vote Locked ✓ · ${publicState.votedPlayerIds.length}/${publicState.playerCount} Voted`;
+        statusTone = "success";
+      }
+    } else if (publicState.phase === "EXECUTE_MISSION") {
+      if (privateState?.canPlayMissionCard) {
+        statusText = "You're On Mission · Play Secret Card!";
+        statusTone = "urgent";
+      } else if (privateState?.myPendingMissionCard) {
+        statusText = `Card Sealed ✓ · ${publicState.missionSubmittedIds.length}/${publicState.proposedTeamIds.length} Ready`;
+        statusTone = "success";
+      } else {
+        statusText = "Mission Underway · Watch the TV";
+        statusTone = "waiting";
+      }
+    } else if (publicState.phase === "SPYGLASS_CHECK") {
+      if (privateState?.canUseSpyglass) {
+        statusText = "Brass Spyglass · Inspect 1 Player";
+        statusTone = "active";
+      } else {
+        statusText = `${spyglassHolderName} Using Spyglass`;
+        statusTone = "waiting";
+      }
+    } else if (publicState.phase === "ASSASSINATE_ORACLE") {
+      if (privateState?.canAssassinate) {
+        statusText = "FINAL STRIKE · UNMASK THE ORACLE!";
+        statusTone = "urgent";
+      } else {
+        statusText = "Nightblade Hunting the Oracle!";
+        statusTone = "urgent";
+      }
+    }
+
+    const controllerFooter =
+      publicState.phase === "PROPOSE_TEAM" && privateState?.canPropose ? (
+        <div className="flex items-center gap-2">
+          {draftTeamIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playCardDiscard();
+                setDraftTeamIds([]);
+              }}
+              className="rounded-2xl border border-white/15 bg-white/10 px-4 py-4 text-sm font-extrabold text-oat-100 active:scale-95"
+            >
+              Clear
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={draftTeamIds.length !== currentMission.teamSize}
+            onClick={() => sendAction({ type: "PROPOSE_TEAM", teamIds: draftTeamIds })}
+            className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-amberwarm-400 px-5 py-4 font-display text-lg font-black uppercase tracking-wide text-espresso shadow-lg transition active:scale-[0.98] disabled:bg-white/10 disabled:text-oat-300/50"
+          >
+            <CheckCircle2 className="h-5 w-5" />
+            LOCK TEAM ({draftTeamIds.length}/{currentMission.teamSize})
+          </button>
+        </div>
+      ) : publicState.phase === "SPYGLASS_CHECK" && privateState?.canUseSpyglass ? (
+        <button
+          type="button"
+          disabled={!selectedTargetId}
+          onClick={() => {
+            if (selectedTargetId) {
+              sendAction({ type: "USE_SPYGLASS", targetId: selectedTargetId });
+            }
+          }}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-cyan-500 px-5 py-4 font-display text-lg font-black uppercase tracking-wide text-slate-950 shadow-lg transition active:scale-[0.98] disabled:bg-white/10 disabled:text-oat-300/50"
+        >
+          <Sparkles className="h-5 w-5" />
+          {selectedTargetName ? `INSPECT ${selectedTargetName.toUpperCase()}` : "TAP A PLAYER TO INSPECT"}
+        </button>
+      ) : publicState.phase === "ASSASSINATE_ORACLE" && privateState?.canAssassinate ? (
+        <button
+          type="button"
+          disabled={!selectedTargetId}
+          onClick={() => {
+            if (selectedTargetId) {
+              sendAction({ type: "ASSASSINATE", targetId: selectedTargetId });
+            }
+          }}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 px-5 py-4 font-display text-lg font-black uppercase tracking-wide text-white shadow-lg transition active:scale-[0.98] disabled:bg-white/10 disabled:text-oat-300/50"
+        >
+          <Swords className="h-5 w-5" />
+          {selectedTargetName ? `ASSASSINATE ${selectedTargetName.toUpperCase()}` : "SELECT ORACLE SUSPECT"}
+        </button>
+      ) : undefined;
+
+    return (
+      <>
+        {disconnected && (
+          <ConnectionLost
+            retry={() => {
+              setDisconnected(false);
+              setPublicState(null);
+              setRetryCount((count) => count + 1);
+            }}
+            leave={() => onExitGame({ finished: false })}
+          />
+        )}
+        <TvControllerShell
+          gameTitle="Spy Vote"
+          accent="espresso"
+          statusText={statusText}
+          statusTone={statusTone}
+          timerText={`${remainingSec}s`}
+          headerMeta={
+            <span className="inline-flex items-center gap-1 rounded-lg bg-black/35 px-2 py-0.5 text-[11px] font-black text-oat-100">
+              <span>M{currentMission.missionNumber}/5</span>
+              <span className="text-oat-400">·</span>
+              <span className="text-[#FDE68A]">{publicState.loyalWins}</span>–
+              <span className="text-rose-300">{publicState.shadowWins}</span>
+            </span>
+          }
+          onToggleFullView={onToggleControllerMode}
+          onOpenTutorial={onOpenTutorial}
+          leaveNode={
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && !isFinished}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: isFinished })}
+              className="inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/10 p-1.5 text-oat-100 hover:bg-rose-600/85"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </LeaveMatchButton>
+          }
+          footer={controllerFooter}
+        >
+          {actionToast && (
+            <div className="pointer-events-none fixed left-1/2 top-20 z-50 -translate-x-1/2 rounded-2xl border border-[#F2B749]/70 bg-[#232D47] px-4 py-2 text-xs font-extrabold text-[#FDE68A] shadow-xl">
+              {actionToast}
+            </div>
+          )}
+
+          <div className="flex flex-1 flex-col gap-3">
+            {/* Compact Always-Available Hold-to-Peek Secret Role & Intel Card */}
+            {privateState && (
+              <HoldToPeekCard
+                label="Hold to Peek Secret Role"
+                sublabel={
+                  privateState.spyglassReports.length > 0
+                    ? `Role, intel & ${privateState.spyglassReports.length} Spyglass report${privateState.spyglassReports.length === 1 ? "" : "s"}`
+                    : "Keep hidden from couch neighbors — release to hide"
+                }
+                tone={privateState.faction === "shadow" ? "crimson" : "amber"}
+                revealedTitle={`${privateState.roleName} · ${
+                  privateState.faction === "loyal" ? "Loyal Watch" : "Shadow Agent"
+                }`}
+                revealedBody={
+                  <div className="space-y-2 pt-1">
+                    <p className="text-xs leading-snug opacity-95">{privateState.roleSummary}</p>
+
+                    {privateState.sightings.length > 0 && (
+                      <div className="rounded-xl bg-black/30 p-2">
+                        <div className="text-[10px] font-black uppercase tracking-wider opacity-80">
+                          Private Intel
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {privateState.sightings.map((s) => (
+                            <span
+                              key={s.userId}
+                              className={`rounded-lg px-2 py-0.5 text-[11px] font-extrabold ${
+                                s.kind === "oracle_candidate"
+                                  ? "bg-indigo-600 text-white"
+                                  : "bg-rose-600 text-white"
+                              }`}
+                            >
+                              {s.displayName} · {s.label}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {privateState.veiledMoleWarning && (
+                      <div className="rounded-xl border border-amberwarm-400/50 bg-amberwarm-400/20 px-2.5 py-1.5 text-[11px] font-bold text-amberwarm-100">
+                        Note: 1 Veiled Mole is hidden from your Oracle vision!
+                      </div>
+                    )}
+
+                    {privateState.spyglassReports.length > 0 && (
+                      <div className="rounded-xl bg-cyan-950/70 p-2 ring-1 ring-cyan-400/40">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-cyan-200">
+                          Secret Spyglass Inspections
+                        </div>
+                        <div className="mt-1 space-y-1">
+                          {privateState.spyglassReports.map((rep, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center justify-between rounded-lg bg-black/30 px-2.5 py-1 text-xs font-extrabold"
+                            >
+                              <span>
+                                M{rep.missionNumber}: {rep.targetName}
+                              </span>
+                              <span
+                                className={
+                                  rep.faction === "loyal" ? "text-emerald-300" : "text-rose-300"
+                                }
+                              >
+                                {rep.faction === "loyal" ? "LOYAL WATCH" : "SHADOW AGENT"}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                }
+              />
+            )}
+
+            {/* 1. PROPOSE_TEAM */}
+            {publicState.phase === "PROPOSE_TEAM" && (
+              <div className="flex flex-1 flex-col gap-3">
+                {privateState?.canPropose ? (
+                  <>
+                    <div className="rounded-2xl border border-amberwarm-400/35 bg-amberwarm-400/10 px-3.5 py-2.5 text-center">
+                      <div className="inline-flex items-center gap-1.5 font-display text-base font-bold text-amberwarm-200">
+                        <Crown className="h-4 w-4" />
+                        Select {currentMission.teamSize} Players for {currentMission.beaconName}
+                      </div>
+                      <p className="mt-0.5 text-[11px] font-semibold text-oat-300">
+                        Proposal {publicState.rejectTrack + 1}/5
+                        {currentMission.failsRequired > 1
+                          ? " · Needs 2 Sabotages to fail!"
+                          : " · 1 Sabotage fails mission"}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {publicState.players.map((p) => {
+                        const isMe = p.userId === myUserId;
+                        const selected = draftTeamIds.includes(p.userId);
+                        return (
+                          <button
+                            key={p.userId}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => toggleDraftMember(p.userId)}
+                            className={`flex min-h-[76px] items-center justify-between gap-2 rounded-2xl border-2 p-3 text-left transition active:scale-[0.97] ${
+                              selected
+                                ? "border-amberwarm-400 bg-amberwarm-400/20 text-white shadow-[0_0_16px_rgba(242,183,73,0.3)]"
+                                : "border-white/15 bg-white/[0.06] text-oat-100 hover:bg-white/[0.11]"
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span
+                                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
+                                  selected
+                                    ? "bg-amberwarm-400 text-espresso"
+                                    : isMe
+                                      ? "bg-sage-500 text-white"
+                                      : "bg-white/15 text-white"
+                                }`}
+                              >
+                                {shortInitials(p.displayName)}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="truncate font-display text-sm font-bold text-white">
+                                  {p.displayName}
+                                </div>
+                                {isMe && (
+                                  <div className="text-[10px] font-extrabold text-amberwarm-300">
+                                    You
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            {selected && (
+                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amberwarm-400 text-espresso">
+                                <Check className="h-4 w-4 stroke-[3]" />
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                ) : (
+                  <div className="my-auto">
+                    <TvWatchBanner
+                      title={`${commander?.displayName ?? "Commander"} is picking the team`}
+                      subtitle={`Choosing ${currentMission.teamSize} players for Beacon ${currentMission.missionNumber} (${currentMission.beaconName}). Watch the TV & discuss!`}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 2. VOTE_TEAM */}
+            {publicState.phase === "VOTE_TEAM" && (
+              <div className="flex flex-1 flex-col gap-3">
+                {publicState.rejectTrack >= 4 && (
+                  <div className="flex items-center gap-2 rounded-2xl border-2 border-rose-400 bg-rose-950/90 px-3.5 py-2.5 text-xs font-extrabold text-rose-100">
+                    <AlertTriangle className="h-5 w-5 shrink-0 text-rose-400" />
+                    FINAL PROPOSAL (5/5): Rejecting hands instant victory to Shadow Agents!
+                  </div>
+                )}
+
+                <div className="rounded-2xl border border-white/15 bg-white/[0.06] p-3.5 text-center">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-amberwarm-300">
+                    Proposed Team for {currentMission.beaconName}
+                  </div>
+                  <div className="mt-2 flex flex-wrap justify-center gap-2">
+                    {publicState.proposedTeamIds.map((id) => {
+                      const pl = publicState.players.find((p) => p.userId === id);
+                      return (
+                        <span
+                          key={id}
+                          className="rounded-xl border border-amberwarm-400/40 bg-amberwarm-400/15 px-3 py-1 font-display text-sm font-bold text-white"
+                        >
+                          {pl?.displayName ?? id}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {privateState?.canVote ? (
+                  <div className="grid flex-1 grid-cols-1 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => sendAction({ type: "CAST_VOTE", vote: "approve" })}
+                      className="flex min-h-[112px] flex-col items-center justify-center gap-1.5 rounded-3xl border-2 border-emerald-300/60 bg-gradient-to-br from-emerald-600 to-emerald-700 px-5 py-6 text-white shadow-xl transition active:scale-[0.98] hover:brightness-110"
+                    >
+                      <CheckCircle2 className="h-10 w-10" />
+                      <span className="font-display text-2xl font-black uppercase tracking-wide">
+                        APPROVE TEAM
+                      </span>
+                      <span className="text-xs font-bold text-emerald-100">
+                        Send this crew on the mission
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => sendAction({ type: "CAST_VOTE", vote: "reject" })}
+                      className="flex min-h-[112px] flex-col items-center justify-center gap-1.5 rounded-3xl border-2 border-rose-300/60 bg-gradient-to-br from-rose-600 to-rose-800 px-5 py-6 text-white shadow-xl transition active:scale-[0.98] hover:brightness-110"
+                    >
+                      <XCircle className="h-10 w-10" />
+                      <span className="font-display text-2xl font-black uppercase tracking-wide">
+                        REJECT TEAM
+                      </span>
+                      <span className="text-xs font-bold text-rose-100">
+                        Pass leadership to the next player
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="my-auto">
+                    <TvWatchBanner
+                      title="Vote Locked ✓"
+                      subtitle={`Watch the TV for reveal! (${publicState.votedPlayerIds.length}/${publicState.playerCount} voted)`}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 3. EXECUTE_MISSION */}
+            {publicState.phase === "EXECUTE_MISSION" && (
+              <div className="flex flex-1 flex-col gap-3">
+                {privateState?.canPlayMissionCard ? (
+                  <>
+                    <div className="rounded-2xl border border-amberwarm-400/35 bg-amberwarm-400/10 px-3.5 py-2.5 text-center">
+                      <div className="font-display text-base font-bold text-amberwarm-200">
+                        Secret Mission: {currentMission.beaconName}
+                      </div>
+                      <p className="mt-0.5 text-[11px] font-semibold text-oat-300">
+                        Cards shuffle anonymously before TV reveal!
+                        {currentMission.failsRequired > 1 ? " · Needs 2 Sabotages to fail!" : ""}
+                      </p>
+                    </div>
+
+                    <div className="grid flex-1 grid-cols-1 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => sendAction({ type: "PLAY_MISSION_CARD", card: "light" })}
+                        className="flex min-h-[120px] flex-col items-center justify-center gap-1.5 rounded-3xl border-2 border-amberwarm-300 bg-gradient-to-br from-amberwarm-400 to-amber-500 px-5 py-6 text-espresso shadow-xl transition active:scale-[0.98] hover:brightness-105"
+                      >
+                        <Flame className="h-10 w-10" />
+                        <span className="font-display text-2xl font-black uppercase tracking-wide">
+                          PASS MISSION
+                        </span>
+                        <span className="text-xs font-extrabold text-espresso/80">
+                          Light the Beacon (Success)
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={!canSabotage}
+                        onClick={() => {
+                          if (canSabotage) {
+                            sendAction({ type: "PLAY_MISSION_CARD", card: "sabotage" });
+                          }
+                        }}
+                        className={`flex min-h-[120px] flex-col items-center justify-center gap-1.5 rounded-3xl border-2 px-5 py-6 shadow-xl transition ${
+                          canSabotage
+                            ? "border-rose-300/60 bg-gradient-to-br from-rose-700 to-rose-900 text-white active:scale-[0.98] hover:brightness-110"
+                            : "cursor-not-allowed border-white/10 bg-white/[0.04] text-oat-300/45"
+                        }`}
+                      >
+                        <XCircle className="h-10 w-10" />
+                        <span className="font-display text-2xl font-black uppercase tracking-wide">
+                          SABOTAGE
+                        </span>
+                        <span className="text-xs font-bold opacity-85">
+                          {canSabotage
+                            ? "Extinguish the Beacon (Shadow Agent)"
+                            : "Loyal Watch can only Pass Mission"}
+                        </span>
+                      </button>
+                    </div>
+                  </>
+                ) : privateState?.myPendingMissionCard ? (
+                  <div className="my-auto">
+                    <TvWatchBanner
+                      title="Mission Card Sealed ✓"
+                      subtitle={`Watch the TV for the lantern reveal! (${publicState.missionSubmittedIds.length}/${publicState.proposedTeamIds.length} ready)`}
+                    />
+                  </div>
+                ) : (
+                  <div className="my-auto">
+                    <TvWatchBanner
+                      title="Mission Underway..."
+                      subtitle="Watch the TV for the lantern reveal!"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 4. SPYGLASS_CHECK */}
+            {publicState.phase === "SPYGLASS_CHECK" && (
+              <div className="flex flex-1 flex-col gap-3">
+                {privateState?.canUseSpyglass ? (
+                  <>
+                    <div className="rounded-2xl border border-cyan-400/40 bg-cyan-950/50 px-3.5 py-2.5 text-center">
+                      <div className="font-display text-base font-bold text-cyan-200">
+                        Brass Spyglass · Inspect 1 Player
+                      </div>
+                      <p className="mt-0.5 text-[11px] font-semibold text-cyan-100/80">
+                        Their true loyalty appears secretly in Hold to Peek above!
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {publicState.players
+                        .filter((p) => publicState.spyglassEligibleTargetIds.includes(p.userId))
+                        .map((p) => {
+                          const selected = selectedTargetId === p.userId;
+                          return (
+                            <button
+                              key={p.userId}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => {
+                                soundEngine.playBrushClick();
+                                setSelectedTargetId((cur) => (cur === p.userId ? null : p.userId));
+                              }}
+                              className={`flex min-h-[74px] items-center justify-between gap-2 rounded-2xl border-2 p-3 text-left transition active:scale-[0.97] ${
+                                selected
+                                  ? "border-cyan-300 bg-cyan-500/25 text-white shadow-md"
+                                  : "border-white/15 bg-white/[0.06] text-oat-100 hover:bg-white/[0.11]"
+                              }`}
+                            >
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan-500/25 text-xs font-black text-cyan-200">
+                                  {shortInitials(p.displayName)}
+                                </span>
+                                <span className="truncate font-display text-sm font-bold text-white">
+                                  {p.displayName}
+                                </span>
+                              </div>
+                              {selected && (
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-cyan-400 text-slate-950">
+                                  <Check className="h-4 w-4 stroke-[3]" />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </>
+                ) : (
+                  <div className="my-auto">
+                    <TvWatchBanner
+                      title={`${spyglassHolderName} is using the Spyglass`}
+                      subtitle="Watch the TV while they privately inspect a player!"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 5. ASSASSINATE_ORACLE */}
+            {publicState.phase === "ASSASSINATE_ORACLE" && (
+              <div className="flex flex-1 flex-col gap-3">
+                {privateState?.canAssassinate ? (
+                  <>
+                    <div className="rounded-2xl border-2 border-rose-400/60 bg-rose-950/75 px-3.5 py-2.5 text-center">
+                      <div className="inline-flex items-center gap-1.5 font-display text-base font-bold text-rose-200">
+                        <Swords className="h-4 w-4" />
+                        Unmask The Oracle to Steal Victory!
+                      </div>
+                      <p className="mt-0.5 text-[11px] font-semibold text-rose-100/80">
+                        Pick the Loyal player you believe is The Oracle.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {publicState.players
+                        .filter((p) => !knownShadowIds.has(p.userId))
+                        .map((p) => {
+                          const selected = selectedTargetId === p.userId;
+                          return (
+                            <button
+                              key={p.userId}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => {
+                                soundEngine.playBrushClick();
+                                setSelectedTargetId((cur) => (cur === p.userId ? null : p.userId));
+                              }}
+                              className={`flex min-h-[76px] items-center justify-between gap-2 rounded-2xl border-2 p-3 text-left transition active:scale-[0.97] ${
+                                selected
+                                  ? "border-rose-400 bg-rose-600/35 text-white shadow-[0_0_18px_rgba(225,29,72,0.4)]"
+                                  : "border-white/15 bg-white/[0.06] text-oat-100 hover:bg-white/[0.11]"
+                              }`}
+                            >
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/25 text-xs font-black text-rose-200">
+                                  {shortInitials(p.displayName)}
+                                </span>
+                                <span className="truncate font-display text-sm font-bold text-white">
+                                  {p.displayName}
+                                </span>
+                              </div>
+                              {selected && (
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white">
+                                  <Swords className="h-3.5 w-3.5" />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </>
+                ) : (
+                  <div className="my-auto">
+                    <TvWatchBanner
+                      title="Shadows are hunting the Oracle!"
+                      subtitle="Hold your breath and watch the TV..."
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </TvControllerShell>
+      </>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#1D253B] text-espresso">
       {/* ================= TOP GASLAMP HUD HEADER ================= */}
@@ -597,7 +1204,7 @@ export function LanternWatchOverlay({
               {publicState.rejectTrack}/5
             </span>
           </div>
-          {privateState && !isSpectator && (
+          {!tvMode && privateState && !isSpectator && (
             <button
               type="button"
               onClick={() => {
@@ -629,68 +1236,70 @@ export function LanternWatchOverlay({
         </div>
 
         {/* Utility controls */}
-        <div className="council-tools flex shrink-0 items-center gap-1.5 short:gap-1">
-          <button
-            type="button"
-            aria-label="Quick tour"
-            onClick={() => setShowQuickTour(true)}
-            title="Interactive Quick Tour"
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
-          >
-            <Compass className="h-3.5 w-3.5 text-[#FDE68A]" />
-            <span className="hidden sm:inline short:hidden">Tour</span>
-          </button>
+        {!tvMode && (
+          <div className="council-tools flex shrink-0 items-center gap-1.5 short:gap-1">
+            <button
+              type="button"
+              aria-label="Quick tour"
+              onClick={() => setShowQuickTour(true)}
+              title="Interactive Quick Tour"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
+            >
+              <Compass className="h-3.5 w-3.5 text-[#FDE68A]" />
+              <span className="hidden sm:inline short:hidden">Tour</span>
+            </button>
 
-          <button
-            type="button"
-            aria-label="Rules"
-            onClick={onOpenTutorial}
-            title="Rules & Roles Guide"
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-[#FDE68A]" />
-            <span className="hidden md:inline short:hidden">Rules</span>
-          </button>
+            <button
+              type="button"
+              aria-label="Rules"
+              onClick={onOpenTutorial}
+              title="Rules & Roles Guide"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-[#FDE68A]" />
+              <span className="hidden md:inline short:hidden">Rules</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleSound}
-            title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
-            className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
-          >
-            {soundEnabled ? (
-              <Volume2 className="h-3.5 w-3.5" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5 text-rose-300" />
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={toggleSound}
+              title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
+              className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-rose-300" />
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setChatOpen((v) => !v)}
-            title="Council Chat & Quick Bluffs"
-            className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-            {unreadChat > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
-                {unreadChat}
-              </span>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={() => setChatOpen((v) => !v)}
+              title="Council Chat & Quick Bluffs"
+              className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              {unreadChat > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
+                  {unreadChat}
+                </span>
+              )}
+            </button>
 
-          <VoiceChatDock />
-          <LeaveMatchButton
-            type="button"
-            active={!isSpectator && !isFinished}
-            practice={tutorialMode}
-            onLeave={() => onExitGame({ finished: isFinished })}
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-oat-100/15 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-rose-600/80 short:px-1.5 short:py-0.5"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline short:hidden">Café</span>
-          </LeaveMatchButton>
-        </div>
+            <VoiceChatDock />
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && !isFinished}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: isFinished })}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-oat-100/15 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-rose-600/80 short:px-1.5 short:py-0.5"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline short:hidden">Café</span>
+            </LeaveMatchButton>
+          </div>
+        )}
       </header>
 
       {/* Optional Toast Banner */}
@@ -704,6 +1313,89 @@ export function LanternWatchOverlay({
       <main className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto bg-gradient-to-b from-oat-100 via-oat-100 to-oat-200/90 p-2.5 lg:flex-row lg:overflow-hidden lg:p-3 short:flex-row short:gap-2 short:overflow-hidden short:p-1.5">
         {/* LEFT COLUMN: Harbor Council Table + Active Phase Action Dock + Vote Ledger */}
         <section className="flex shrink-0 flex-col gap-2.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto short:min-h-0 short:flex-1 short:gap-1.5 short:overflow-y-auto">
+          {/* 10-Foot Living Room 5-Mission Lantern Track & Reject Counter */}
+          {tvMode && (
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border-2 border-[#F2B749]/40 bg-gradient-to-r from-[#1E2740] via-[#273352] to-[#1E2740] px-5 py-3.5 text-oat-50 shadow-cozy">
+              <div className="flex items-center gap-3">
+                {publicState.missions.map((m, idx) => {
+                  const rec = publicState.missionHistory[idx];
+                  const isCurrent = !isFinished && idx === publicState.missionIndex;
+                  return (
+                    <div
+                      key={m.missionNumber}
+                      className={`relative flex h-12 w-12 flex-col items-center justify-center rounded-2xl border-2 font-display text-base font-black transition ${
+                        rec?.outcome === "loyal"
+                          ? "border-[#FDE68A] bg-gradient-to-br from-[#F59E0B] to-[#D97706] text-white shadow-[0_0_16px_rgba(245,158,11,0.7)]"
+                          : rec?.outcome === "shadow"
+                            ? "border-rose-400 bg-rose-700 text-white shadow-[0_0_16px_rgba(225,29,72,0.6)]"
+                            : isCurrent
+                              ? "border-[#FDE68A] bg-[#F2B749]/25 text-[#FDE68A] ring-4 ring-[#F2B749]/35"
+                              : "border-white/20 bg-white/10 text-oat-200"
+                      }`}
+                    >
+                      {rec?.outcome === "loyal" ? (
+                        <Flame className="h-6 w-6" />
+                      ) : rec?.outcome === "shadow" ? (
+                        <X className="h-6 w-6" />
+                      ) : (
+                        <>
+                          <span className="leading-none">{m.teamSize}</span>
+                          <span className="text-[9px] font-extrabold uppercase opacity-80">
+                            M{m.missionNumber}
+                          </span>
+                        </>
+                      )}
+                      {m.failsRequired > 1 && !rec && (
+                        <span className="absolute -bottom-2 rounded-full bg-rose-600 px-1.5 py-0.5 text-[9px] font-black leading-none text-white">
+                          2✕
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+                <div className="ml-2">
+                  <div className="text-[11px] font-black uppercase tracking-wider text-oat-300">
+                    Beacons (First to 3)
+                  </div>
+                  <div className="font-display text-2xl font-black leading-tight">
+                    <span className="text-[#FDE68A]">{publicState.loyalWins} Loyal</span>
+                    <span className="mx-2 text-oat-400">–</span>
+                    <span className="text-rose-300">{publicState.shadowWins} Shadow</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div
+                  className={`rounded-2xl border-2 px-4 py-2 text-center ${
+                    publicState.rejectTrack >= 4
+                      ? "animate-pulse border-rose-400 bg-rose-600/85 text-white"
+                      : "border-white/15 bg-black/30 text-oat-100"
+                  }`}
+                >
+                  <div className="text-[10px] font-black uppercase tracking-wider opacity-80">
+                    Rejected Votes
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-center gap-1.5">
+                    {[0, 1, 2, 3, 4].map((pip) => (
+                      <span
+                        key={pip}
+                        className={`h-3 w-3 rounded-full ${
+                          pip < publicState.rejectTrack
+                            ? "bg-rose-400 ring-2 ring-rose-200"
+                            : "bg-white/20"
+                        }`}
+                      />
+                    ))}
+                    <span className="ml-1 font-mono text-sm font-black">
+                      {publicState.rejectTrack}/5
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Mission & Last Reveal Strip */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-oat-300 bg-oat-50 px-3 py-2 shadow-sm short:px-2.5 short:py-1.5">
             <div className="flex items-center gap-2">
@@ -1366,7 +2058,8 @@ export function LanternWatchOverlay({
 
         {/* RIGHT SIDEBAR: Secret Identity Dossier + Roles In Play + Chronicle */}
         <aside className="flex w-full shrink-0 flex-col gap-2.5 lg:min-h-0 lg:w-80 lg:overflow-y-auto short:min-h-0 short:w-64 short:gap-1.5 short:overflow-y-auto">
-          {/* SECRET IDENTITY DOSSIER */}
+          {/* SECRET IDENTITY DOSSIER (Hidden in 10-foot TV Mode!) */}
+          {!tvMode ? (
           <div
             data-tour="lw-dossier"
             className={`rounded-3xl border-2 p-3.5 shadow-sm short:rounded-2xl short:p-2.5 ${
@@ -1529,6 +2222,27 @@ export function LanternWatchOverlay({
               </div>
             </div>
           </div>
+          ) : (
+            <div className="rounded-3xl border border-oat-300 bg-oat-50 p-3.5 shadow-sm">
+              <div className="text-[11px] font-black uppercase tracking-wider text-espresso">
+                Roles at This Table ({publicState.loyalCount} Loyal · {publicState.shadowCount} Shadow)
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {publicState.rolesInPlay.map((r, i) => (
+                  <span
+                    key={`${r}-${i}`}
+                    className={`rounded-lg px-2 py-1 text-xs font-extrabold ${
+                      LANTERN_ROLE_META[r].faction === "loyal"
+                        ? "bg-amber-100 text-amber-900"
+                        : "bg-rose-100 text-rose-900"
+                    }`}
+                  >
+                    {LANTERN_ROLE_META[r].name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* HARBOR CHRONICLE */}
           <div
@@ -1568,7 +2282,7 @@ export function LanternWatchOverlay({
       </main>
 
       {/* ================= COUNCIL CHAT DRAWER ================= */}
-      {chatOpen && (
+      {!tvMode && chatOpen && (
         <div className="fixed bottom-3 right-3 z-50 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-[#2D3A59]/30 bg-oat-50 shadow-cozy">
           <div className="flex items-center justify-between border-b border-oat-200 bg-[#232D47] px-3.5 py-2 text-oat-50">
             <span className="font-display text-xs font-bold">Council Table Chat</span>
@@ -1656,13 +2370,15 @@ export function LanternWatchOverlay({
       )}
 
       {/* ================= INTERACTIVE SPOTLIGHT QUICK TOUR ================= */}
-      <GameQuickTour
-        gameSlug="lantern-watch"
-        open={showQuickTour}
-        onClose={() => setShowQuickTour(false)}
-      />
+      {!tvMode && (
+        <GameQuickTour
+          gameSlug="lantern-watch"
+          open={showQuickTour}
+          onClose={() => setShowQuickTour(false)}
+        />
+      )}
 
-      {tutorialMode && !isSpectator && publicState && privateState && (
+      {!tvMode && tutorialMode && !isSpectator && publicState && privateState && (
         <GuidedTutorialCoach
           model={buildLanternWatchGuide({
             phase: publicState.phase,

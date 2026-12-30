@@ -16,6 +16,7 @@ import {
   Check,
   ChefHat,
   Compass,
+  Eye,
   Flame,
   Hand,
   Heart,
@@ -27,6 +28,7 @@ import {
   Star,
   Trash2,
   Trophy,
+  Tv,
   UtensilsCrossed,
   Volume2,
   VolumeX,
@@ -57,8 +59,13 @@ import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { getPrepGestureKind } from "./ChefPassPrepPad";
 import { ChefPassTabletop } from "./ChefPassTabletop";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
+import {
+  TvControllerShell,
+  type ControllerStatusTone,
+  type TvOverlayModeProps,
+} from "./TvControllerShell";
 
-interface BistroPassOverlayProps {
+interface BistroPassOverlayProps extends TvOverlayModeProps {
   gameRoomId: string;
   myUserId: string;
   tutorialMode?: boolean;
@@ -130,6 +137,9 @@ export function BistroPassOverlay({
   speakingUserIds,
   onExitGame,
   onOpenTutorial,
+  controllerMode = false,
+  tvMode = false,
+  onToggleControllerMode,
 }: BistroPassOverlayProps) {
   const [disconnected, setDisconnected] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
@@ -158,6 +168,7 @@ export function BistroPassOverlay({
     right: false,
   });
   const [showVictoryModal, setShowVictoryModal] = useState(true);
+  const [showPeekRing, setShowPeekRing] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(() => !soundEngine.isMuted());
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<GameChatEntry[]>([]);
@@ -984,6 +995,738 @@ export function BistroPassOverlay({
     publicState.outcome === "victory"
       ? `${"★".repeat(publicState.michelinStars)}${"☆".repeat(3 - publicState.michelinStars)} Michelin Café Rating!`
       : "Dinner Rush Closed the Kitchen";
+
+  // ================= 10-FOOT LIVING ROOM TV ORDER RAIL MODE =================
+  if (tvMode) {
+    const chefCount = ringPlayers.length;
+    const tvGridCols =
+      chefCount <= 2
+        ? "grid-cols-1 md:grid-cols-2"
+        : chefCount === 3
+          ? "grid-cols-1 md:grid-cols-3"
+          : chefCount === 4
+            ? "grid-cols-2 xl:grid-cols-4"
+            : chefCount <= 6
+              ? "grid-cols-2 lg:grid-cols-3"
+              : "grid-cols-2 lg:grid-cols-4";
+
+    return (
+      <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-gradient-to-b from-[#231915] via-[#2b1f1a] to-[#1a120e] text-oat-50 select-none">
+        {disconnected && (
+          <ConnectionLost
+            retry={() => {
+              setDisconnected(false);
+              setPublicState(null);
+              setRetryCount((c) => c + 1);
+            }}
+            leave={() => onExitGame({ finished: false })}
+          />
+        )}
+
+        {/* Giant 10-Foot Bistro Header */}
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b-2 border-amberwarm-400/35 bg-[#19120e]/95 px-6 py-3.5 shadow-xl">
+          <div className="flex items-center gap-3">
+            <GameStamp slug="bistro-pass" />
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h1 className="font-display text-2xl font-bold tracking-tight text-amberwarm-100">
+                  Chef Pass · Order Rail
+                </h1>
+                <span
+                  className={`rounded-full border px-3 py-0.5 text-xs font-black uppercase tracking-wider ${
+                    publicState.compassEnabled
+                      ? "border-sage-400/50 bg-sage-600/30 text-sage-100"
+                      : "border-terracotta-400/60 bg-terracotta-600/35 text-terracotta-100"
+                  }`}
+                >
+                  {publicState.mode === "cozy" ? "Cozy · Compass ON" : "Chaos Rush"}
+                </span>
+              </div>
+              <p className="text-xs font-bold text-oat-300">
+                {publicState.playerCount} Chefs in the Ring · Pass ingredients Left ← or Right →
+              </p>
+            </div>
+          </div>
+
+          {/* Big Wave, Hearts & Scoreboard Readout */}
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Wave Progress */}
+            <div className="flex items-center gap-3 rounded-2xl border border-amberwarm-400/35 bg-black/35 px-4 py-2">
+              <span className="font-display text-base font-bold text-amberwarm-300">
+                Wave {publicState.wave}/3 · {WAVE_SHORT_NAMES[publicState.wave]}
+              </span>
+              <div className="h-3 w-28 overflow-hidden rounded-full bg-white/15">
+                <div
+                  className="h-full rounded-full bg-amberwarm-400 transition-all duration-300"
+                  style={{ width: `${waveProgressPct}%` }}
+                />
+              </div>
+              <span className="font-mono text-base font-black text-white">
+                {publicState.waveDishesCompleted}/{publicState.waveDishTarget}
+              </span>
+            </div>
+
+            {/* Huge Kitchen Hearts */}
+            <div
+              className={`flex items-center gap-1 rounded-2xl border px-3.5 py-2 ${
+                publicState.hearts <= 2
+                  ? "animate-pulse border-rose-400 bg-rose-700/55"
+                  : "border-white/15 bg-black/35"
+              }`}
+              aria-label={`Kitchen Hearts ${publicState.hearts} of ${publicState.maxHearts}`}
+            >
+              {Array.from({ length: publicState.maxHearts }, (_, i) => {
+                const alive = i < publicState.hearts;
+                return (
+                  <Heart
+                    key={i}
+                    className={`h-6 w-6 transition ${
+                      alive
+                        ? "fill-rose-400 text-rose-300 drop-shadow-[0_0_8px_rgba(251,113,133,0.7)]"
+                        : "fill-transparent text-white/20"
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Team Score & Combo */}
+            <div className="flex items-center gap-2.5 rounded-2xl border border-amberwarm-400/35 bg-black/35 px-4 py-2">
+              {publicState.comboStreak >= 2 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amberwarm-400/20 px-2.5 py-0.5 font-mono text-sm font-black text-amberwarm-300">
+                  <Flame className="h-4 w-4 fill-amberwarm-400" />×{publicState.comboStreak}
+                </span>
+              )}
+              <span className="font-mono text-lg font-black text-white">
+                {publicState.teamScore} pts
+              </span>
+              <span className="text-xs font-extrabold text-oat-300">
+                ({publicState.totalDishesServed} served)
+              </span>
+            </div>
+          </div>
+        </header>
+
+        {/* Wave Intermission Celebration Banner */}
+        {isIntermission && (
+          <div className="mx-6 mt-4 flex items-center justify-between gap-4 rounded-3xl border-2 border-amberwarm-400 bg-gradient-to-r from-amberwarm-400/25 via-sage-700/35 to-amberwarm-400/25 px-6 py-4 shadow-2xl">
+            <div className="flex items-center gap-3.5">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amberwarm-400 text-espresso shadow">
+                <Sparkles className="h-7 w-7" />
+              </span>
+              <div>
+                <h2 className="font-display text-2xl font-bold text-white">
+                  Wave {publicState.wave} Complete!
+                </h2>
+                <p className="text-sm font-semibold text-oat-200">
+                  {publicState.wave === 1
+                    ? "Main Courses incoming — prep raw ingredients on your phone before plating!"
+                    : "Desserts incoming — coordinate relays across the ring!"}
+                </p>
+              </div>
+            </div>
+            <span className="rounded-2xl bg-amberwarm-400 px-5 py-2 font-mono text-2xl font-black text-espresso">
+              {Math.max(1, Math.ceil(publicState.intermissionRemainingMs / 1000))}s
+            </span>
+          </div>
+        )}
+
+        {/* Giant 10-Foot Dish Cards Grid */}
+        <main className="flex min-h-0 flex-1 flex-col p-5 sm:p-6">
+          <div className={`grid flex-1 gap-4 ${tvGridCols}`}>
+            {ringPlayers.map((chef, idx) => {
+              const chefOrder = chef.activeOrder;
+              const chefRatio = Math.max(
+                0,
+                Math.min(1, chefOrder.remainingMs / Math.max(1, chefOrder.totalMs))
+              );
+              const chefSec = Math.max(0, Math.ceil(chefOrder.remainingMs / 1000));
+              const chefTimer = timerBarTone(chefRatio);
+              const leftNeighbor = ringPlayers[(idx - 1 + chefCount) % chefCount];
+              const rightNeighbor = ringPlayers[(idx + 1) % chefCount];
+              const isSpeaking = Boolean(speakingUserIds?.has(chef.userId));
+
+              return (
+                <article
+                  key={chef.userId}
+                  className={`relative flex flex-col justify-between rounded-3xl border-2 p-4 shadow-2xl transition ${
+                    chefTimer.urgent
+                      ? "border-rose-400 bg-gradient-to-b from-[#3d1f1f] to-[#281515] ring-2 ring-rose-500/45"
+                      : chef.isCounterFull
+                        ? "border-terracotta-400 bg-gradient-to-b from-[#3c241b] to-[#261813]"
+                        : "border-amberwarm-400/30 bg-gradient-to-b from-[#33251e] to-[#241a15]"
+                  }`}
+                >
+                  {/* Floating Live Chef Shout Banner */}
+                  {chef.activeShout && (
+                    <div className="pointer-events-none absolute -top-3.5 right-4 z-20 inline-flex max-w-[85%] items-center gap-1.5 truncate rounded-full border-2 border-amberwarm-300 bg-amberwarm-400 px-3.5 py-1 text-sm font-black text-espresso shadow-xl">
+                      <Megaphone className="h-4 w-4 shrink-0" />
+                      <KitchenMessage text={chef.activeShout.text} />
+                    </div>
+                  )}
+
+                  {/* Chef Header Row */}
+                  <div>
+                    <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amberwarm-400/20 font-display text-base font-black text-amberwarm-200 ring-1 ring-amberwarm-400/45">
+                          {shortInitials(chef.displayName)}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            {isSpeaking && <KitchenMark symbol="🎙" label="Speaking" />}
+                            <span className="truncate font-display text-xl font-bold text-white">
+                              {chef.displayName}
+                            </span>
+                          </div>
+                          <div className="text-xs font-bold text-oat-300">
+                            Seat {chef.seatIndex + 1} · {chef.stats.dishesCompleted} served
+                          </div>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`shrink-0 rounded-xl px-2.5 py-1 font-mono text-sm font-black ${
+                          chef.isCounterFull
+                            ? "animate-pulse bg-terracotta-500 text-white"
+                            : chef.counterCount >= 5
+                              ? "bg-amberwarm-400 text-espresso"
+                              : "bg-black/35 text-oat-200"
+                        }`}
+                      >
+                        {chef.isCounterFull ? "FULL 6/6" : `${chef.counterCount}/6`}
+                      </span>
+                    </div>
+
+                    {/* Giant Dish Header + Countdown */}
+                    <div className="mt-3 flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-amberwarm-400/50 bg-oat-50 text-3xl shadow">
+                          <KitchenMark symbol={chefOrder.recipeEmoji} />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate font-display text-xl font-bold leading-tight text-amberwarm-100 sm:text-2xl">
+                            {chefOrder.recipeName}
+                          </div>
+                          <div className="mt-0.5 text-xs font-bold text-oat-300">
+                            {chefOrder.slots.filter((s) => s.filled).length}/{chefOrder.slots.length} plated
+                          </div>
+                        </div>
+                      </div>
+
+                      <div
+                        className={`shrink-0 font-mono text-2xl font-black sm:text-3xl ${
+                          chefTimer.urgent
+                            ? "animate-pulse text-rose-400"
+                            : chefRatio <= 0.5
+                              ? "text-amberwarm-300"
+                              : "text-sage-300"
+                        }`}
+                      >
+                        {chefSec}s
+                      </div>
+                    </div>
+
+                    {/* Thick Countdown Bar */}
+                    <div className="mt-2.5 h-3.5 w-full overflow-hidden rounded-full bg-black/45">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${chefTimer.bar}`}
+                        style={{ width: `${Math.round(chefRatio * 100)}%` }}
+                      />
+                    </div>
+
+                    {/* Big Ingredient Checklist with Checkmarks */}
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      {chefOrder.slots.map((slot) => {
+                        const meta = INGREDIENT_CATALOG[slot.ingredientId];
+                        return (
+                          <div
+                            key={slot.slotIndex}
+                            className={`flex items-center justify-between gap-2 rounded-2xl border-2 px-3 py-2 text-sm font-extrabold ${
+                              slot.filled
+                                ? "border-sage-400 bg-sage-600/85 text-white shadow"
+                                : "border-white/20 bg-white/10 text-oat-50"
+                            }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span className="text-xl leading-none">
+                                <KitchenMark symbol={meta.emoji} />
+                              </span>
+                              <span className="truncate">{meta.name}</span>
+                            </span>
+                            {slot.filled ? (
+                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-sage-700">
+                                <Check className="h-4 w-4 stroke-[3.5]" />
+                              </span>
+                            ) : slot.requiresPrep ? (
+                              <span
+                                title={`Needs ${meta.prepVerb}`}
+                                className="shrink-0 rounded-lg bg-amberwarm-400/25 px-1.5 py-0.5 text-xs text-amberwarm-200"
+                              >
+                                <KitchenMark symbol="🔪" />
+                              </span>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Counter Strip: What This Chef Is Holding / Prepping */}
+                  <div className="mt-3 border-t border-white/10 pt-2.5">
+                    <div className="mb-1.5 flex items-center justify-between text-[11px] font-black uppercase tracking-wider text-oat-300">
+                      <span>On Table</span>
+                      {chefCount > 1 && leftNeighbor && rightNeighbor && (
+                        <span className="font-bold normal-case text-oat-300/85">
+                          ← {firstName(leftNeighbor.displayName)} · {firstName(rightNeighbor.displayName)} →
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex min-h-[36px] flex-wrap items-center gap-1.5">
+                      {chef.counter.length === 0 ? (
+                        <span className="text-xs font-semibold text-oat-300/65">
+                          Waiting for ingredients...
+                        </span>
+                      ) : (
+                        chef.counter.map((item) => {
+                          const meta = INGREDIENT_CATALOG[item.ingredientId];
+                          return (
+                            <span
+                              key={item.id}
+                              className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-extrabold ${
+                                item.prepped
+                                  ? "border-sage-400/60 bg-sage-700/45 text-sage-100"
+                                  : "border-white/15 bg-black/35 text-oat-100"
+                              }`}
+                            >
+                              <KitchenMark symbol={meta.emoji} />
+                              <span>{meta.name}</span>
+                              {item.prepped && <Check className="h-3 w-3 text-sage-300 stroke-[3]" />}
+                            </span>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </main>
+
+        {/* Bottom Live Kitchen Ticker */}
+        <footer className="flex shrink-0 items-center justify-between gap-4 border-t border-white/10 bg-[#140e0b]/95 px-6 py-2.5 text-sm font-bold text-oat-200">
+          <div className="flex min-w-0 items-center gap-2">
+            <Star className="h-4 w-4 shrink-0 text-amberwarm-400" />
+            <span className="truncate">
+              {publicState.log.length > 0
+                ? publicState.log[publicState.log.length - 1]?.text
+                : "Prep, plate, and pass ingredients around the ring on your phone!"}
+            </span>
+          </div>
+          <span className="shrink-0 text-xs font-extrabold uppercase tracking-wider text-amberwarm-300">
+            Personal Prep Tabletops Live on Phones
+          </span>
+        </footer>
+
+        {/* Final Results Modal on TV */}
+        {isFinished && showVictoryModal && results && (
+          <MatchResults
+            slug={"bistro-pass" as unknown as SupportedGameSlug}
+            title={starLabel}
+            summary={results.headline}
+            inspectLabel="View order rail"
+            onInspect={() => setShowVictoryModal(false)}
+            rows={publicState.players.map((p) => {
+              const award = publicState.mvpAwards.find((a) => a.userId === p.userId);
+              return {
+                id: p.userId,
+                name: p.displayName,
+                winner: publicState.outcome === "victory",
+                score: `${p.stats.score} pts`,
+                detail: award
+                  ? <><KitchenMark symbol={award.emoji} /> {award.title} · {award.statText}</>
+                  : `${p.stats.dishesCompleted} dishes · ${p.stats.itemsPassed} passes`,
+                breakdown: {
+                  "Dishes Served": p.stats.dishesCompleted,
+                  "Ingredients Plated": p.stats.ingredientsPlated,
+                  "Smart Relays": p.stats.helpfulPasses,
+                  "Preps Done": p.stats.prepsDone,
+                  "Composted": p.stats.itemsTrashed,
+                },
+              };
+            })}
+            myUserId={myUserId}
+            isSpectator={isSpectator}
+            votes={rematchStatus.votes}
+            needed={rematchStatus.needed}
+            onRematch={() => roomRef.current?.send("game.rematch")}
+            onExit={() => onExitGame({ finished: true })}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // ================= PERSONAL PHONE PREP TABLETOP CONTROLLER MODE =================
+  if (controllerMode && !isSpectator && !isFinished) {
+    let ctrlStatusText = "Orders & Timers are on the TV · Prep & Pass below!";
+    let ctrlStatusTone: ControllerStatusTone = "active";
+    if (isIntermission) {
+      ctrlStatusText = `Wave ${publicState.wave} Complete! Next wave in ${Math.max(1, Math.ceil(publicState.intermissionRemainingMs / 1000))}s`;
+      ctrlStatusTone = "success";
+    } else if (myPlayer.isCounterFull) {
+      ctrlStatusText = "TABLE FULL (6/6)! Flick Left/Right or Compost!";
+      ctrlStatusTone = "urgent";
+    } else if (timerStyle.urgent) {
+      ctrlStatusText = `HURRY! ${order.recipeName} expires in ${orderSec}s!`;
+      ctrlStatusTone = "urgent";
+    } else if (publicState.hearts <= 2) {
+      ctrlStatusText = `ONLY ${publicState.hearts} HEARTS LEFT! Keep passing!`;
+      ctrlStatusTone = "urgent";
+    }
+
+    const controllerFooter = serving ? (
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amberwarm-300">
+          <Megaphone className="h-3 w-3" />
+        </span>
+        {myMissingIngredients.slice(0, 2).map((ingId) => {
+          const meta = INGREDIENT_CATALOG[ingId];
+          return (
+            <button
+              key={`ctrl_shout_${ingId}`}
+              type="button"
+              onClick={() => fireShout("need_ingredient", ingId)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-terracotta-400/60 bg-terracotta-500/25 px-2.5 py-1.5 text-[11px] font-extrabold text-white active:scale-95"
+            >
+              Need {meta.name}! <KitchenMark symbol={meta.emoji} />
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => fireShout("pass_left")}
+          className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-extrabold text-oat-50 active:scale-95"
+        >
+          ← Pass Left
+        </button>
+        <button
+          type="button"
+          onClick={() => fireShout("pass_right")}
+          className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-extrabold text-oat-50 active:scale-95"
+        >
+          Pass Right →
+        </button>
+        <button
+          type="button"
+          onClick={() => fireShout("counter_full")}
+          className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-extrabold text-oat-50 active:scale-95"
+        >
+          Full!
+        </button>
+        <button
+          type="button"
+          onClick={() => fireShout("dish_up")}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sage-400/50 bg-sage-600/80 px-2.5 py-1.5 text-[11px] font-extrabold text-white active:scale-95"
+        >
+          <Bell className="h-3 w-3" /> Dish Up!
+        </button>
+      </div>
+    ) : undefined;
+
+    return (
+      <>
+        {disconnected && (
+          <ConnectionLost
+            retry={() => {
+              setDisconnected(false);
+              setPublicState(null);
+              setRetryCount((c) => c + 1);
+            }}
+            leave={() => onExitGame({ finished: false })}
+          />
+        )}
+
+        <TvControllerShell
+          gameTitle="Chef Pass"
+          accent="sage"
+          noScroll
+          statusText={ctrlStatusText}
+          statusTone={ctrlStatusTone}
+          timerText={
+            isIntermission
+              ? `${Math.max(1, Math.ceil(publicState.intermissionRemainingMs / 1000))}s`
+              : `${orderSec}s`
+          }
+          headerMeta={
+            <div className="flex items-center gap-1.5 rounded-lg bg-black/35 px-2 py-0.5 text-[10.5px] font-black text-oat-100">
+              <span className="text-amberwarm-300">W{publicState.wave}/3</span>
+              <span className="inline-flex items-center gap-0.5 text-rose-300">
+                <Heart className="h-3 w-3 fill-rose-400 text-rose-300" />
+                {publicState.hearts}
+              </span>
+              <span className="font-mono text-white">{publicState.teamScore}</span>
+            </div>
+          }
+          onToggleFullView={onToggleControllerMode}
+          onOpenTutorial={onOpenTutorial}
+          leaveNode={
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && !isFinished}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: isFinished })}
+              className="inline-flex items-center rounded-xl bg-terracotta-500/85 px-2 py-1 text-[11px] font-extrabold text-white hover:bg-terracotta-500"
+            >
+              Leave
+            </LeaveMatchButton>
+          }
+          footer={controllerFooter}
+        >
+          {/* Sleek 1-Line TV Reminder Bar (replaces the shared top Order Rail) */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#142c21] px-3 py-1.5 text-[11px] font-bold text-oat-200">
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <Tv className="h-3.5 w-3.5 shrink-0 text-amberwarm-300" />
+              <span className="truncate">
+                Orders &amp; Timers are on the TV · Prep &amp; Pass below!
+              </span>
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleControlMode}
+                title={controlMode === "table" ? "Switch to Tap Buttons" : "Switch to Oak Tabletop"}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-extrabold text-oat-100 active:scale-95"
+              >
+                {controlMode === "table" ? (
+                  <>
+                    <Hand className="h-3 w-3 text-amberwarm-300" /> Table
+                  </>
+                ) : (
+                  <>
+                    <LayoutGrid className="h-3 w-3 text-amberwarm-300" /> Tap
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPeekRing((v) => !v)}
+                aria-pressed={showPeekRing}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-extrabold active:scale-95 ${
+                  showPeekRing
+                    ? "border-amberwarm-400 bg-amberwarm-400 text-espresso"
+                    : "border-white/15 bg-white/10 text-oat-100"
+                }`}
+              >
+                <Eye className="h-3 w-3" /> Ring
+              </button>
+            </div>
+          </div>
+
+          {/* Optional Quick-Peek Ring Drawer */}
+          {showPeekRing && (
+            <div className="shrink-0 border-b border-amberwarm-400/35 bg-[#1e1612] px-2.5 py-2">
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                {ringPlayers.map((chef) => {
+                  const isMe = chef.userId === myUserId;
+                  const chefSec = Math.max(0, Math.ceil(chef.activeOrder.remainingMs / 1000));
+                  return (
+                    <div
+                      key={chef.userId}
+                      className={`min-w-[132px] shrink-0 rounded-xl border px-2.5 py-1.5 text-[10.5px] ${
+                        isMe
+                          ? "border-amberwarm-400 bg-amberwarm-400/15 text-white"
+                          : "border-white/15 bg-white/[0.06] text-oat-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-extrabold">
+                        <span className="truncate">
+                          {firstName(chef.displayName)}
+                          {isMe ? " (You)" : ""}
+                        </span>
+                        <span className="font-mono text-amberwarm-300">{chefSec}s</span>
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-1 truncate text-[10px] text-oat-300">
+                        <KitchenMark symbol={chef.activeOrder.recipeEmoji} />
+                        <span className="truncate">
+                          {chef.neededIngredients.map((id, i) => (
+                            <KitchenMark
+                              key={i}
+                              symbol={INGREDIENT_CATALOG[id].emoji}
+                              label={INGREDIENT_CATALOG[id].name}
+                            />
+                          ))}
+                        </span>
+                        <span className="ml-auto font-mono text-[9.5px]">{chef.counterCount}/6</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Compact Wave Intermission Bar */}
+          {isIntermission && (
+            <div className="mx-2 mt-2 flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-amberwarm-400 bg-amberwarm-400/20 px-3 py-2 text-xs font-extrabold text-amberwarm-100">
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles className="h-4 w-4 text-amberwarm-300" />
+                Wave {publicState.wave} done! Get ready for Wave {publicState.wave + 1}
+              </span>
+              <span className="rounded-lg bg-amberwarm-400 px-2 py-0.5 font-mono text-espresso">
+                {Math.max(1, Math.ceil(publicState.intermissionRemainingMs / 1000))}s
+              </span>
+            </div>
+          )}
+
+          {/* 100% Full-Height Personal Prep Station */}
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto p-2 text-espresso">
+            {controlMode === "table" ? (
+              <ChefPassTabletop
+                publicState={publicState}
+                privateState={privateState}
+                myPlayer={myPlayer}
+                isSpectator={isSpectator}
+                canPlay={canPlay}
+                leftLane={leftLane}
+                rightLane={rightLane}
+                leftRequest={leftRequest}
+                rightRequest={rightRequest}
+                lanePulse={lanePulse}
+                arrivalDirections={arrivalDirections}
+                onAction={sendAction}
+                onNotice={showNotice}
+              />
+            ) : (
+              <div className="flex flex-1 flex-col gap-2">
+                {/* Personal Tap Mode: Dish Ticket + Left/Right Lanes */}
+                <section className="grid grid-cols-2 gap-2">
+                  <div
+                    className={`col-span-2 rounded-2xl border-2 bg-oat-50 p-2.5 shadow-cozy ${
+                      timerStyle.urgent
+                        ? "border-rose-500 ring-2 ring-rose-300/60"
+                        : "border-amberwarm-400/80"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amberwarm-400/50 bg-amberwarm-100 text-xl">
+                          <KitchenMark symbol={order.recipeEmoji} />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate font-display text-sm font-bold text-espresso">
+                            {order.recipeName}
+                          </div>
+                          <div className="text-[10px] font-bold text-espresso-muted">
+                            {order.slots.filter((s) => s.filled).length}/{order.slots.length} plated
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`font-mono text-base font-black ${
+                          timerStyle.urgent ? "animate-pulse text-rose-600" : timerStyle.text
+                        }`}
+                      >
+                        {orderSec}s
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-oat-200">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${timerStyle.bar}`}
+                        style={{ width: `${Math.round(orderRatio * 100)}%` }}
+                      />
+                    </div>
+                    <div className="mt-2 grid grid-cols-2 gap-1.5">
+                      {order.slots.map((slot) => {
+                        const meta = INGREDIENT_CATALOG[slot.ingredientId];
+                        const haveReady =
+                          !slot.filled &&
+                          myPlayer.counter.some(
+                            (c) =>
+                              c.ingredientId === slot.ingredientId &&
+                              (!slot.requiresPrep || c.prepped)
+                          );
+                        const haveRaw =
+                          !slot.filled &&
+                          !haveReady &&
+                          myPlayer.counter.some((c) => c.ingredientId === slot.ingredientId);
+                        return (
+                          <button
+                            key={slot.slotIndex}
+                            type="button"
+                            disabled={!canPlay || slot.filled}
+                            onClick={() =>
+                              handleTicketSlotClick(
+                                slot.ingredientId,
+                                slot.filled,
+                                slot.requiresPrep
+                              )
+                            }
+                            className={`flex items-center justify-between gap-1 rounded-xl border-2 px-2 py-1.5 text-left text-xs font-extrabold transition ${
+                              slot.filled
+                                ? "border-sage-300 bg-sage-100 text-sage-700"
+                                : haveReady
+                                  ? "border-sage-500 bg-sage-500 text-white active:scale-95"
+                                  : haveRaw
+                                    ? "border-amberwarm-400 bg-amberwarm-100 text-espresso active:scale-95"
+                                    : "border-dashed border-oat-300 bg-white text-espresso"
+                            }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-1">
+                              <KitchenMark symbol={meta.emoji} />
+                              <span className="truncate">{meta.name}</span>
+                            </span>
+                            {slot.filled && <Check className="h-3.5 w-3.5 shrink-0 stroke-[3]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  {leftLane && renderNeighborLane("left", leftLane)}
+                  {rightLane && renderNeighborLane("right", rightLane)}
+                </section>
+
+                {/* Personal 6-Slot Prep Counter */}
+                <section className="flex-1 rounded-2xl border-2 border-oat-300 bg-gradient-to-b from-[#FAF1E2] to-[#EFE0C5] p-2.5">
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <span className="font-display text-xs font-bold text-espresso">
+                      Prep Counter ({myPlayer.counterCount}/{MAX_COUNTER_SLOTS})
+                    </span>
+                    {myPlayer.counterCount >= 5 && (
+                      <span className="rounded-full bg-terracotta-500 px-2 py-0.5 text-[9.5px] font-black text-white">
+                        {myPlayer.isCounterFull ? "FULL!" : "Almost Full"}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {Array.from({ length: MAX_COUNTER_SLOTS }, (_, slotIdx) =>
+                      renderCounterSlot(slotIdx, myPlayer.counter[slotIdx])
+                    )}
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* Floating Action Toast inside Controller */}
+            {actionToast && (
+              <div
+                className={`pointer-events-none fixed left-1/2 top-24 z-50 -translate-x-1/2 rounded-2xl border px-4 py-1.5 text-xs font-extrabold shadow-cozy ${
+                  actionToast.tone === "good"
+                    ? "border-sage-300 bg-sage-700 text-white"
+                    : actionToast.tone === "warn"
+                      ? "border-rose-300 bg-terracotta-700 text-white"
+                      : "border-amberwarm-400 bg-espresso text-amberwarm-100"
+                }`}
+              >
+                <KitchenMessage text={actionToast.text} />
+              </div>
+            )}
+          </div>
+        </TvControllerShell>
+      </>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-oat-100 text-espresso">

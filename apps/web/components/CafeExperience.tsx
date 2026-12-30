@@ -36,6 +36,7 @@ import {
   EMOTE_LIST,
   QUICK_CHAT_MESSAGES,
   getGameDisplayName,
+  shouldUsePhoneController,
   type AvatarConfig,
   type CafeQueueStatusDTO,
   type ChatMessageDTO,
@@ -70,7 +71,11 @@ import {
 import { bgmEngine } from "@/lib/bgm";
 import { fpsStore } from "@/lib/fps";
 import { soundEngine } from "@/lib/sound";
-import { TableFolkVoiceEngine, type VoiceStateSnapshot } from "@/lib/voiceEngine";
+import {
+  TableFolkVoiceEngine,
+  VOICE_CHAT_ENABLED,
+  type VoiceStateSnapshot,
+} from "@/lib/voiceEngine";
 import { AudioControlsPopover } from "./AudioControlsPopover";
 import { CastToTvModal } from "./CastToTvModal";
 import { Dialog } from "./Dialog";
@@ -108,6 +113,7 @@ import { SkilletRushOverlay } from "./SkilletRushOverlay";
 import { SunstoneGuildOverlay } from "./SunstoneGuildOverlay";
 import { TableLobbyDrawer } from "./TableLobbyDrawer";
 import { TreasureTrailsOverlay } from "./TreasureTrailsOverlay";
+import { TvPhoneLobby } from "./TvPhoneLobby";
 import { VelvetMasqueOverlay } from "./VelvetMasqueOverlay";
 import {
   MobileGamePad,
@@ -168,6 +174,7 @@ interface RawTable {
   selectedGameSlug: string;
   hostUserId: string;
   activeGameRoomId: string;
+  hasTvDisplay?: boolean;
   seats: Iterable<RawSeat>;
 }
 
@@ -206,6 +213,8 @@ export function CafeExperience() {
   const roomIdParam = searchParams.get("room")?.trim() || "";
   const autoSeatTableParam = searchParams.get("table")?.trim() || "";
   const controllerModeParam = searchParams.get("controller") === "1";
+  const [preferFullBoard, setPreferFullBoard] = useState(false);
+  const [preferWalkableCafe, setPreferWalkableCafe] = useState(false);
 
   // Auth & Profile state
   const [profile, setProfile] = useState<UserProfileDTO | null>(null);
@@ -306,9 +315,9 @@ export function CafeExperience() {
   const [rejoinGame, setRejoinGame] = useState<ActiveGameRef | null>(null);
   const autoTutorialTriggeredRef = useRef(false);
 
-  // Built-In WebRTC Table, Team & Proximity Café Voice Chat
+  // Built-In WebRTC Table, Team & Proximity Café Voice Chat (disabled when VOICE_CHAT_ENABLED is false)
   const voiceEngineRef = useRef<TableFolkVoiceEngine | null>(null);
-  if (!voiceEngineRef.current && typeof window !== "undefined") {
+  if (VOICE_CHAT_ENABLED && !voiceEngineRef.current && typeof window !== "undefined") {
     voiceEngineRef.current = new TableFolkVoiceEngine();
   }
   const [voiceSnap, setVoiceSnap] = useState<VoiceStateSnapshot>(() =>
@@ -469,10 +478,7 @@ export function CafeExperience() {
       .finally(() => setAuthChecked(true));
   }, []);
 
-  // Pause Phaser canvas while playing a board game to save mobile battery!
-  useEffect(() => {
-    engineRef.current?.setPaused(Boolean(activeGame));
-  }, [activeGame]);
+  // (Phaser pause state is synced below once activeGame and showTvPhoneLobby are derived)
 
   const handleInteract = useCallback((obj: InteractableDefinition) => {
     if (obj.type === "cashier") setShowCashierModal(true);
@@ -784,6 +790,7 @@ export function CafeExperience() {
               selectedGameSlug: t.selectedGameSlug,
               hostUserId: t.hostUserId,
               activeGameRoomId: t.activeGameRoomId,
+              hasTvDisplay: Boolean(t.hasTvDisplay),
               seats: seatArr,
             });
           });
@@ -802,7 +809,7 @@ export function CafeExperience() {
 
           let tablesSig = "";
           for (const t of nextTables) {
-            tablesSig += `${t.tableId}:${t.status}:${t.selectedGameSlug}:${t.hostUserId}:${t.activeGameRoomId}:`;
+            tablesSig += `${t.tableId}:${t.status}:${t.selectedGameSlug}:${t.hostUserId}:${t.activeGameRoomId}:${t.hasTvDisplay ? 1 : 0}:`;
             for (const s of t.seats) {
               tablesSig += `${s.status},${s.occupantUserId},${s.occupantName},${s.isBot ? 1 : 0},${s.isReady ? 1 : 0}|`;
             }
@@ -1204,6 +1211,29 @@ export function CafeExperience() {
     return mySeatedTable.seats[myPlayer.seatIndex]?.isReady ?? false;
   }, [mySeatedTable, myPlayer]);
 
+  const isTvConnectedToMyTable = Boolean(mySeatedTable?.hasTvDisplay);
+  const isTvControllerSession = controllerModeParam || isTvConnectedToMyTable;
+  const showTvPhoneLobby = Boolean(
+    isTvControllerSession && !preferWalkableCafe && !activeGame && profile
+  );
+
+  // Auto-mute phone music whenever casting to a Living Room TV so room audio plays from TV speakers
+  useEffect(() => {
+    if (isTvControllerSession) {
+      bgmEngine.setMuted(true);
+    }
+  }, [isTvControllerSession]);
+
+  // Reset full-board escape override on every new match so controller phones launch straight into TV Pad mode
+  useEffect(() => {
+    setPreferFullBoard(false);
+  }, [activeGame?.gameRoomId]);
+
+  // Keep Phaser paused while either a board game OR the lightweight Jackbox TV Phone Lobby is open
+  useEffect(() => {
+    engineRef.current?.setPaused(Boolean(activeGame) || showTvPhoneLobby);
+  }, [activeGame, showTvPhoneLobby]);
+
   const targetVoiceChannel = useMemo(() => {
     if (voiceChannelOverride) {
       return {
@@ -1492,7 +1522,7 @@ export function CafeExperience() {
   ];
 
   return (
-    <VoiceProvider session={voiceEngineRef.current && roomMeta.roomId ? {
+    <VoiceProvider session={VOICE_CHAT_ENABLED && voiceEngineRef.current && roomMeta.roomId ? {
       engine: voiceEngineRef.current,
       snapshot: voiceSnap,
       myUserId: profile.userId,
@@ -1506,7 +1536,7 @@ export function CafeExperience() {
         <div ref={mountRef} className="h-full w-full" />
 
         {/* Mobile Floating Voice Pill while walking with MobileGamePad */}
-        {isCafePadActive && (
+        {VOICE_CHAT_ENABLED && isCafePadActive && (
           <div className="pointer-events-auto absolute right-2.5 top-16 z-20 short:top-12">
             <VoiceChatDock variant="cafe" />
           </div>
@@ -2146,7 +2176,7 @@ export function CafeExperience() {
             </div>
           )}
 
-          {!activeGame && <VoiceChatDock variant="cafe" />}
+          {VOICE_CHAT_ENABLED && !activeGame && <VoiceChatDock variant="cafe" />}
 
           <button
             type="button"
@@ -2638,13 +2668,74 @@ export function CafeExperience() {
         tableName={mySeatedTable?.name || "Grand Lantern Table"}
       />
 
-      {/* ACTIVE BOARD GAME OVERLAY (All 13 Games + Guided Bot Tutorials) */}
+      {/* JACKBOX / AIRCONSOLE LIVING ROOM PHONE LOBBY CONTROLLER */}
+      {showTvPhoneLobby && profile && (
+        <TvPhoneLobby
+          cafeName={roomMeta.cafeName}
+          accessCode={roomMeta.accessCode || inviteCodeParam || null}
+          profile={profile}
+          table={mySeatedTable}
+          myReady={myReady}
+          connectionStatus={connectionStatus}
+          onToggleReady={(ready) => cafeRoomRef.current?.send("table.ready", { ready })}
+          onSelectGame={(gameSlug) => {
+            if (!mySeatedTable) return;
+            cafeRoomRef.current?.send("table.setGame", {
+              tableId: mySeatedTable.tableId,
+              gameSlug,
+            });
+          }}
+          onAddBot={() => {
+            if (!mySeatedTable) return;
+            cafeRoomRef.current?.send("table.addBot", {
+              tableId: mySeatedTable.tableId,
+            });
+          }}
+          onRemoveBot={() => {
+            if (!mySeatedTable) return;
+            cafeRoomRef.current?.send("table.removeBot", {
+              tableId: mySeatedTable.tableId,
+            });
+          }}
+          onStartGame={() => {
+            if (!mySeatedTable) return;
+            cafeRoomRef.current?.send("table.startGame", {
+              tableId: mySeatedTable.tableId,
+            });
+          }}
+          onSwitchToCafe={() => setPreferWalkableCafe(true)}
+          onCustomizeAvatar={() => setShowWardrobeModal(true)}
+        />
+      )}
+
+      {/* Return pill when a TV Controller player temporarily switched to Walkable Café view */}
+      {isTvControllerSession && preferWalkableCafe && !activeGame && profile && (
+        <button
+          type="button"
+          onClick={() => setPreferWalkableCafe(false)}
+          className="fixed bottom-4 left-4 z-30 inline-flex items-center gap-1.5 rounded-2xl border-2 border-amberwarm-400 bg-espresso px-3.5 py-2 text-xs font-extrabold text-amberwarm-300 shadow-cozy hover:brightness-110"
+        >
+          <Tv className="h-4 w-4" /> TV Remote Lobby
+        </button>
+      )}
+
+      {/* ACTIVE BOARD GAME OVERLAY (All 14 Games + Guided Bot Tutorials + Jackbox/AirConsole TV Controllers) */}
       {activeGame && profile && (() => {
         const openRulesFor = (slug: string) => () => {
           setTutorialGameSlug(slug);
           setTutorialInitialTab("rules");
           setShowCashierModal(true);
         };
+
+        const canUseController = Boolean(
+          !activeGame.tutorialMode &&
+            isTvControllerSession &&
+            shouldUsePhoneController(activeGame.gameSlug)
+        );
+        const activeControllerMode = canUseController && !preferFullBoard;
+        const toggleControllerMode = canUseController
+          ? () => setPreferFullBoard((v) => !v)
+          : undefined;
 
         const commonProps = {
           gameRoomId: activeGame.gameRoomId,
@@ -2653,118 +2744,138 @@ export function CafeExperience() {
           onExitGame: handleOverlayExit,
         };
 
+        const controllerProps = {
+          controllerMode: activeControllerMode,
+          onToggleControllerMode: toggleControllerMode,
+        };
+
+        let overlayEl: React.ReactNode;
         if (activeGame.gameSlug === "hearthvale") {
-          return (
+          overlayEl = (
             <HearthvaleOverlay
               {...commonProps}
               onOpenTutorial={openRulesFor("hearthvale")}
             />
           );
-        }
-        if (activeGame.gameSlug === "velvet-masque") {
-          return (
+        } else if (activeGame.gameSlug === "velvet-masque") {
+          overlayEl = (
             <VelvetMasqueOverlay
               {...commonProps}
+              {...controllerProps}
               onOpenTutorial={openRulesFor("velvet-masque")}
             />
           );
-        }
-        if (activeGame.gameSlug === "sunstone-guild") {
-          return (
+        } else if (activeGame.gameSlug === "sunstone-guild") {
+          overlayEl = (
             <SunstoneGuildOverlay
               {...commonProps}
               onOpenTutorial={openRulesFor("sunstone-guild")}
             />
           );
-        }
-        if (activeGame.gameSlug === "harborreach") {
-          return (
+        } else if (activeGame.gameSlug === "harborreach") {
+          overlayEl = (
             <HarborreachOverlay
               {...commonProps}
               onOpenTutorial={openRulesFor("harborreach")}
             />
           );
-        }
-        if (activeGame.gameSlug === "dawnspire") {
-          return (
+        } else if (activeGame.gameSlug === "dawnspire") {
+          overlayEl = (
             <DawnspireOverlay
               {...commonProps}
+              {...controllerProps}
               onOpenTutorial={openRulesFor("dawnspire")}
             />
           );
-        }
-        if (activeGame.gameSlug === "lantern-watch") {
-          return (
+        } else if (activeGame.gameSlug === "lantern-watch") {
+          overlayEl = (
             <LanternWatchOverlay
               {...commonProps}
+              {...controllerProps}
               onOpenTutorial={openRulesFor("lantern-watch")}
             />
           );
-        }
-        if (activeGame.gameSlug === "grand-promenade") {
-          return (
+        } else if (activeGame.gameSlug === "grand-promenade") {
+          overlayEl = (
             <GrandPromenadeOverlay
               {...commonProps}
+              {...controllerProps}
               onOpenTutorial={openRulesFor("grand-promenade")}
             />
           );
-        }
-        if (activeGame.gameSlug === "gilded-deeds") {
-          return (
+        } else if (activeGame.gameSlug === "gilded-deeds") {
+          overlayEl = (
             <GildedDeedsOverlay
               {...commonProps}
+              {...controllerProps}
               onOpenTutorial={openRulesFor("gilded-deeds")}
             />
           );
-        }
-        if (activeGame.gameSlug === "chroma-flip") {
-          return (
+        } else if (activeGame.gameSlug === "chroma-flip") {
+          overlayEl = (
             <ChromaFlipOverlay
               {...commonProps}
+              {...controllerProps}
               onOpenTutorial={openRulesFor("chroma-flip")}
             />
           );
-        }
-        if (activeGame.gameSlug === "sketch-relay") {
-          return (
+        } else if (activeGame.gameSlug === "sketch-relay") {
+          overlayEl = (
             <SketchRelayOverlay
               {...commonProps}
+              {...controllerProps}
               onOpenTutorial={openRulesFor("sketch-relay")}
             />
           );
-        }
-        if (activeGame.gameSlug === "bistro-pass") {
-          return (
+        } else if (activeGame.gameSlug === "bistro-pass") {
+          overlayEl = (
             <BistroPassOverlay
               {...commonProps}
+              {...controllerProps}
               speakingUserIds={speakingUserIds}
               onOpenTutorial={openRulesFor("bistro-pass")}
             />
           );
-        }
-        if (activeGame.gameSlug === "skillet-rush") {
-          return (
+        } else if (activeGame.gameSlug === "skillet-rush") {
+          overlayEl = (
             <SkilletRushOverlay
               {...commonProps}
+              {...controllerProps}
               speakingUserIds={speakingUserIds}
               onVoiceChannelChange={setVoiceChannelOverride}
               onOpenTutorial={openRulesFor("skillet-rush")}
             />
           );
-        }
-        if (activeGame.gameSlug === "crowd-hunt") {
-          return (
+        } else if (activeGame.gameSlug === "crowd-hunt") {
+          overlayEl = (
             <CrowdHuntOverlay
               {...commonProps}
+              {...controllerProps}
               onOpenTutorial={openRulesFor("crowd-hunt")}
             />
           );
+        } else {
+          overlayEl = (
+            <TreasureTrailsOverlay
+              {...commonProps}
+              onOpenTutorial={openRulesFor("treasure-trails")}
+            />
+          );
         }
+
         return (
-          <TreasureTrailsOverlay
-            {...commonProps}
-            onOpenTutorial={openRulesFor("treasure-trails")}
-          />
+          <>
+            {overlayEl}
+            {canUseController && preferFullBoard && (
+              <button
+                type="button"
+                onClick={() => setPreferFullBoard(false)}
+                className="fixed bottom-3 right-3 z-[70] inline-flex items-center gap-1.5 rounded-2xl border-2 border-amberwarm-400 bg-espresso/95 px-3 py-1.5 text-xs font-extrabold text-amberwarm-300 shadow-xl backdrop-blur hover:brightness-110"
+              >
+                <Gamepad2 className="h-3.5 w-3.5" /> TV Pad Mode
+              </button>
+            )}
+          </>
         );
       })()}
 

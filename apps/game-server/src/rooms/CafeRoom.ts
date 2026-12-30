@@ -70,6 +70,7 @@ interface CafeJoinOptions {
   ownerUserId?: string;
   maxPlayers?: number;
   queuePass?: string;
+  tableId?: string;
 }
 
 interface AuthedClientData {
@@ -109,6 +110,7 @@ export class CafeRoom extends Room<CafeRoomState> {
   private lastMoveAt = new Map<string, number>();
   private voicePeers = new Map<string, VoicePeerEntry>();
   private tvDisplayClients = new Set<string>();
+  private tvDisplayTableBySession = new Map<string, string>();
   private countedCapacityUsers = new Set<string>();
   private privateExpireTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -255,7 +257,14 @@ export class CafeRoom extends Room<CafeRoomState> {
     };
   }
 
-  onJoin(client: Client, _options?: CafeJoinOptions, auth?: AuthedClientData) {
+  private refreshTvDisplayFlags() {
+    const activeTableIds = new Set(this.tvDisplayTableBySession.values());
+    for (const table of this.state.tables.values()) {
+      table.hasTvDisplay = activeTableIds.has(table.tableId);
+    }
+  }
+
+  onJoin(client: Client, options?: CafeJoinOptions, auth?: AuthedClientData) {
     if (!auth) return;
     if (this.privateExpireTimer) {
       clearTimeout(this.privateExpireTimer);
@@ -265,9 +274,17 @@ export class CafeRoom extends Room<CafeRoomState> {
     // Silent Big-Screen TV observer: syncs live café/table state without spawning a ghost avatar
     if (auth.isTvDisplay) {
       this.tvDisplayClients.add(client.sessionId);
+      const requestedTableId = options?.tableId?.trim() || "table_large_1";
+      const targetTable =
+        this.state.tables.get(requestedTableId) ?? this.state.tables.get("table_large_1");
+      if (targetTable) {
+        this.tvDisplayTableBySession.set(client.sessionId, targetTable.tableId);
+        this.refreshTvDisplayFlags();
+      }
       client.send("tv.attached", {
         roomId: this.roomId,
         cafeName: this.state.cafeName,
+        tableId: targetTable?.tableId ?? requestedTableId,
         isPrivate: this.state.isPrivate,
         accessCode: this.state.isPrivate ? this.state.accessCode : null,
       });
@@ -378,6 +395,9 @@ export class CafeRoom extends Room<CafeRoomState> {
 
   async onLeave(client: Client, consented: boolean) {
     if (this.tvDisplayClients.delete(client.sessionId)) {
+      if (this.tvDisplayTableBySession.delete(client.sessionId)) {
+        this.refreshTvDisplayFlags();
+      }
       if (this.state.isPrivate && this.clients.length === 0) {
         this.schedulePrivateExpiry(5 * 60 * 1000);
       }

@@ -15,7 +15,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Frame all 13 game overlays cleanly underneath the 48px TV Broadcast Bar */
+/* Frame all 14 game overlays cleanly underneath the 48px TV Broadcast Bar */
 .tv-live-stage {
   position: fixed;
   inset: 48px 0 0 0;
@@ -29,10 +29,19 @@
   height: calc(100dvh - 48px) !important;
 }
 
-/* Living room TV players are in the same room — hide floating WebRTC voice dock on TV */
+/* Living room TV players are in the same room — hide phone-only chrome on TV */
 .tv-live-stage .voice-dock,
-.tv-live-stage [aria-label="Voice chat controls"] {
+.tv-live-stage [aria-label="Voice chat controls"],
+.tv-live-stage .mobile-pad-deck,
+.tv-live-stage .mobile-pad-overlay,
+.tv-live-stage [data-tv-hide="true"] {
   display: none !important;
+}
+
+/* Ensure crisp touch-action and safe-area sizing on Jackbox/AirConsole Phone Controllers */
+.tv-controller-shell {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
 }
 
 @keyframes tvSeatPop {

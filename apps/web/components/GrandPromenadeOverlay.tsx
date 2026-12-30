@@ -57,11 +57,19 @@ import { soundEngine } from "@/lib/sound";
 import { GrandPromenadeBoardSvg } from "./GrandPromenadeBoardSvg";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
+import {
+  TvControllerShell,
+  TvWatchBanner,
+  type ControllerStatusTone,
+} from "./TvControllerShell";
 
 interface GrandPromenadeOverlayProps {
   gameRoomId: string;
   myUserId: string;
   tutorialMode?: boolean;
+  controllerMode?: boolean;
+  tvMode?: boolean;
+  onToggleControllerMode?: () => void;
   onExitGame: (info?: { finished?: boolean; notice?: string }) => void;
   onOpenTutorial: () => void;
 }
@@ -78,6 +86,9 @@ export function GrandPromenadeOverlay({
   gameRoomId,
   myUserId,
   tutorialMode = false,
+  controllerMode = false,
+  tvMode = false,
+  onToggleControllerMode,
   onExitGame,
   onOpenTutorial,
 }: GrandPromenadeOverlayProps) {
@@ -111,6 +122,7 @@ export function GrandPromenadeOverlay({
   const [offerCash, setOfferCash] = useState<number>(0);
   const [requestCash, setRequestCash] = useState<number>(0);
   const [hasDoneTrade, setHasDoneTrade] = useState(false);
+  const [controllerTab, setControllerTab] = useState<"deeds" | "trade">("deeds");
 
   const [showVictoryModal, setShowVictoryModal] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(() => !soundEngine.isMuted());
@@ -557,6 +569,1067 @@ export function GrandPromenadeOverlay({
     setTradeOpen(false);
   };
 
+  // ================= JACKBOX PHONE CONTROLLER MODE =================
+  if (controllerMode && !isSpectator && !isFinished && myPlayer) {
+    const isMyAuctionBid =
+      publicState.phase === "AUCTION" && Boolean(privateState?.canSubmitAuctionBid);
+    const isIncomingTrade =
+      Boolean(publicState.activeTrade) && Boolean(privateState?.canRespondTrade);
+    const isMyDebt =
+      publicState.phase === "DEBT_SETTLEMENT" &&
+      Boolean(publicState.pendingDebt) &&
+      Boolean(privateState?.canDeclareBankruptcy);
+    const isMyEventChoice =
+      publicState.phase === "EVENT_CHOICE" &&
+      Boolean(publicState.pendingEvent) &&
+      Boolean(privateState?.canChooseEvent);
+
+    let statusText = `${activePlayer?.displayName ?? "Tycoon"}'s Turn — Watch the TV`;
+    let statusTone: ControllerStatusTone = "waiting";
+
+    if (isMyAuctionBid && auctionTile) {
+      statusText = `LIVE AUCTION: ${auctionTile.name.toUpperCase()} — PLACE YOUR BID!`;
+      statusTone = "urgent";
+    } else if (isIncomingTrade) {
+      statusText = "INCOMING TRADE OFFER — ACCEPT OR DECLINE!";
+      statusTone = "urgent";
+    } else if (isMyDebt && publicState.pendingDebt) {
+      statusText = `DEBT DUE: $${publicState.pendingDebt.amount} — RAISE CASH NOW!`;
+      statusTone = "urgent";
+    } else if (isMyEventChoice && publicState.pendingEvent) {
+      statusText = `${
+        publicState.pendingEvent.deck === "gazette" ? "SUNLIT GAZETTE" : "TOWN CHEST"
+      } — PICK AN OPTION!`;
+      statusTone = "urgent";
+    } else if (publicState.phase === "AUCTION") {
+      statusText = "AUCTION BID LOCKED ✓ · WAITING FOR RIVALS";
+      statusTone = "success";
+    } else if (publicState.phase === "BUY_OR_AUCTION" && privateState?.canDeclineLandingTile) {
+      statusText = "UNOWNED PROPERTY · BUY OR SEND TO AUCTION!";
+      statusTone = "active";
+    } else if (privateState?.isMyTurn && publicState.phase === "ROLL_OR_JAIL") {
+      statusText = myPlayer.inJail
+        ? `IN COZY JAIL (TRY ${myPlayer.jailTurns + 1}/3)`
+        : "YOUR TURN · ROLL THE DICE!";
+      statusTone = "active";
+    } else if (privateState?.isMyTurn && publicState.phase === "TURN_END_MANAGE") {
+      statusText =
+        privateState.canRoll && publicState.hasExtraRoll
+          ? "DOUBLES! ROLL AGAIN!"
+          : "YOUR TURN · MANAGE DEEDS OR END TURN";
+      statusTone = "active";
+    }
+
+    const controllerHeaderMeta = (
+      <div className="flex items-center gap-1">
+        <span className="rounded-full bg-sage-500/30 px-2 py-0.5 font-mono text-[10.5px] font-black text-sage-100">
+          ${myPlayer.cash.toLocaleString()}
+        </span>
+        <span className="rounded-full bg-amberwarm-400/20 px-2 py-0.5 font-mono text-[10px] font-black text-amberwarm-300">
+          NW ${myPlayer.netWorth.toLocaleString()}
+        </span>
+      </div>
+    );
+
+    // Group my owned deeds by district + transit/exchange group
+    const groupedMyDeeds: Array<{
+      key: string;
+      label: string;
+      color: string;
+      isComplete: boolean;
+      tiles: typeof myOwnedTiles;
+    }> = [];
+
+    for (const d of DISTRICT_ORDER) {
+      const dTiles = myOwnedTiles.filter((t) => t.district === d);
+      if (dTiles.length > 0) {
+        groupedMyDeeds.push({
+          key: d,
+          label: DISTRICT_META[d].name,
+          color: DISTRICT_META[d].color,
+          isComplete: myPlayer.completeDistricts.includes(d),
+          tiles: dTiles,
+        });
+      }
+    }
+    const specialDeeds = myOwnedTiles.filter((t) => !t.district);
+    if (specialDeeds.length > 0) {
+      groupedMyDeeds.push({
+        key: "special",
+        label: "Trams & Exchanges",
+        color: "#4A5568",
+        isComplete: false,
+        tiles: specialDeeds,
+      });
+    }
+
+    const currentSpace = PROMENADE_TILES[myPlayer.position];
+    const hasPriorityCard =
+      publicState.phase === "AUCTION" ||
+      isIncomingTrade ||
+      isMyDebt ||
+      isMyEventChoice ||
+      Boolean(privateState?.isMyTurn);
+
+    return (
+      <>
+        {disconnected && (
+          <ConnectionLost
+            retry={() => {
+              setDisconnected(false);
+              setPublicState(null);
+              setRetryCount((c) => c + 1);
+            }}
+            leave={() => onExitGame({ finished: false })}
+          />
+        )}
+
+        <TvControllerShell
+          gameTitle="Rent King"
+          accent="sage"
+          statusText={statusText}
+          statusTone={statusTone}
+          timerText={`${remainingSec}s`}
+          headerMeta={controllerHeaderMeta}
+          onToggleFullView={onToggleControllerMode}
+          onOpenTutorial={onOpenTutorial}
+          leaveNode={
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && !isFinished}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: isFinished })}
+              className="inline-flex h-7 items-center gap-1 rounded-xl border border-white/15 bg-white/10 px-2 text-[11px] font-bold text-oat-100 hover:bg-terracotta-500"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </LeaveMatchButton>
+          }
+        >
+          <div className="flex flex-1 flex-col gap-3 pb-3">
+            {actionToast && (
+              <div className="rounded-2xl border border-amberwarm-400 bg-[#2C2017] px-3.5 py-2 text-center text-xs font-extrabold text-amberwarm-200 shadow">
+                {actionToast}
+              </div>
+            )}
+
+            {myPlayer.isAfk && (
+              <button
+                type="button"
+                onClick={() => roomRef.current?.send("game.imBack")}
+                className="w-full rounded-2xl bg-amberwarm-400 py-3 font-display text-sm font-black uppercase text-espresso shadow-lg active:scale-[0.98]"
+              >
+                Tap to Resume Control (I&apos;m Back!)
+              </button>
+            )}
+
+            {/* ================= PRIORITY 1: LIVE AUCTION BIDDING PADDLE ================= */}
+            {publicState.phase === "AUCTION" && publicState.auction && auctionTile && (
+              <section className="rounded-3xl border-2 border-amberwarm-400 bg-gradient-to-b from-[#2E2215] to-[#1D150E] p-4 shadow-xl">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="inline-flex items-center gap-1 rounded-full bg-amberwarm-400 px-2.5 py-0.5 text-[10px] font-black uppercase text-espresso">
+                      <Gavel className="h-3 w-3" /> Auction Live ·{" "}
+                      {publicState.auction.submittedBidderIds.length}/
+                      {publicState.auction.eligibleBidderIds.length} Locked
+                    </div>
+                    <h2 className="mt-1.5 font-display text-xl font-black text-white">
+                      {auctionTile.name}
+                    </h2>
+                    <div className="text-xs font-bold text-oat-300">
+                      {auctionTile.district
+                        ? DISTRICT_META[auctionTile.district].name
+                        : auctionTile.subtitle}{" "}
+                      · List Price ${auctionTile.price}
+                    </div>
+                  </div>
+                  {auctionTile.district && (
+                    <span
+                      className="h-10 w-4 shrink-0 rounded-full border border-white/40 shadow"
+                      style={{ backgroundColor: DISTRICT_META[auctionTile.district].color }}
+                    />
+                  )}
+                </div>
+
+                {auctionTile.rents && (
+                  <div className="mt-3 grid grid-cols-5 gap-1 text-center text-[10px]">
+                    {["Base", "1 Shop", "2", "3", "Hotel"].map((lbl, idx) => (
+                      <div
+                        key={lbl}
+                        className="rounded-xl border border-white/10 bg-white/[0.06] px-1 py-1.5"
+                      >
+                        <div className="text-[9px] font-bold text-oat-300">{lbl}</div>
+                        <div className="font-mono font-black text-amberwarm-300">
+                          ${auctionTile.rents![idx]}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {privateState?.canSubmitAuctionBid ? (
+                  (() => {
+                    const canBidNonZero = myPlayer.cash >= MIN_AUCTION_BID;
+                    const effectiveBid = !canBidNonZero
+                      ? 0
+                      : bidInput > 0 && bidInput < MIN_AUCTION_BID
+                        ? MIN_AUCTION_BID
+                        : Math.min(myPlayer.cash, bidInput);
+                    const bumpBid = (delta: number) => {
+                      if (!canBidNonZero) return;
+                      soundEngine.playBrushClick();
+                      setBidInput((prev) => {
+                        const base = prev === 0 ? 0 : prev;
+                        const next = base + delta;
+                        if (next <= 0) return 0;
+                        return Math.min(myPlayer.cash, Math.max(MIN_AUCTION_BID, next));
+                      });
+                    };
+
+                    return (
+                      <div className="mt-4 space-y-3">
+                        {/* Digital Paddle Readout */}
+                        <div className="flex items-center justify-between rounded-2xl border border-amberwarm-400/40 bg-black/40 px-4 py-3">
+                          <div>
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-oat-300">
+                              Your Sealed Bid
+                            </div>
+                            <div className="font-mono text-3xl font-black text-amberwarm-300">
+                              ${effectiveBid}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-[10px] font-extrabold uppercase text-oat-300">
+                              Cash Available
+                            </div>
+                            <div className="font-mono text-sm font-black text-sage-200">
+                              ${myPlayer.cash.toLocaleString()}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Massive Tactile +$10 / +$50 / +$100 Buttons */}
+                        <div className="grid grid-cols-3 gap-2">
+                          {[10, 50, 100].map((inc) => (
+                            <button
+                              key={inc}
+                              type="button"
+                              disabled={!canBidNonZero || effectiveBid >= myPlayer.cash}
+                              onClick={() => bumpBid(inc)}
+                              className="rounded-2xl border-2 border-amberwarm-400/60 bg-amberwarm-400/20 py-3.5 font-mono text-lg font-black text-amberwarm-200 shadow active:scale-[0.96] disabled:opacity-35"
+                            >
+                              +${inc}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            disabled={!canBidNonZero || effectiveBid <= 0}
+                            onClick={() => bumpBid(-10)}
+                            className="rounded-xl border border-white/15 bg-white/10 py-2 font-mono text-xs font-black text-oat-200 active:scale-[0.97] disabled:opacity-35"
+                          >
+                            -$10
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canBidNonZero}
+                            onClick={() => {
+                              soundEngine.playBrushClick();
+                              setBidInput(
+                                Math.min(
+                                  myPlayer.cash,
+                                  Math.max(MIN_AUCTION_BID, auctionTile.price ?? 100)
+                                )
+                              );
+                            }}
+                            className="rounded-xl border border-white/15 bg-white/10 py-2 text-xs font-black text-oat-200 active:scale-[0.97] disabled:opacity-35"
+                          >
+                            Set List (${Math.min(myPlayer.cash, auctionTile.price ?? 100)})
+                          </button>
+                        </div>
+
+                        {/* Primary Lock Bid & Fold/Pass Buttons */}
+                        <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
+                          <button
+                            type="button"
+                            disabled={!canBidNonZero || effectiveBid < MIN_AUCTION_BID}
+                            onClick={() =>
+                              sendAction({ type: "SUBMIT_BID", amount: effectiveBid })
+                            }
+                            className="flex items-center justify-center gap-2 rounded-2xl bg-sage-500 px-4 py-4 font-display text-base font-black uppercase text-white shadow-lg active:scale-[0.98] disabled:bg-white/10 disabled:text-oat-300/45"
+                          >
+                            <Gavel className="h-5 w-5" />
+                            LOCK BID ${effectiveBid}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => sendAction({ type: "SUBMIT_BID", amount: 0 })}
+                            className="flex items-center justify-center gap-2 rounded-2xl border-2 border-terracotta-400/70 bg-terracotta-500/25 px-4 py-4 font-display text-base font-black uppercase text-terracotta-100 active:scale-[0.98]"
+                          >
+                            <X className="h-5 w-5" />
+                            FOLD / PASS ($0)
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <div className="mt-4">
+                    <TvWatchBanner
+                      title={
+                        privateState?.myAuctionBid !== null &&
+                        privateState?.myAuctionBid !== undefined
+                          ? `Bid Locked: $${privateState.myAuctionBid} ✓`
+                          : "Auction In Progress"
+                      }
+                      subtitle="Watch the TV for the gavel reveal!"
+                    />
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* ================= PRIORITY 2: INCOMING TRADE OFFER ================= */}
+            {publicState.activeTrade && privateState?.canRespondTrade && (
+              <section className="rounded-3xl border-2 border-amberwarm-400 bg-[#2C2014] p-4 shadow-xl">
+                <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amberwarm-300">
+                  <ArrowRightLeft className="h-4 w-4" />
+                  Incoming Trade from{" "}
+                  {publicState.players.find(
+                    (p) => p.userId === publicState.activeTrade?.fromUserId
+                  )?.displayName ?? "Rival"}
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-2xl border border-sage-400/35 bg-sage-950/40 p-3">
+                    <div className="text-[10px] font-black uppercase text-sage-200">
+                      You Receive
+                    </div>
+                    {publicState.activeTrade.offerCash > 0 && (
+                      <div className="mt-1 font-mono text-base font-black text-emerald-300">
+                        +${publicState.activeTrade.offerCash}
+                      </div>
+                    )}
+                    {publicState.activeTrade.offerTileIds.map((id) => (
+                      <div key={id} className="mt-1 font-bold text-white">
+                        • {getTileById(id).name}
+                        {publicState.tiles[id]?.mortgaged ? " (Mort)" : ""}
+                      </div>
+                    ))}
+                    {publicState.activeTrade.offerCash === 0 &&
+                      publicState.activeTrade.offerTileIds.length === 0 && (
+                        <div className="mt-1 text-oat-300/60">Nothing</div>
+                      )}
+                  </div>
+
+                  <div className="rounded-2xl border border-terracotta-400/35 bg-terracotta-950/40 p-3">
+                    <div className="text-[10px] font-black uppercase text-terracotta-200">
+                      You Give
+                    </div>
+                    {publicState.activeTrade.requestCash > 0 && (
+                      <div className="mt-1 font-mono text-base font-black text-terracotta-200">
+                        -${publicState.activeTrade.requestCash}
+                      </div>
+                    )}
+                    {publicState.activeTrade.requestTileIds.map((id) => (
+                      <div key={id} className="mt-1 font-bold text-white">
+                        • {getTileById(id).name}
+                        {publicState.tiles[id]?.mortgaged ? " (Mort)" : ""}
+                      </div>
+                    ))}
+                    {publicState.activeTrade.requestCash === 0 &&
+                      publicState.activeTrade.requestTileIds.length === 0 && (
+                        <div className="mt-1 text-oat-300/60">Nothing</div>
+                      )}
+                  </div>
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      sendAction({
+                        type: "RESPOND_TRADE",
+                        tradeId: publicState.activeTrade!.id,
+                        accept: true,
+                      })
+                    }
+                    className="flex items-center justify-center gap-1.5 rounded-2xl bg-sage-500 py-4 font-display text-sm font-black uppercase text-white shadow-lg active:scale-[0.98]"
+                  >
+                    <Check className="h-5 w-5 stroke-[3]" /> ACCEPT TRADE
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      sendAction({
+                        type: "RESPOND_TRADE",
+                        tradeId: publicState.activeTrade!.id,
+                        accept: false,
+                      })
+                    }
+                    className="flex items-center justify-center gap-1.5 rounded-2xl bg-terracotta-500 py-4 font-display text-sm font-black uppercase text-white shadow-lg active:scale-[0.98]"
+                  >
+                    <X className="h-5 w-5 stroke-[3]" /> DECLINE
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* Outgoing Pending Trade Banner */}
+            {publicState.activeTrade && privateState?.canCancelTrade && (
+              <section className="flex items-center justify-between gap-2 rounded-2xl border border-amberwarm-400/50 bg-amberwarm-400/15 px-3.5 py-2.5 text-xs">
+                <span className="font-bold text-amberwarm-200">
+                  Trade sent to{" "}
+                  {publicState.players.find(
+                    (p) => p.userId === publicState.activeTrade?.toUserId
+                  )?.displayName ?? "Rival"}
+                  ...
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    sendAction({
+                      type: "CANCEL_TRADE",
+                      tradeId: publicState.activeTrade!.id,
+                    })
+                  }
+                  className="rounded-xl bg-white/15 px-3 py-1.5 text-[11px] font-black text-white"
+                >
+                  Cancel
+                </button>
+              </section>
+            )}
+
+            {/* ================= PRIORITY 3: DEBT / BANKRUPTCY RESOLUTION ================= */}
+            {isMyDebt && publicState.pendingDebt && privateState && (
+              <section className="space-y-3 rounded-3xl border-2 border-terracotta-400 bg-[#341714] p-4 shadow-xl">
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert className="mt-0.5 h-6 w-6 shrink-0 text-terracotta-300" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10.5px] font-black uppercase tracking-wider text-terracotta-200">
+                      Urgent Debt Settlement
+                    </div>
+                    <h2 className="font-display text-xl font-black text-white">
+                      Owe ${publicState.pendingDebt.amount} ({publicState.pendingDebt.reason})
+                    </h2>
+                    <p className="mt-0.5 text-xs font-bold text-oat-200">
+                      Cash: ${myPlayer.cash} ·{" "}
+                      {myPlayer.cash >= publicState.pendingDebt.amount
+                        ? "Ready to pay!"
+                        : `Need $${publicState.pendingDebt.amount - myPlayer.cash} more — sell buildings or mortgage below.`}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Inline Quick Liquidation Controls */}
+                {myOwnedTiles.some((t) => sellableSet.has(t.id) || mortgageableSet.has(t.id)) && (
+                  <div className="space-y-1.5 rounded-2xl border border-white/15 bg-black/25 p-2.5">
+                    <div className="text-[10px] font-black uppercase tracking-wider text-amberwarm-300">
+                      Quick Raise Cash
+                    </div>
+                    {myOwnedTiles
+                      .filter((t) => sellableSet.has(t.id) || mortgageableSet.has(t.id))
+                      .map((tile) => (
+                        <div
+                          key={tile.id}
+                          className="flex items-center justify-between gap-2 rounded-xl bg-white/10 px-3 py-2 text-xs"
+                        >
+                          <span className="truncate font-extrabold text-white">{tile.name}</span>
+                          <div className="flex shrink-0 gap-1.5">
+                            {sellableSet.has(tile.id) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  sendAction({ type: "SELL_BUILDING", tileId: tile.id })
+                                }
+                                className="rounded-lg bg-amberwarm-400 px-2.5 py-1 text-[11px] font-black text-espresso"
+                              >
+                                Sell (+${getBuildingSellValue(tile)})
+                              </button>
+                            )}
+                            {mortgageableSet.has(tile.id) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  sendAction({ type: "MORTGAGE_PROPERTY", tileId: tile.id })
+                                }
+                                className="rounded-lg bg-terracotta-500 px-2.5 py-1 text-[11px] font-black text-white"
+                              >
+                                Mortgage (+${tile.mortgageValue})
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    disabled={!privateState.canPayDebt}
+                    onClick={() => sendAction({ type: "PAY_DEBT" })}
+                    className="rounded-2xl bg-sage-500 py-4 font-display text-base font-black uppercase text-white shadow-lg active:scale-[0.98] disabled:bg-white/10 disabled:text-oat-300/45"
+                  >
+                    PAY DEBT (${publicState.pendingDebt.amount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => sendAction({ type: "DECLARE_BANKRUPTCY" })}
+                    className="rounded-2xl border-2 border-terracotta-400 bg-terracotta-500/25 py-4 font-display text-sm font-black uppercase text-terracotta-100 active:scale-[0.98]"
+                  >
+                    DECLARE BANKRUPTCY
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* ================= PRIORITY 4: EVENT CARD 2-CHOICE ================= */}
+            {isMyEventChoice && publicState.pendingEvent && (
+              <section className="space-y-3 rounded-3xl border-2 border-amberwarm-400 bg-[#2C2014] p-4 shadow-xl">
+                <div>
+                  <span className="rounded-full bg-amberwarm-400 px-2.5 py-0.5 text-[10px] font-black uppercase text-espresso">
+                    {publicState.pendingEvent.deck === "gazette"
+                      ? "Sunlit Gazette"
+                      : "Town Chest"}
+                  </span>
+                  <h2 className="mt-1.5 font-display text-xl font-black text-white">
+                    {publicState.pendingEvent.title}
+                  </h2>
+                  <p className="mt-0.5 text-xs font-semibold text-oat-200">
+                    {publicState.pendingEvent.flavor}
+                  </p>
+                </div>
+                <div className="grid gap-2.5">
+                  {publicState.pendingEvent.choices.map((ch, idx) => (
+                    <button
+                      key={ch.label}
+                      type="button"
+                      onClick={() =>
+                        sendAction({
+                          type: "CHOOSE_EVENT_OPTION",
+                          choiceIndex: idx as 0 | 1,
+                        })
+                      }
+                      className="rounded-2xl border-2 border-sage-400 bg-sage-500/20 p-3.5 text-left text-white shadow active:scale-[0.98]"
+                    >
+                      <div className="font-display text-base font-black text-amberwarm-300">
+                        {idx === 0 ? "A." : "B."} {ch.label}
+                      </div>
+                      <div className="mt-0.5 text-xs font-semibold text-oat-100">{ch.detail}</div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* ================= PRIORITY 5: MY TURN PRIMARY ACTION CARD ================= */}
+            {!isMyDebt &&
+              !isMyEventChoice &&
+              publicState.phase !== "AUCTION" &&
+              privateState?.isMyTurn && (
+                <section className="rounded-3xl border-2 border-sage-400/70 bg-gradient-to-b from-[#173628] to-[#11261C] p-4 shadow-xl">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-sage-200">
+                        Your Position
+                      </div>
+                      <div className="truncate font-display text-base font-black text-white">
+                        {currentSpace?.name ?? "Sunlit Boulevard"}
+                      </div>
+                    </div>
+                    {publicState.lastDice && (
+                      <span className="shrink-0 rounded-xl bg-black/35 px-3 py-1 font-mono text-sm font-black text-amberwarm-300">
+                        🎲 {publicState.lastDice[0]} + {publicState.lastDice[1]}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* ROLL_OR_JAIL */}
+                  {publicState.phase === "ROLL_OR_JAIL" && privateState.canRoll && (
+                    <div className="space-y-2.5">
+                      {myPlayer.inJail && (
+                        <div className="rounded-2xl border border-terracotta-400/50 bg-terracotta-950/60 px-3 py-2 text-xs font-bold text-terracotta-100">
+                          Cozy Jail (Try {myPlayer.jailTurns + 1}/3) — roll doubles, pay $
+                          {JAIL_BAIL_COST} bail, or use an Escape Pass!
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => sendAction({ type: "ROLL_DICE" })}
+                        className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-sage-500 py-5 font-display text-xl font-black uppercase tracking-wide text-white shadow-lg active:scale-[0.97]"
+                      >
+                        <Dices className="h-6 w-6" />
+                        {myPlayer.inJail ? "ROLL FOR DOUBLES" : "ROLL DICE"}
+                      </button>
+                      {(privateState.canPayBail || privateState.canUseEscapePass) && (
+                        <div className="grid grid-cols-2 gap-2">
+                          {privateState.canPayBail && (
+                            <button
+                              type="button"
+                              onClick={() => sendAction({ type: "PAY_BAIL" })}
+                              className="flex items-center justify-center gap-1.5 rounded-2xl bg-amberwarm-400 py-3.5 font-display text-sm font-black uppercase text-espresso shadow active:scale-[0.98]"
+                            >
+                              <Coins className="h-4 w-4" /> PAY ${JAIL_BAIL_COST} BAIL
+                            </button>
+                          )}
+                          {privateState.canUseEscapePass && (
+                            <button
+                              type="button"
+                              onClick={() => sendAction({ type: "USE_ESCAPE_PASS" })}
+                              className="flex items-center justify-center gap-1.5 rounded-2xl border border-amberwarm-300 bg-white/15 py-3.5 font-display text-sm font-black uppercase text-amberwarm-200 shadow active:scale-[0.98]"
+                            >
+                              <KeyRound className="h-4 w-4" /> USE PASS
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* BUY_OR_AUCTION */}
+                  {publicState.phase === "BUY_OR_AUCTION" &&
+                    landingTile &&
+                    privateState.canDeclineLandingTile && (
+                      <div className="space-y-3">
+                        <div className="overflow-hidden rounded-2xl border-2 border-oat-200 bg-oat-50 text-espresso shadow">
+                          <div
+                            className="flex items-center justify-between px-3.5 py-2.5 text-white"
+                            style={{
+                              backgroundColor: landingTile.district
+                                ? DISTRICT_META[landingTile.district].color
+                                : "#3B2B26",
+                            }}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[10px] font-black uppercase opacity-90">
+                                {landingTile.district
+                                  ? DISTRICT_META[landingTile.district].name
+                                  : landingTile.subtitle ?? "Unowned Deed"}
+                              </div>
+                              <div className="truncate font-display text-lg font-black">
+                                {landingTile.name}
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded-xl bg-black/25 px-3 py-1 font-mono text-lg font-black">
+                              ${landingTile.price}
+                            </span>
+                          </div>
+                          <div className="p-3">
+                            {landingTile.rents ? (
+                              <div className="grid grid-cols-5 gap-1 text-center text-[10px]">
+                                {["Base", "1 Shop", "2", "3", "Hotel"].map((lbl, idx) => (
+                                  <div
+                                    key={lbl}
+                                    className="rounded-lg border border-oat-200 bg-white px-1 py-1.5"
+                                  >
+                                    <div className="text-[9px] font-bold text-espresso-muted">
+                                      {lbl}
+                                    </div>
+                                    <div className="font-mono font-black text-espresso">
+                                      ${landingTile.rents![idx]}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="text-center text-xs font-bold text-espresso-soft">
+                                {landingTile.kind === "tram"
+                                  ? "Rent: $45 (1 Tram) / $110 (Both Trams)"
+                                  : "Rent: 10× Dice (1 Exchange) / 16× Dice (Both)"}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <button
+                            type="button"
+                            disabled={!privateState.canBuyLandingTile}
+                            onClick={() => sendAction({ type: "BUY_PROPERTY" })}
+                            className="flex items-center justify-center gap-2 rounded-2xl bg-sage-500 py-4 font-display text-base font-black uppercase text-white shadow-lg active:scale-[0.98] disabled:bg-white/10 disabled:text-oat-300/45"
+                          >
+                            <Check className="h-5 w-5 stroke-[3]" /> BUY FOR ${landingTile.price}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => sendAction({ type: "START_AUCTION" })}
+                            className="flex items-center justify-center gap-2 rounded-2xl bg-amberwarm-400 py-4 font-display text-base font-black uppercase text-espresso shadow-lg active:scale-[0.98]"
+                          >
+                            <Gavel className="h-5 w-5" /> SEND TO AUCTION
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                  {/* TURN_END_MANAGE */}
+                  {publicState.phase === "TURN_END_MANAGE" && (
+                    <div className="space-y-2">
+                      {privateState.canRoll && publicState.hasExtraRoll ? (
+                        <button
+                          type="button"
+                          onClick={() => sendAction({ type: "ROLL_DICE" })}
+                          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amberwarm-400 py-5 font-display text-xl font-black uppercase text-espresso shadow-lg active:scale-[0.97]"
+                        >
+                          <Sparkles className="h-6 w-6" /> ROLL DOUBLES AGAIN!
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!privateState.canEndTurn}
+                          onClick={() => sendAction({ type: "END_TURN" })}
+                          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amberwarm-400 py-4 font-display text-lg font-black uppercase text-espresso shadow-lg active:scale-[0.97] disabled:opacity-40"
+                        >
+                          <Check className="h-5 w-5 stroke-[3]" /> END TURN
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
+
+            {/* ================= WAITING WATCH BANNER ================= */}
+            {!hasPriorityCard && (
+              <TvWatchBanner
+                title={`${activePlayer?.displayName ?? "Tycoon"}'s Turn`}
+                subtitle="Watch the board on the TV — you can still inspect your deeds or propose a trade below!"
+              />
+            )}
+
+            {/* ================= 2 CLEAN TABS: MY DEEDS & TRADE ================= */}
+            <div className="grid shrink-0 grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-white/[0.06] p-1">
+              <button
+                type="button"
+                onClick={() => setControllerTab("deeds")}
+                className={`rounded-xl py-2.5 font-display text-xs font-black uppercase tracking-wide transition ${
+                  controllerTab === "deeds"
+                    ? "bg-sage-500 text-white shadow"
+                    : "text-oat-200 hover:bg-white/10"
+                }`}
+              >
+                My Deeds ({myOwnedTiles.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setControllerTab("trade")}
+                className={`rounded-xl py-2.5 font-display text-xs font-black uppercase tracking-wide transition ${
+                  controllerTab === "trade"
+                    ? "bg-sage-500 text-white shadow"
+                    : "text-oat-200 hover:bg-white/10"
+                }`}
+              >
+                Trade {publicState.activeTrade ? "• Active" : ""}
+              </button>
+            </div>
+
+            {controllerTab === "deeds" ? (
+              <section className="space-y-2.5">
+                {groupedMyDeeds.length === 0 ? (
+                  <div className="rounded-3xl border border-dashed border-white/20 bg-white/[0.04] p-6 text-center text-xs font-semibold text-oat-300">
+                    No deeds owned yet — roll to buy districts or win auction bargains!
+                  </div>
+                ) : (
+                  groupedMyDeeds.map((group) => (
+                    <div
+                      key={group.key}
+                      className="overflow-hidden rounded-2xl border-2 bg-oat-50 text-espresso shadow"
+                      style={{ borderColor: group.color }}
+                    >
+                      <div
+                        className="flex items-center justify-between px-3 py-1.5 text-xs font-black text-white"
+                        style={{ backgroundColor: group.color }}
+                      >
+                        <span>{group.label}</span>
+                        {group.isComplete && (
+                          <span className="rounded-full bg-amberwarm-400 px-2 py-0.5 text-[9.5px] font-black uppercase text-espresso">
+                            MONOPOLY
+                          </span>
+                        )}
+                      </div>
+                      <div className="divide-y divide-oat-200 p-2">
+                        {group.tiles.map((tile) => {
+                          const st = publicState.tiles[tile.id]!;
+                          const canBuild = buildableSet.has(tile.id);
+                          const canSell = sellableSet.has(tile.id);
+                          const canMort = mortgageableSet.has(tile.id);
+                          const canUnmort = unmortgageableSet.has(tile.id);
+                          const liveRent = computeTileRent(tile.id, publicState.tiles, 7);
+
+                          return (
+                            <div key={tile.id} className="py-2 first:pt-0.5 last:pb-0.5">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="truncate font-display font-black text-espresso">
+                                  {tile.name}
+                                </span>
+                                <div className="flex shrink-0 items-center gap-1.5 text-[11px] font-extrabold">
+                                  {st.mortgaged ? (
+                                    <span className="rounded-md bg-terracotta-100 px-1.5 py-0.5 text-terracotta-700">
+                                      Mortgaged
+                                    </span>
+                                  ) : (
+                                    <span className="text-sage-700">Rent ${liveRent}</span>
+                                  )}
+                                  {st.shops > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 rounded-md bg-amberwarm-100 px-1.5 py-0.5 text-amberwarm-600">
+                                      <Home className="h-3 w-3" />
+                                      {st.shops >= MAX_SHOPS_PER_TILE ? "Hotel" : `×${st.shops}`}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {(canBuild || canSell || canMort || canUnmort) && (
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                  {canBuild && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        sendAction({ type: "BUILD_SHOP", tileId: tile.id })
+                                      }
+                                      className="rounded-xl bg-sage-500 px-3 py-1.5 text-[11px] font-black text-white shadow-sm active:scale-95"
+                                    >
+                                      + Build {st.shops === 3 ? "Hotel" : "Shop"} ($
+                                      {tile.buildCost})
+                                    </button>
+                                  )}
+                                  {canSell && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        sendAction({ type: "SELL_BUILDING", tileId: tile.id })
+                                      }
+                                      className="rounded-xl bg-amberwarm-400 px-3 py-1.5 text-[11px] font-black text-espresso shadow-sm active:scale-95"
+                                    >
+                                      - Sell (+${getBuildingSellValue(tile)})
+                                    </button>
+                                  )}
+                                  {canMort && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        sendAction({
+                                          type: "MORTGAGE_PROPERTY",
+                                          tileId: tile.id,
+                                        })
+                                      }
+                                      className="rounded-xl bg-terracotta-100 px-3 py-1.5 text-[11px] font-black text-terracotta-700 active:scale-95"
+                                    >
+                                      Mortgage (+${tile.mortgageValue})
+                                    </button>
+                                  )}
+                                  {canUnmort && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        sendAction({
+                                          type: "UNMORTGAGE_PROPERTY",
+                                          tileId: tile.id,
+                                        })
+                                      }
+                                      className="rounded-xl bg-sage-100 px-3 py-1.5 text-[11px] font-black text-sage-700 active:scale-95"
+                                    >
+                                      Unmortgage (-${getUnmortgageCost(tile)})
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </section>
+            ) : (
+              /* TRADE TAB — CLEAN LIST-BASED TRADE BUILDER */
+              <section className="rounded-3xl border border-white/15 bg-oat-50 p-3.5 text-espresso shadow-lg">
+                {publicState.activeTrade ? (
+                  <div className="space-y-2 text-xs">
+                    <div className="font-display text-sm font-black text-espresso">
+                      Active Trade:{" "}
+                      {publicState.players.find(
+                        (p) => p.userId === publicState.activeTrade?.fromUserId
+                      )?.displayName ?? "Tycoon"}{" "}
+                      ⇄{" "}
+                      {publicState.players.find(
+                        (p) => p.userId === publicState.activeTrade?.toUserId
+                      )?.displayName ?? "Tycoon"}
+                    </div>
+                    <p className="font-semibold text-espresso-soft">
+                      Waiting for the current trade offer to resolve.
+                    </p>
+                  </div>
+                ) : privateState?.canProposeTrade && activeRivals.length > 0 ? (
+                  <div className="space-y-3 text-xs">
+                    <div>
+                      <div className="mb-1.5 text-[10.5px] font-black uppercase text-espresso-muted">
+                        1. Pick Trading Partner
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {activeRivals.map((r) => (
+                          <button
+                            key={r.userId}
+                            type="button"
+                            onClick={() => {
+                              setTradePartnerId(r.userId);
+                              setRequestTileIds([]);
+                              setRequestCash(0);
+                            }}
+                            className={`rounded-xl px-3 py-2 text-xs font-extrabold transition ${
+                              tradePartnerId === r.userId
+                                ? "bg-espresso text-amberwarm-100 shadow"
+                                : "bg-oat-200 text-espresso"
+                            }`}
+                          >
+                            {r.displayName} (${r.cash})
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Offer Section */}
+                    <div className="rounded-2xl bg-oat-100 p-3">
+                      <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-black uppercase text-espresso-muted">
+                        <span>2. You Offer</span>
+                        <span className="font-mono text-sage-700">Cash: ${offerCash}</span>
+                      </div>
+                      <div className="mb-2 flex flex-wrap gap-1.5">
+                        {[0, 50, 100, 200].map((delta) => (
+                          <button
+                            key={delta}
+                            type="button"
+                            onClick={() =>
+                              setOfferCash(
+                                delta === 0 ? 0 : Math.min(myPlayer.cash, offerCash + delta)
+                              )
+                            }
+                            className="rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-espresso shadow-sm"
+                          >
+                            {delta === 0 ? "Clear" : `+$${delta}`}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {myTradableTiles.length === 0 ? (
+                          <span className="text-[11px] font-semibold text-espresso-muted">
+                            No tradable deeds
+                          </span>
+                        ) : (
+                          myTradableTiles.map((t) => {
+                            const sel = offerTileIds.includes(t.id);
+                            const isMort = Boolean(publicState.tiles[t.id]?.mortgaged);
+                            return (
+                              <button
+                                key={t.id}
+                                type="button"
+                                onClick={() =>
+                                  setOfferTileIds((prev) =>
+                                    sel ? prev.filter((x) => x !== t.id) : [...prev, t.id]
+                                  )
+                                }
+                                className={`rounded-xl border-2 px-2.5 py-1.5 text-[11px] font-extrabold ${
+                                  sel
+                                    ? "border-sage-500 bg-sage-500 text-white"
+                                    : "border-oat-300 bg-white text-espresso"
+                                }`}
+                              >
+                                {t.shortName}
+                                {isMort ? " (Mort)" : ""}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Request Section */}
+                    <div className="rounded-2xl bg-oat-100 p-3">
+                      <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-black uppercase text-espresso-muted">
+                        <span>3. You Request from {partnerPlayer?.displayName ?? "Rival"}</span>
+                        <span className="font-mono text-terracotta-700">
+                          Cash: ${requestCash}
+                        </span>
+                      </div>
+                      <div className="mb-2 flex flex-wrap gap-1.5">
+                        {[0, 50, 100, 200].map((delta) => (
+                          <button
+                            key={delta}
+                            type="button"
+                            onClick={() =>
+                              setRequestCash(
+                                delta === 0
+                                  ? 0
+                                  : Math.min(partnerPlayer?.cash ?? 0, requestCash + delta)
+                              )
+                            }
+                            className="rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-espresso shadow-sm"
+                          >
+                            {delta === 0 ? "Clear" : `+$${delta}`}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {partnerTradableTiles.length === 0 ? (
+                          <span className="text-[11px] font-semibold text-espresso-muted">
+                            Partner has no tradable deeds
+                          </span>
+                        ) : (
+                          partnerTradableTiles.map((t) => {
+                            const sel = requestTileIds.includes(t.id);
+                            const isMort = Boolean(publicState.tiles[t.id]?.mortgaged);
+                            return (
+                              <button
+                                key={t.id}
+                                type="button"
+                                onClick={() =>
+                                  setRequestTileIds((prev) =>
+                                    sel ? prev.filter((x) => x !== t.id) : [...prev, t.id]
+                                  )
+                                }
+                                className={`rounded-xl border-2 px-2.5 py-1.5 text-[11px] font-extrabold ${
+                                  sel
+                                    ? "border-amberwarm-600 bg-amberwarm-400 text-espresso"
+                                    : "border-oat-300 bg-white text-espresso"
+                                }`}
+                              >
+                                {t.shortName}
+                                {isMort ? " (Mort)" : ""}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={
+                        offerCash === 0 &&
+                        offerTileIds.length === 0 &&
+                        requestCash === 0 &&
+                        requestTileIds.length === 0
+                      }
+                      onClick={handleSubmitTrade}
+                      className="w-full rounded-2xl bg-sage-500 py-3.5 font-display text-sm font-black uppercase text-white shadow-lg active:scale-[0.98] disabled:bg-oat-300 disabled:text-espresso-muted"
+                    >
+                      Send Trade Offer
+                    </button>
+                  </div>
+                ) : (
+                  <p className="py-3 text-center text-xs font-bold text-espresso-soft">
+                    Trades can be proposed on your turn before rolling or before ending your turn.
+                  </p>
+                )}
+              </section>
+            )}
+          </div>
+        </TvControllerShell>
+      </>
+    );
+  }
+
   const tradeDesk = (
     <div
       data-tour="gp-trade"
@@ -908,55 +1981,73 @@ export function GrandPromenadeOverlay({
             </button>
           )}
 
-          <button
-            type="button"
-            aria-label="Rules"
-            onClick={onOpenTutorial}
-            title="Rent King Rules"
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-amberwarm-400" />
-            <span className="hidden md:inline short:hidden">Rules</span>
-          </button>
+          {tvMode && isFinished && !showVictoryModal && (
+            <button
+              type="button"
+              onClick={() => setShowVictoryModal(true)}
+              className="rounded-xl bg-amberwarm-400 px-3 py-1 text-xs font-black text-espresso hover:brightness-105"
+            >
+              Show Results
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={toggleSound}
-            title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
-            className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
-          >
-            {soundEnabled ? (
-              <Volume2 className="h-3.5 w-3.5" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5 text-terracotta-100" />
-            )}
-          </button>
+          {!tvMode && (
+            <button
+              type="button"
+              aria-label="Rules"
+              onClick={onOpenTutorial}
+              title="Rent King Rules"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-amberwarm-400" />
+              <span className="hidden md:inline short:hidden">Rules</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setChatOpen((v) => !v)}
-            title="Boulevard Chat"
-            className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-            {unreadChat > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
-                {unreadChat}
-              </span>
-            )}
-          </button>
+          {!tvMode && (
+            <button
+              type="button"
+              onClick={toggleSound}
+              title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
+              className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-terracotta-100" />
+              )}
+            </button>
+          )}
 
-          <VoiceChatDock />
-          <LeaveMatchButton
-            type="button"
-            active={!isSpectator && !isFinished}
-            practice={tutorialMode}
-            onLeave={() => onExitGame({ finished: isFinished })}
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-oat-100/15 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-terracotta-500 short:px-1.5 short:py-0.5"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline short:hidden">Café</span>
-          </LeaveMatchButton>
+          {!tvMode && (
+            <button
+              type="button"
+              onClick={() => setChatOpen((v) => !v)}
+              title="Boulevard Chat"
+              className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              {unreadChat > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
+                  {unreadChat}
+                </span>
+              )}
+            </button>
+          )}
+
+          {!tvMode && <VoiceChatDock />}
+          {!tvMode && (
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && !isFinished}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: isFinished })}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-oat-100/15 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-terracotta-500 short:px-1.5 short:py-0.5"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline short:hidden">Café</span>
+            </LeaveMatchButton>
+          )}
         </div>
       </header>
 
@@ -973,7 +2064,11 @@ export function GrandPromenadeOverlay({
         <section className="flex shrink-0 flex-col items-center justify-center gap-2 lg:min-h-0 lg:flex-1 short:h-full short:w-auto">
           <div
             data-tour="gp-board"
-            className="aspect-square w-full max-w-[380px] sm:max-w-[540px] lg:h-full lg:max-h-[calc(100dvh-84px)] lg:w-auto lg:max-w-full short:h-full short:w-auto short:max-w-[calc(100dvh-56px)]"
+            className={
+              tvMode
+                ? "aspect-square h-full max-h-[calc(100dvh-116px)] w-auto max-w-full"
+                : "aspect-square w-full max-w-[380px] sm:max-w-[540px] lg:h-full lg:max-h-[calc(100dvh-84px)] lg:w-auto lg:max-w-full short:h-full short:w-auto short:max-w-[calc(100dvh-56px)]"
+            }
           >
             <GrandPromenadeBoardSvg
               publicState={publicState}
@@ -986,7 +2081,9 @@ export function GrandPromenadeOverlay({
               }}
             />
           </div>
-          <p className="text-xs font-semibold text-espresso-soft lg:hidden short:hidden">Tap any space to see its details.</p>
+          {!tvMode && (
+            <p className="text-xs font-semibold text-espresso-soft lg:hidden short:hidden">Tap any space to see its details.</p>
+          )}
         </section>
 
         {/* RIGHT COMMAND COLUMN: Actions, Players, Deeds, Trade & Chronicle */}
@@ -1593,6 +2690,7 @@ export function GrandPromenadeOverlay({
           </div>
 
           {/* 3. MY DEEDS & DISTRICT BUILDER */}
+          {!tvMode && (
           <div
             data-tour="gp-deeds"
             className="rounded-3xl border border-oat-300 bg-oat-50 p-3 shadow-sm short:rounded-2xl short:p-2"
@@ -1718,8 +2816,9 @@ export function GrandPromenadeOverlay({
               </div>
             )}
           </div>
+          )}
 
-          {!publicState.activeTrade && tradeDesk}
+          {!tvMode && !publicState.activeTrade && tradeDesk}
 
           {/* 5. BOULEVARD CHRONICLE */}
           <div className="flex min-h-[120px] flex-1 flex-col rounded-3xl border border-oat-300 bg-oat-50 p-3 shadow-sm short:min-h-[90px] short:rounded-2xl short:p-2">
@@ -1772,7 +2871,7 @@ export function GrandPromenadeOverlay({
       </main>
 
       {/* ================= BOULEVARD CHAT DRAWER ================= */}
-      {chatOpen && (
+      {!tvMode && chatOpen && (
         <div className="fixed bottom-3 right-3 z-50 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy">
           <div className="flex items-center justify-between border-b border-oat-200 bg-espresso px-3.5 py-2 text-oat-50">
             <span className="font-display text-xs font-bold">Boulevard Table Chat</span>

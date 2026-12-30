@@ -68,6 +68,7 @@ interface TreasureTrailsOverlayProps {
   gameRoomId: string;
   myUserId: string;
   tutorialMode?: boolean;
+  tvMode?: boolean;
   onExitGame: (info?: { finished?: boolean; notice?: string }) => void;
   onOpenTutorial: () => void;
 }

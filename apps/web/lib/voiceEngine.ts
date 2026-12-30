@@ -4,6 +4,12 @@ import type { Room } from "colyseus.js";
 import { fetchVoiceIceServers, type VoiceTurnProvider } from "./api";
 import { soundEngine } from "./sound";
 
+/**
+ * Built-in WebRTC voice chat is hidden by default until a high-quota TURN relay is desired.
+ * Set `NEXT_PUBLIC_VOICE_CHAT_ENABLED=true` in the web environment to re-enable it everywhere.
+ */
+export const VOICE_CHAT_ENABLED = process.env.NEXT_PUBLIC_VOICE_CHAT_ENABLED === "true";
+
 export interface VoicePeerDTO {
   sessionId: string;
   userId: string;

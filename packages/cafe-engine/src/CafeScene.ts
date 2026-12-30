@@ -61,6 +61,7 @@ export interface SyncedTableSnapshot {
   selectedGameSlug: string;
   hostUserId: string;
   activeGameRoomId: string;
+  hasTvDisplay?: boolean;
   seats: SyncedSeatSnapshot[];
 }
 

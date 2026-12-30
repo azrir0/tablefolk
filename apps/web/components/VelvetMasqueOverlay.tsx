@@ -9,6 +9,7 @@ import { MatchResults, LeaveMatchButton } from "./MatchPanels";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Client as ColyseusClient, type Room } from "colyseus.js";
 import {
+  ArrowLeft,
   BookOpen,
   Bot,
   Check,
@@ -54,11 +55,20 @@ import { GameQuickTour } from "./GameQuickTour";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { buildVelvetMasqueGuide } from "@/lib/guidedTutorials";
 import { VelvetMasqueCardSvg } from "./VelvetMasqueCardSvg";
+import {
+  HoldToPeekCard,
+  TvControllerShell,
+  TvWatchBanner,
+  type ControllerStatusTone,
+} from "./TvControllerShell";
 
 interface VelvetMasqueOverlayProps {
   gameRoomId: string;
   myUserId: string;
   tutorialMode?: boolean;
+  controllerMode?: boolean;
+  tvMode?: boolean;
+  onToggleControllerMode?: () => void;
   onExitGame: (info?: { finished?: boolean; notice?: string }) => void;
   onOpenTutorial: () => void;
 }
@@ -258,6 +268,9 @@ export function VelvetMasqueOverlay({
   gameRoomId,
   myUserId,
   tutorialMode = false,
+  controllerMode = false,
+  tvMode = false,
+  onToggleControllerMode,
   onExitGame,
   onOpenTutorial,
 }: VelvetMasqueOverlayProps) {
@@ -285,6 +298,12 @@ export function VelvetMasqueOverlay({
   const [announcement, setAnnouncement] = useState<MasqueId | null>(null);
   const [actionMode, setActionMode] = useState<"announce" | "swap">("announce");
   const [jesterFirstSlot, setJesterFirstSlot] = useState<MasqueSlotRef | null>(null);
+  const [controllerView, setControllerView] = useState<"menu" | "swap" | "claim">("menu");
+  const [rememberedMyMask, setRememberedMyMask] = useState<{
+    maskId: MasqueId;
+    note: string;
+    turnNumber: number;
+  } | null>(null);
 
   // Timed theatrical visuals
   const [activePeek, setActivePeek] = useState<{
@@ -605,6 +624,7 @@ export function VelvetMasqueOverlay({
                 lastSeenSwapTurnRef.current = 0;
                 setActivePeek(null);
                 setPrivateSwapNote(null);
+                setRememberedMyMask(null);
               }
               prevSessionIdRef.current = payload.sessionId;
             }
@@ -845,6 +865,8 @@ export function VelvetMasqueOverlay({
       pub.phase !== "IN_PROGRESS" ||
       isSpectator ||
       tutorialMode ||
+      controllerMode ||
+      tvMode ||
       pub.step === "CURTAIN_CALL"
     ) {
       return;
@@ -854,7 +876,7 @@ export function VelvetMasqueOverlay({
       const t = window.setTimeout(() => setShowQuickTour(true), 450);
       return () => window.clearTimeout(t);
     }
-  }, [pub, isSpectator, tutorialMode]);
+  }, [pub, isSpectator, tutorialMode, controllerMode, tvMode]);
 
   const isOpeningSwapOnly = Boolean(
     pub && pub.step === "CHOOSE_ACTION" && pub.turnNumber <= OPENING_SWAP_ONLY_TURNS
@@ -893,6 +915,49 @@ export function VelvetMasqueOverlay({
   useEffect(() => {
     setAnnouncement(null);
   }, [actionMode, pub?.step, pub?.turnNumber]);
+
+  // Reset Phone Controller action sub-view when turn/step changes
+  useEffect(() => {
+    setControllerView(isOpeningSwapOnly ? "swap" : "menu");
+  }, [isOpeningSwapOnly, pub?.step, pub?.turnNumber, isMyChooseAction]);
+
+  // Track player's own last legitimately seen Mask for Hold-to-Peek memory card
+  useEffect(() => {
+    if (pub?.step === "CURTAIN_CALL" && myPublic?.revealedMask) {
+      setRememberedMyMask({
+        maskId: myPublic.revealedMask,
+        note: "Starting Mask (Curtain Call)",
+        turnNumber: 0,
+      });
+    }
+  }, [pub?.step, myPublic?.revealedMask]);
+
+  useEffect(() => {
+    const pk = priv?.latestPeek;
+    if (!pk) return;
+    if (pk.slot.kind === "PLAYER" && pk.slot.userId === myUserId) {
+      setRememberedMyMask({
+        maskId: pk.maskId,
+        note: `Peeked on Turn ${pk.turnNumber}`,
+        turnNumber: pk.turnNumber,
+      });
+    }
+  }, [priv?.latestPeek, myUserId]);
+
+  useEffect(() => {
+    const sd = pub?.lastShowdown;
+    if (!sd?.wasChallenged) return;
+    const mine = sd.revealed.find((r) => r.userId === myUserId);
+    if (!mine) return;
+    setRememberedMyMask((prev) => {
+      if (prev && prev.turnNumber > sd.turnNumber) return prev;
+      return {
+        maskId: mine.actualMaskId,
+        note: `Revealed in Showdown (Turn ${sd.turnNumber})`,
+        turnNumber: sd.turnNumber,
+      };
+    });
+  }, [pub?.lastShowdown, myUserId]);
 
   function sendAction(action: VelvetMasqueAction) {
     setAnnouncement(null);
@@ -1034,6 +1099,770 @@ export function VelvetMasqueOverlay({
                 ? `Your Turn · ${secondsLeft}s`
                 : `${nameOf(pub.activePlayerId)} · ${secondsLeft}s`;
 
+  // =========================================================================
+  // JACKBOX PHONE CONTROLLER MODE (Mask Swap — Bluffing & Secret Peek Pad)
+  // =========================================================================
+  if (controllerMode && !isSpectator && pub.phase !== "COMPLETED") {
+    let statusText = `${nameOf(pub.activePlayerId)}'s Turn`;
+    let statusTone: ControllerStatusTone = "waiting";
+    if (needsMyChallengeResponse && pub.pendingClaim) {
+      statusText = `${nameOf(pub.pendingClaim.announcerId)} claims ${MASQUE_DEFINITIONS[pub.pendingClaim.maskId].name}!`;
+      statusTone = "urgent";
+    } else if (isMyCloakChoice) {
+      statusText = "Under the Cloak · Swap or Bluff!";
+      statusTone = "urgent";
+    } else if (isMyPowerChoice && pub.pendingPower) {
+      statusText = `Use ${MASQUE_DEFINITIONS[pub.pendingPower.maskId].name} Power!`;
+      statusTone = "active";
+    } else if (isMyChooseAction) {
+      statusText = isOpeningSwapOnly
+        ? `Your Turn · Opening Swap (${pub.turnNumber}/${OPENING_SWAP_ONLY_TURNS})`
+        : "Your Turn · Choose an Action";
+      statusTone = "active";
+    } else if (pub.step === "CURTAIN_CALL") {
+      statusText = "Curtain Call · Memorize Masks!";
+      statusTone = "active";
+    } else if (pub.step === "CHALLENGE_WINDOW" && pub.pendingClaim) {
+      statusText = `${nameOf(pub.pendingClaim.announcerId)} claimed ${MASQUE_DEFINITIONS[pub.pendingClaim.maskId].name}`;
+      statusTone = "waiting";
+    }
+
+    const otherPlayers = pub.players.filter((p) => p.userId !== myUserId);
+    const stageSlots: MasqueSlotRef[] = Array.from({ length: pub.stageCount }, (_, stageIndex) => ({
+      kind: "STAGE" as const,
+      stageIndex,
+    }));
+    const lastOtherPeek =
+      priv?.latestPeek &&
+      !(priv.latestPeek.slot.kind === "PLAYER" && priv.latestPeek.slot.userId === myUserId)
+        ? priv.latestPeek
+        : null;
+    const myMaskMayHaveChanged =
+      Boolean(rememberedMyMask) &&
+      Boolean(myPublic) &&
+      (myPublic?.juggledTurn ?? 0) > (rememberedMyMask?.turnNumber ?? 0);
+
+    const controllerFooter =
+      pub.step === "CURTAIN_CALL" ? (
+        <button
+          type="button"
+          disabled={pub.curtainReadyIds.includes(myUserId)}
+          onClick={() => {
+            soundEngine.playOrderClaim();
+            sendAction({ type: "CURTAIN_READY" });
+          }}
+          className={`flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-4 font-display text-lg font-black uppercase tracking-wide shadow-lg transition active:scale-[0.98] ${
+            pub.curtainReadyIds.includes(myUserId)
+              ? "bg-white/10 text-oat-300"
+              : "bg-sage-500 text-white hover:bg-sage-600"
+          }`}
+        >
+          <Check className="h-5 w-5" />
+          {pub.curtainReadyIds.includes(myUserId)
+            ? "Ready ✓ — Waiting for Table..."
+            : "I Memorized My Mask!"}
+        </button>
+      ) : isMyChooseAction && !isOpeningSwapOnly && controllerView === "claim" && announcement ? (
+        <div className="space-y-2">
+          <div className="rounded-xl bg-white/10 px-3 py-2 text-center text-xs font-semibold text-oat-100">
+            <strong className="text-amberwarm-300">
+              {MASQUE_DEFINITIONS[announcement].name}:
+            </strong>{" "}
+            {MASQUE_DEFINITIONS[announcement].fullPower}
+          </div>
+          <button
+            type="button"
+            onClick={() => sendAction({ type: "ANNOUNCE_MASK", maskId: announcement })}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amberwarm-400 px-5 py-4 font-display text-lg font-black uppercase tracking-wide text-espresso shadow-lg transition active:scale-[0.98]"
+          >
+            <Sparkles className="h-5 w-5" />
+            CLAIM {MASQUE_DEFINITIONS[announcement].name.toUpperCase()}!
+          </button>
+        </div>
+      ) : undefined;
+
+    return (
+      <TvControllerShell
+        gameTitle="Mask Swap"
+        accent="plum"
+        statusText={statusText}
+        statusTone={statusTone}
+        timerText={`${secondsLeft}s`}
+        headerMeta={
+          <span className="inline-flex items-center gap-1 rounded-lg bg-amberwarm-400/20 px-2 py-0.5 text-[11px] font-black text-amberwarm-300">
+            <GameIcon name="coin-gold" className="h-3.5 w-3.5" />
+            {myPublic?.coins ?? 0}/{pub.config.targetCoins}g
+          </span>
+        }
+        onToggleFullView={onToggleControllerMode}
+        onOpenTutorial={onOpenTutorial}
+        leaveNode={
+          <LeaveMatchButton
+            type="button"
+            active={!isSpectator}
+            practice={tutorialMode}
+            onLeave={() => onExitGame({ finished: false })}
+            className="inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/10 p-1.5 text-oat-100 hover:bg-rose-600/85"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+          </LeaveMatchButton>
+        }
+        footer={controllerFooter}
+      >
+        {/* Reconnect / Error / Auto-Pass Notifications */}
+        {(connState === "reconnecting" || connState === "error") && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl border border-amberwarm-400 bg-espresso px-3.5 py-2 text-xs font-bold text-oat-50 shadow-lg">
+            <span className="inline-flex items-center gap-2">
+              <RefreshCw
+                className={`h-3.5 w-3.5 text-amberwarm-400 ${
+                  connState === "reconnecting" ? "animate-spin" : ""
+                }`}
+              />
+              {connState === "reconnecting" ? "Reconnecting..." : "Disconnected"}
+            </span>
+            <button
+              type="button"
+              onClick={() => manualReconnectRef.current?.()}
+              className="rounded-xl bg-amberwarm-400 px-3 py-1 text-[11px] font-black text-espresso"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {errorToast && (
+          <div className="mb-2 rounded-2xl bg-terracotta-500 px-3.5 py-2 text-center text-xs font-extrabold text-white shadow">
+            {errorToast}
+          </div>
+        )}
+
+        {myPublic?.autoPass && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-amberwarm-400 px-3.5 py-2 text-xs font-extrabold text-espresso shadow">
+            <span>Auto-Pass Active</span>
+            <button
+              type="button"
+              onClick={() => roomRef.current?.send("game.imBack")}
+              className="rounded-xl bg-espresso px-3 py-1 text-oat-50"
+            >
+              I&apos;m Back!
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-1 flex-col gap-3">
+          {/* Compact Top Status Bar: Coins + Fine Box + Hold-to-Peek Memory */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-purple-300/25 bg-[#2a1333]/80 px-3.5 py-2 text-xs font-extrabold">
+              <span className="inline-flex items-center gap-1.5 text-amberwarm-300">
+                <GameIcon name="coin-gold" className="h-4 w-4" />
+                <span>
+                  Coins: <strong className="text-white">{myPublic?.coins ?? 0}</strong> /{" "}
+                  {pub.config.targetCoins}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1 text-oat-200">
+                <Scale className="h-3.5 w-3.5 text-amberwarm-300" />
+                Fine Box: <strong className="text-amberwarm-300">{pub.fineBox}g</strong>
+              </span>
+              <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-black text-purple-200">
+                T{pub.turnNumber}
+              </span>
+            </div>
+
+            {pub.step !== "CURTAIN_CALL" && (
+              <HoldToPeekCard
+                label="Hold to Peek Mask Memory"
+                sublabel={
+                  myMaskMayHaveChanged
+                    ? "Your card was juggled — hold to check last memory"
+                    : "Last known mask & Patron peeks — release to hide"
+                }
+                tone="plum"
+                revealedTitle={
+                  rememberedMyMask
+                    ? `Last Known: ${MASQUE_DEFINITIONS[rememberedMyMask.maskId].name}`
+                    : "No Mask Peeked Yet"
+                }
+                revealedBody={
+                  <div className="space-y-2 pt-1">
+                    {rememberedMyMask ? (
+                      <>
+                        <div className="flex items-center gap-2.5">
+                          <GameIcon
+                            name={masqueToIconName(rememberedMyMask.maskId)}
+                            className="h-8 w-8 shrink-0"
+                          />
+                          <div>
+                            <div className="text-xs font-bold text-purple-100">
+                              {MASQUE_DEFINITIONS[rememberedMyMask.maskId].fullPower}
+                            </div>
+                            <div className="text-[10px] font-bold text-purple-300">
+                              {rememberedMyMask.note}
+                            </div>
+                          </div>
+                        </div>
+                        {myMaskMayHaveChanged && (
+                          <div className="rounded-xl border border-amberwarm-400/50 bg-amberwarm-400/20 px-2.5 py-1.5 text-[11px] font-extrabold text-amberwarm-200">
+                            Heads up: Your mask went under the cloak on Turn {myPublic?.juggledTurn} — it may have changed!
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-xs text-purple-200">
+                        Use Peek on your turn to secretly check your current mask!
+                      </p>
+                    )}
+
+                    {lastOtherPeek && (
+                      <div className="rounded-xl bg-black/30 px-2.5 py-1.5 text-[11px] font-bold text-oat-100">
+                        Last Patron Peek (T{lastOtherPeek.turnNumber}):{" "}
+                        <strong className="text-amberwarm-300">
+                          {describeSlot(lastOtherPeek.slot, nameOf)}
+                        </strong>{" "}
+                        was{" "}
+                        <strong className="text-white">
+                          {MASQUE_DEFINITIONS[lastOtherPeek.maskId].name}
+                        </strong>
+                      </div>
+                    )}
+                  </div>
+                }
+              />
+            )}
+          </div>
+
+          {/* Private Swap Confirmation Pill */}
+          {privateSwapNote && (
+            <div className="rounded-2xl border border-amberwarm-400/60 bg-amberwarm-400/15 px-3.5 py-2 text-center text-xs font-extrabold text-amberwarm-200">
+              {privateSwapNote}
+            </div>
+          )}
+
+          {/* ACTIVE PEEK REVEAL CARD (Only you can see this!) */}
+          {activePeek && (
+            <div className="flex flex-col items-center gap-3 rounded-3xl border-2 border-amberwarm-400 bg-gradient-to-b from-[#3d1730] to-[#230c1c] p-5 text-center shadow-2xl">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amberwarm-400 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-espresso">
+                <Eye className="h-3.5 w-3.5" /> Only you can see this!
+              </span>
+              <div className="text-xs font-extrabold uppercase tracking-wider text-purple-200">
+                {activePeek.slot.kind === "PLAYER" && activePeek.slot.userId === myUserId
+                  ? "Your Secret Mask"
+                  : `Patron Peek · ${describeSlot(activePeek.slot, nameOf)}`}
+              </div>
+              <div className="h-44 w-32">
+                <VelvetMasqueCardSvg maskId={activePeek.maskId} highlight="gold" />
+              </div>
+              <div>
+                <h3 className="font-display text-2xl font-bold text-white">
+                  {MASQUE_DEFINITIONS[activePeek.maskId].name}
+                </h3>
+                <p className="mt-1 max-w-xs text-xs font-semibold text-oat-200">
+                  {MASQUE_DEFINITIONS[activePeek.maskId].fullPower}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePeek(null)}
+                className="w-full max-w-xs rounded-2xl bg-amberwarm-400 px-4 py-3 font-display text-sm font-black uppercase tracking-wide text-espresso active:scale-95"
+              >
+                Got It — Hide Card
+              </button>
+            </div>
+          )}
+
+          {/* STEP 0: CURTAIN CALL */}
+          {!activePeek && pub.step === "CURTAIN_CALL" && (
+            <div className="my-auto flex flex-col items-center gap-3 rounded-3xl border border-amberwarm-400/40 bg-white/[0.06] p-5 text-center">
+              <span className="rounded-full bg-amberwarm-400/20 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-amberwarm-300">
+                Your Starting Mask
+              </span>
+              {myPublic?.revealedMask && (
+                <>
+                  <div className="h-44 w-32">
+                    <VelvetMasqueCardSvg maskId={myPublic.revealedMask} highlight="gold" />
+                  </div>
+                  <h2 className="font-display text-2xl font-bold text-white">
+                    {MASQUE_DEFINITIONS[myPublic.revealedMask].name}
+                  </h2>
+                  <p className="max-w-xs text-xs font-semibold text-oat-200">
+                    {MASQUE_DEFINITIONS[myPublic.revealedMask].fullPower}
+                  </p>
+                </>
+              )}
+              <p className="text-[11px] font-bold text-purple-200">
+                Also study everyone else&apos;s masks on the TV before the curtain closes ({secondsLeft}s)!
+              </p>
+            </div>
+          )}
+
+          {/* STEP 1: CHALLENGE WINDOW (Urgent Jackbox Challenge Pad!) */}
+          {!activePeek && pub.step === "CHALLENGE_WINDOW" && pub.pendingClaim && (
+            <div className="flex flex-1 flex-col gap-3">
+              <div className="rounded-3xl border-2 border-amberwarm-400 bg-gradient-to-b from-[#4a1829] to-[#2d0e1a] p-4 text-center shadow-lg">
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amberwarm-400/20">
+                  <GameIcon
+                    name={masqueToIconName(pub.pendingClaim.maskId)}
+                    className="h-10 w-10"
+                  />
+                </div>
+                <h2 className="mt-2 font-display text-2xl font-bold text-white">
+                  {nameOf(pub.pendingClaim.announcerId)} claims{" "}
+                  <span className="text-amberwarm-300">
+                    {MASQUE_DEFINITIONS[pub.pendingClaim.maskId].name}!
+                  </span>
+                </h2>
+                <p className="mt-1 text-xs font-semibold text-oat-200">
+                  {MASQUE_DEFINITIONS[pub.pendingClaim.maskId].fullPower}
+                </p>
+              </div>
+
+              {needsMyChallengeResponse ? (
+                <div className="grid flex-1 grid-cols-1 gap-3">
+                  <button
+                    type="button"
+                    disabled={(myPublic?.coins ?? 0) <= 0}
+                    onClick={() =>
+                      sendAction({ type: "RESPOND_CHALLENGE", decision: "CHALLENGE" })
+                    }
+                    className="flex min-h-[112px] flex-col items-center justify-center gap-1.5 rounded-3xl border-2 border-rose-300/70 bg-gradient-to-br from-terracotta-500 to-rose-700 px-5 py-5 text-white shadow-xl transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Swords className="h-9 w-9" />
+                    <span className="font-display text-xl font-black uppercase tracking-wide">
+                      CHALLENGE! (&ldquo;I AM THAT MASK!&rdquo;)
+                    </span>
+                    <span className="text-xs font-bold text-rose-100">
+                      {(myPublic?.coins ?? 0) <= 0
+                        ? "Need at least 1 Gold to challenge"
+                        : `Flip cards — winner triggers ${MASQUE_DEFINITIONS[pub.pendingClaim.maskId].name}, losers pay 1g`}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playVoteCast();
+                      sendAction({ type: "RESPOND_CHALLENGE", decision: "PASS" });
+                    }}
+                    className="flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-3xl border-2 border-white/20 bg-white/10 px-5 py-5 text-oat-50 shadow-md transition active:scale-[0.98] hover:bg-white/15"
+                  >
+                    <Check className="h-8 w-8 text-sage-300" />
+                    <span className="font-display text-xl font-black uppercase tracking-wide">
+                      PASS
+                    </span>
+                    <span className="text-xs font-bold text-oat-300">Let the claim slide</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="my-auto">
+                  <TvWatchBanner
+                    title={
+                      pub.pendingClaim.announcerId === myUserId
+                        ? "Waiting for Challengers..."
+                        : myChallengeDecision === "CHALLENGE"
+                          ? "Challenge Locked! ⚔️"
+                          : "Passed ✓"
+                    }
+                    subtitle="Watch the TV for the Masquerade Showdown!"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 2: UNDER THE VELVET CLOAK (My Swap vs Bluff Decision!) */}
+          {!activePeek && isMyCloakChoice && pub.pendingSwap && (
+            <div className="flex flex-1 flex-col gap-3">
+              <div className="rounded-3xl border-2 border-amberwarm-400/70 bg-amberwarm-400/15 p-4 text-center">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-amberwarm-400/20 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-amberwarm-300">
+                  <Shuffle className="h-3.5 w-3.5" /> Under the Velvet Cloak
+                </div>
+                <h2 className="mt-1.5 font-display text-xl font-bold text-white">
+                  {describeSlot(pub.pendingSwap.slotA, nameOf)} ↔{" "}
+                  {describeSlot(pub.pendingSwap.slotB, nameOf)}
+                </h2>
+                <p className="mt-1 text-xs font-semibold text-oat-200">
+                  Only YOU know whether you actually swapped them!
+                </p>
+              </div>
+
+              <div className="grid flex-1 grid-cols-1 gap-3">
+                <button
+                  type="button"
+                  onClick={() => sendAction({ type: "COMMIT_SWAP", actuallySwap: true })}
+                  className="flex min-h-[112px] flex-col items-center justify-center gap-1.5 rounded-3xl border-2 border-amberwarm-300 bg-gradient-to-br from-amberwarm-400 to-amber-500 px-5 py-5 text-espresso shadow-xl transition active:scale-[0.98]"
+                >
+                  <Shuffle className="h-9 w-9" />
+                  <span className="font-display text-2xl font-black uppercase tracking-wide">
+                    SWAP CARDS
+                  </span>
+                  <span className="text-xs font-extrabold text-espresso/80">
+                    Secretly exchange these two masks
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => sendAction({ type: "COMMIT_SWAP", actuallySwap: false })}
+                  className="flex min-h-[112px] flex-col items-center justify-center gap-1.5 rounded-3xl border-2 border-purple-300/40 bg-gradient-to-br from-[#4d235e] to-[#2e133b] px-5 py-5 text-white shadow-xl transition active:scale-[0.98]"
+                >
+                  <GameIcon name="game-masque" className="h-9 w-9" />
+                  <span className="font-display text-2xl font-black uppercase tracking-wide">
+                    BLUFF (DON&apos;T SWAP)
+                  </span>
+                  <span className="text-xs font-bold text-purple-200">
+                    Fake the juggle — keep both masks where they are!
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3: MASK POWER TARGET PICKER (Patron / Illusionist / Jester / Taxmaster) */}
+          {!activePeek && isMyPowerChoice && pub.pendingPower && (
+            <div className="flex flex-1 flex-col gap-3">
+              <div className="rounded-3xl border-2 border-amberwarm-400/60 bg-amberwarm-400/15 p-3.5 text-center">
+                <div className="inline-flex items-center gap-2 font-display text-lg font-bold text-amberwarm-200">
+                  <GameIcon
+                    name={masqueToIconName(pub.pendingPower.maskId)}
+                    className="h-6 w-6"
+                  />
+                  {MASQUE_DEFINITIONS[pub.pendingPower.maskId].name} Power!
+                </div>
+                <p className="mt-1 text-xs font-semibold text-oat-200">
+                  {pub.pendingPower.maskId === "patron" &&
+                    "Tap any rival or Stage mask to secretly peek at it!"}
+                  {pub.pendingPower.maskId === "illusionist" &&
+                    "Tap any rival to swap Gold totals (capped at ±4 Gold)!"}
+                  {pub.pendingPower.maskId === "jester" &&
+                    `Tap TWO other masks to juggle under the cloak (${jesterFirstSlot ? "1/2" : "0/2"} selected)!`}
+                  {pub.pendingPower.maskId === "taxmaster" &&
+                    "Tie-break! Pick a richest rival to tax +2 Gold!"}
+                </p>
+                {pub.pendingPower.maskId === "jester" && jesterFirstSlot && (
+                  <button
+                    type="button"
+                    onClick={() => setJesterFirstSlot(null)}
+                    className="mt-2 rounded-xl bg-white/15 px-3 py-1 text-xs font-extrabold text-white"
+                  >
+                    Clear 1st Pick ({describeSlot(jesterFirstSlot, nameOf)})
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                {(pub.pendingPower.maskId === "taxmaster"
+                  ? otherPlayers.filter((p) =>
+                      pub.pendingPower?.eligibleTargetUserIds?.includes(p.userId)
+                    )
+                  : otherPlayers
+                ).map((p) => {
+                  const slot: MasqueSlotRef = { kind: "PLAYER", userId: p.userId };
+                  const pColor = getPlayerColorMeta(p.color ?? p.seatIndex);
+                  const isFirst = Boolean(jesterFirstSlot && slotsEqual(jesterFirstSlot, slot));
+                  return (
+                    <button
+                      key={p.userId}
+                      type="button"
+                      onClick={() => handleSlotTap(slot)}
+                      className={`flex min-h-[78px] flex-col justify-between rounded-2xl border-2 p-3 text-left transition active:scale-[0.97] ${
+                        isFirst
+                          ? "border-amberwarm-400 bg-amberwarm-400/25 text-white ring-2 ring-amberwarm-400/50"
+                          : "border-white/15 bg-white/[0.07] text-white hover:bg-white/[0.14]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="h-3.5 w-3.5 shrink-0 rounded-full border border-white"
+                          style={{ backgroundColor: pColor.hex }}
+                        />
+                        <span className="truncate font-display text-sm font-bold">
+                          {p.displayName}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-xs font-extrabold text-amberwarm-300">
+                        <span className="inline-flex items-center gap-1">
+                          <GameIcon name="coin-gold" className="h-3.5 w-3.5" />
+                          {p.coins}g
+                        </span>
+                        {isFirst && (
+                          <span className="rounded-full bg-amberwarm-400 px-2 py-0.5 text-[10px] font-black text-espresso">
+                            1st Pick
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+
+                {(pub.pendingPower.maskId === "patron" ||
+                  pub.pendingPower.maskId === "jester") &&
+                  stageSlots.map((slot) => {
+                    const idx = slot.kind === "STAGE" ? slot.stageIndex : 0;
+                    const isFirst = Boolean(jesterFirstSlot && slotsEqual(jesterFirstSlot, slot));
+                    return (
+                      <button
+                        key={`stage_${idx}`}
+                        type="button"
+                        onClick={() => handleSlotTap(slot)}
+                        className={`flex min-h-[78px] flex-col justify-between rounded-2xl border-2 p-3 text-left transition active:scale-[0.97] ${
+                          isFirst
+                            ? "border-amberwarm-400 bg-amberwarm-400/25 text-white ring-2 ring-amberwarm-400/50"
+                            : "border-purple-300/35 bg-purple-950/50 text-purple-100 hover:bg-purple-900/60"
+                        }`}
+                      >
+                        <div className="font-display text-sm font-bold text-white">
+                          Stage Mask #{idx + 1}
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] font-bold text-purple-200">
+                          <span>Center Velvet Stage</span>
+                          {isFirst && (
+                            <span className="rounded-full bg-amberwarm-400 px-2 py-0.5 text-[10px] font-black text-espresso">
+                              1st Pick
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 4: MY TURN — CHOOSE MAIN ACTION */}
+          {!activePeek && isMyChooseAction && (
+            <div className="flex flex-1 flex-col gap-3">
+              {!isOpeningSwapOnly && controllerView === "menu" ? (
+                <div className="grid flex-1 grid-cols-1 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => sendAction({ type: "PEEK_SELF" })}
+                    className="flex min-h-[96px] items-center gap-4 rounded-3xl border-2 border-sage-400/60 bg-gradient-to-r from-[#174230] to-[#1e543d] px-5 py-4 text-left text-white shadow-lg transition active:scale-[0.98]"
+                  >
+                    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-sage-500 text-white shadow">
+                      <Eye className="h-7 w-7" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-display text-xl font-black uppercase tracking-wide">
+                        PEEK AT MY MASK
+                      </div>
+                      <p className="mt-0.5 text-xs font-semibold text-sage-100">
+                        Secretly look at your own card on your phone
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playBrushClick();
+                      setControllerView("swap");
+                    }}
+                    className="flex min-h-[96px] items-center gap-4 rounded-3xl border-2 border-amberwarm-400/70 bg-gradient-to-r from-[#573610] to-[#734814] px-5 py-4 text-left text-white shadow-lg transition active:scale-[0.98]"
+                  >
+                    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-amberwarm-400 text-espresso shadow">
+                      <Shuffle className="h-7 w-7" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-display text-xl font-black uppercase tracking-wide">
+                        SWAP (OR BLUFF)
+                      </div>
+                      <p className="mt-0.5 text-xs font-semibold text-amberwarm-100">
+                        Take a rival or Stage card under the Velvet Cloak
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playBrushClick();
+                      setAnnouncement(null);
+                      setControllerView("claim");
+                    }}
+                    className="flex min-h-[96px] items-center gap-4 rounded-3xl border-2 border-purple-300/60 bg-gradient-to-r from-[#4b1d5e] to-[#63247d] px-5 py-4 text-left text-white shadow-lg transition active:scale-[0.98]"
+                  >
+                    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-purple-400 text-espresso shadow">
+                      <Sparkles className="h-7 w-7" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-display text-xl font-black uppercase tracking-wide">
+                        CLAIM A MASK
+                      </div>
+                      <p className="mt-0.5 text-xs font-semibold text-purple-100">
+                        Announce any Mask &amp; trigger its power (bluff or truth!)
+                      </p>
+                    </div>
+                  </button>
+                </div>
+              ) : isOpeningSwapOnly || controllerView === "swap" ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    {!isOpeningSwapOnly && (
+                      <button
+                        type="button"
+                        onClick={() => setControllerView("menu")}
+                        className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-extrabold text-oat-100"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" /> Back
+                      </button>
+                    )}
+                    <div className="flex-1 text-center font-display text-sm font-bold text-amberwarm-200">
+                      {isOpeningSwapOnly
+                        ? `Opening Shuffle (${pub.turnNumber}/${OPENING_SWAP_ONLY_TURNS}): Pick who to juggle!`
+                        : "Pick a Player or Stage Card to Juggle"}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {otherPlayers.map((p) => {
+                      const pColor = getPlayerColorMeta(p.color ?? p.seatIndex);
+                      return (
+                        <button
+                          key={p.userId}
+                          type="button"
+                          onClick={() =>
+                            sendAction({
+                              type: "INITIATE_SWAP",
+                              target: { kind: "PLAYER", userId: p.userId },
+                            })
+                          }
+                          className="flex min-h-[78px] flex-col justify-between rounded-2xl border-2 border-amberwarm-400/35 bg-white/[0.07] p-3 text-left text-white transition active:scale-[0.97] hover:border-amberwarm-400 hover:bg-amberwarm-400/15"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="h-3.5 w-3.5 shrink-0 rounded-full border border-white"
+                              style={{ backgroundColor: pColor.hex }}
+                            />
+                            <span className="truncate font-display text-sm font-bold">
+                              {p.displayName}
+                            </span>
+                          </div>
+                          <div className="mt-1 inline-flex items-center gap-1 text-xs font-extrabold text-amberwarm-300">
+                            <GameIcon name="coin-gold" className="h-3.5 w-3.5" />
+                            {p.coins} Gold
+                          </div>
+                        </button>
+                      );
+                    })}
+
+                    {stageSlots.map((slot) => {
+                      const idx = slot.kind === "STAGE" ? slot.stageIndex : 0;
+                      return (
+                        <button
+                          key={`swap_stage_${idx}`}
+                          type="button"
+                          onClick={() => sendAction({ type: "INITIATE_SWAP", target: slot })}
+                          className="flex min-h-[78px] flex-col justify-between rounded-2xl border-2 border-purple-300/40 bg-purple-950/50 p-3 text-left text-white transition active:scale-[0.97] hover:border-amberwarm-400"
+                        >
+                          <div className="font-display text-sm font-bold">
+                            Stage Mask #{idx + 1}
+                          </div>
+                          <div className="text-[11px] font-bold text-purple-200">
+                            Center Velvet Stage
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnnouncement(null);
+                        setControllerView("menu");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-extrabold text-oat-100"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" /> Back
+                    </button>
+                    <div className="flex-1 text-center font-display text-sm font-bold text-purple-200">
+                      Tap a Mask to Claim Its Power
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {pub.roster.map((mId) => {
+                      const def = MASQUE_DEFINITIONS[mId];
+                      const selected = announcement === mId;
+                      return (
+                        <button
+                          key={mId}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => {
+                            soundEngine.playCardFlip();
+                            setAnnouncement((cur) => (cur === mId ? null : mId));
+                          }}
+                          className={`flex flex-col justify-between gap-1.5 rounded-2xl border-2 p-3 text-left transition active:scale-[0.97] ${
+                            selected
+                              ? "border-amberwarm-400 bg-amberwarm-400/20 text-white shadow-[0_0_16px_rgba(242,183,73,0.3)]"
+                              : "border-white/15 bg-white/[0.06] text-oat-100 hover:bg-white/[0.11]"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <GameIcon
+                              name={masqueToIconName(mId)}
+                              className="h-7 w-7 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate font-display text-sm font-bold text-white">
+                                {def.name}
+                              </div>
+                              <div className="truncate text-[10px] font-black text-amberwarm-300">
+                                {def.shortPower}
+                              </div>
+                            </div>
+                          </div>
+                          <p className="line-clamp-2 text-[10.5px] font-semibold leading-snug text-oat-300">
+                            {def.fullPower}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* STEP 5: WAITING FOR ANOTHER PLAYER */}
+          {!activePeek &&
+            pub.step !== "CURTAIN_CALL" &&
+            pub.step !== "CHALLENGE_WINDOW" &&
+            !isMyCloakChoice &&
+            !isMyPowerChoice &&
+            !isMyChooseAction && (
+              <div className="my-auto flex flex-col gap-3">
+                <TvWatchBanner
+                  title={
+                    pub.step === "RESOLVE_SWAP" && pub.pendingSwap
+                      ? `${nameOf(pub.pendingSwap.actorId)} is Under the Cloak`
+                      : pub.step === "RESOLVE_POWER" && pub.pendingPower
+                        ? `${nameOf(pub.pendingPower.executorId)} · ${MASQUE_DEFINITIONS[pub.pendingPower.maskId].name}`
+                        : `${nameOf(pub.activePlayerId)}'s Turn`
+                  }
+                  subtitle="Watch the masquerade circle on the TV!"
+                />
+                {pub.lastShowdown?.wasChallenged && (
+                  <div className="rounded-2xl border border-amberwarm-400/35 bg-white/[0.05] px-3.5 py-2.5 text-center text-xs font-bold text-oat-200">
+                    Last Showdown ({MASQUE_DEFINITIONS[pub.lastShowdown.announcedMaskId].name}):{" "}
+                    <strong className="text-amberwarm-300">
+                      {pub.lastShowdown.winnerId
+                        ? `${nameOf(pub.lastShowdown.winnerId)} held the true Mask!`
+                        : "Nobody held it — all paid 1g fine!"}
+                    </strong>
+                  </div>
+                )}
+              </div>
+            )}
+        </div>
+      </TvControllerShell>
+    );
+  }
+
   const gridColsClass =
     pub.players.length <= 3
       ? "grid-cols-3"
@@ -1076,12 +1905,12 @@ export function VelvetMasqueOverlay({
             >
               {stepHeadline}
             </span>
-            {isSpectator && (
+            {!tvMode && isSpectator && (
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-espresso px-2 py-0.5 text-[10px] font-extrabold text-amberwarm-400 sm:px-2.5 sm:text-xs">
                 <Eye className="h-3 w-3" /> Spectating
               </span>
             )}
-            {spectatorCount > 0 && (
+            {!tvMode && spectatorCount > 0 && (
               <span
                 title={`${spectatorCount} spectator${spectatorCount === 1 ? "" : "s"} watching`}
                 className="inline-flex shrink-0 items-center gap-1 rounded-full bg-oat-200 px-2 py-0.5 text-[10px] font-bold text-espresso-soft sm:text-xs"
@@ -1091,6 +1920,7 @@ export function VelvetMasqueOverlay({
             )}
           </div>
 
+          {!tvMode && (
           <div
             data-tour="vm-tools"
             className="flex shrink-0 items-center gap-1 sm:gap-2 short:gap-1"
@@ -1168,6 +1998,7 @@ export function VelvetMasqueOverlay({
               <span className="hidden short:inline">Café</span>
             </LeaveMatchButton>
           </div>
+          )}
         </div>
       </header>
 
@@ -1175,7 +2006,7 @@ export function VelvetMasqueOverlay({
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden short:flex-row">
       {/* Main Content Area: Velvet Salon Arena + Desktop Chronicle/Chat Sidebar */}
       <div className="grid min-h-0 flex-1 gap-2 overflow-hidden p-2 sm:gap-3 sm:p-3 lg:grid-cols-12 short:gap-1.5 short:p-1.5">
-        <div className="flex min-h-0 flex-col gap-1.5 overflow-hidden sm:gap-2 lg:col-span-9 short:gap-1">
+        <div className={`flex min-h-0 flex-col gap-1.5 overflow-hidden sm:gap-2 short:gap-1 ${tvMode ? "lg:col-span-12" : "lg:col-span-9"}`}>
           {/* Active Mask Roster Quick Reference Ribbon */}
           <div
             data-tour="vm-roster"
@@ -1209,7 +2040,7 @@ export function VelvetMasqueOverlay({
           {/* Velvet Salon Tabletop Container (Relative for Live Board Markers!) */}
           <div className="relative flex min-h-0 flex-1 flex-col justify-between overflow-y-auto rounded-2xl border-2 border-[#7A3548] bg-gradient-to-b from-[#491927] via-[#3A1320] to-[#2B0E18] p-2.5 shadow-inner sm:rounded-3xl sm:p-4 short:rounded-2xl short:p-2">
             {/* Live Board Marker Toolbar */}
-            {markerMode && !isSpectator && (
+            {!tvMode && markerMode && !isSpectator && (
               <BoardMarkerToolbar
                 activeColor={myColorMeta.hex}
                 colorLabel={myColorMeta.label}
@@ -1714,19 +2545,21 @@ export function VelvetMasqueOverlay({
             </div>
 
             {/* Shared Live Single-Color Board Marker Overlay */}
-            <BoardMarkerLayer
-              minX={0}
-              minY={0}
-              cols={10}
-              rows={6}
-              strokes={markers}
-              drawingEnabled={markerMode && !isSpectator}
-              activeColor={myColorMeta.hex}
-              activeMode={markerDrawMode}
-              onCommitStroke={(points, color, mode) =>
-                roomRef.current?.send("game.markerAdd", { points, color, mode })
-              }
-            />
+            {!tvMode && (
+              <BoardMarkerLayer
+                minX={0}
+                minY={0}
+                cols={10}
+                rows={6}
+                strokes={markers}
+                drawingEnabled={markerMode && !isSpectator}
+                activeColor={myColorMeta.hex}
+                activeMode={markerDrawMode}
+                onCommitStroke={(points, color, mode) =>
+                  roomRef.current?.send("game.markerAdd", { points, color, mode })
+                }
+              />
+            )}
 
             {/* Reconnect / Error / Auto-Pass */}
             {(connState === "reconnecting" || connState === "error") && (
@@ -1770,7 +2603,8 @@ export function VelvetMasqueOverlay({
           </div>
         </div>
 
-        {/* Desktop Right Sidebar */}
+        {/* Desktop Right Sidebar (Hidden on 10-foot Living Room TV!) */}
+        {!tvMode && (
         <aside className="hidden flex-col overflow-hidden rounded-3xl border border-oat-300/30 bg-oat-50/95 lg:col-span-3 lg:flex">
           <div className="border-b border-oat-200 px-4 py-2.5 font-display text-sm font-bold text-espresso">
             Gala Chronicle &amp; Bluff Chat
@@ -1791,9 +2625,11 @@ export function VelvetMasqueOverlay({
             }}
           />
         </aside>
+        )}
       </div>
 
-      {/* Bottom Interactive Gala Action Dock (Right-Side Handheld Dock in Mobile Landscape!) */}
+      {/* Bottom Interactive Gala Action Dock (Hidden in TV mode during active play!) */}
+      {(!tvMode || endModalStage === "inspecting" || endModalStage === "revealing") && (
       <footer
         data-tour="vm-dock"
         className="shrink-0 border-t border-oat-300/30 bg-oat-50 px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 sm:py-2.5 short:flex short:w-[244px] short:flex-col short:overflow-y-auto short:border-l short:border-t-0 short:px-2 short:pb-2 short:pt-1.5"
@@ -1981,10 +2817,11 @@ export function VelvetMasqueOverlay({
           </div>
         )}
       </footer>
+      )}
       </div>
 
       {/* Mobile Slide-Up Chat & Log Drawer */}
-      {mobileChatOpen && (
+      {!tvMode && mobileChatOpen && (
         <div className="fixed inset-0 z-50 flex items-end bg-espresso/50 backdrop-blur-sm lg:hidden">
           <div className="flex h-[72dvh] w-full flex-col overflow-hidden rounded-t-3xl border-t-2 border-oat-300 bg-oat-50 shadow-2xl">
             <div className="flex items-center justify-between border-b border-oat-200 px-4 py-3">
@@ -2077,14 +2914,16 @@ export function VelvetMasqueOverlay({
       )}
 
       {/* Interactive 6-Step Live Spotlight Quick Tour */}
-      <GameQuickTour
-        gameSlug="velvet-masque"
-        open={showQuickTour}
-        onClose={() => setShowQuickTour(false)}
-        onOpenFullRules={onOpenTutorial}
-      />
+      {!tvMode && (
+        <GameQuickTour
+          gameSlug="velvet-masque"
+          open={showQuickTour}
+          onClose={() => setShowQuickTour(false)}
+          onOpenFullRules={onOpenTutorial}
+        />
+      )}
 
-      {tutorialMode && !isSpectator && pub && myPublic && (
+      {!tvMode && tutorialMode && !isSpectator && pub && myPublic && (
         <GuidedTutorialCoach
           model={buildVelvetMasqueGuide({
             phase: pub.phase,

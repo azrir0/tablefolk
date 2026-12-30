@@ -107,6 +107,7 @@ export class TableSchema extends Schema {
   declare selectedGameSlug: string;
   declare hostUserId: string;
   declare activeGameRoomId: string;
+  declare hasTvDisplay: boolean;
   declare seats: ArraySchema<SeatSchema>;
 
   constructor() {
@@ -119,6 +120,7 @@ export class TableSchema extends Schema {
     this.selectedGameSlug = "treasure-trails";
     this.hostUserId = "";
     this.activeGameRoomId = "";
+    this.hasTvDisplay = false;
     this.seats = new ArraySchema<SeatSchema>();
   }
 }
@@ -132,6 +134,7 @@ defineTypes(TableSchema, {
   selectedGameSlug: "string",
   hostUserId: "string",
   activeGameRoomId: "string",
+  hasTvDisplay: "boolean",
   seats: [SeatSchema],
 });
 

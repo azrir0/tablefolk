@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import type { GameResultSummary } from "@tablefolk/game-engine";
 import {
+  CARD_NAME_BY_BASE_ID,
   CATEGORY_META,
   DAWNSPIRE_QUICK_LINES,
   RESOURCE_META,
@@ -57,11 +58,19 @@ import { dawnResourceToIconName, GameIcon } from "./GameIcons";
 import { GameQuickTour } from "./GameQuickTour";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { buildDawnspireGuide } from "@/lib/guidedTutorials";
+import {
+  TvControllerShell,
+  TvWatchBanner,
+  type ControllerStatusTone,
+} from "./TvControllerShell";
 
 interface DawnspireOverlayProps {
   gameRoomId: string;
   myUserId: string;
   tutorialMode?: boolean;
+  controllerMode?: boolean;
+  tvMode?: boolean;
+  onToggleControllerMode?: () => void;
   onExitGame: (info?: { finished?: boolean; notice?: string }) => void;
   onOpenTutorial: () => void;
 }
@@ -102,6 +111,9 @@ export function DawnspireOverlay({
   gameRoomId,
   myUserId,
   tutorialMode = false,
+  controllerMode = false,
+  tvMode = false,
+  onToggleControllerMode,
   onExitGame,
   onOpenTutorial,
 }: DawnspireOverlayProps) {
@@ -121,6 +133,7 @@ export function DawnspireOverlay({
   const [secondsLeft, setSecondsLeft] = useState(45);
 
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [editingLockedChoice, setEditingLockedChoice] = useState(false);
   const [inspectPlayerId, setInspectPlayerId] = useState<string | null>(null);
   const [showQuickTour, setShowQuickTour] = useState(false);
   const [showChat, setShowChat] = useState(false);
@@ -325,13 +338,22 @@ export function DawnspireOverlay({
   // First-time auto-opening 6-step spotlight tour (skipped in interactive tutorialMode)
   const hasPublicState = Boolean(publicState);
   useEffect(() => {
-    if (!hasPublicState || isSpectator || tutorialMode || autoTourCheckedRef.current) return;
+    if (
+      !hasPublicState ||
+      isSpectator ||
+      tutorialMode ||
+      tvMode ||
+      controllerMode ||
+      autoTourCheckedRef.current
+    ) {
+      return;
+    }
     autoTourCheckedRef.current = true;
     if (!hasCompletedQuickTour("dawnspire")) {
       const t = setTimeout(() => setShowQuickTour(true), 650);
       return () => clearTimeout(t);
     }
-  }, [hasPublicState, isSpectator, tutorialMode]);
+  }, [hasPublicState, isSpectator, tutorialMode, tvMode, controllerMode]);
 
   // Turn countdown tick
   useEffect(() => {
@@ -367,12 +389,17 @@ export function DawnspireOverlay({
     });
   }, [handKey, privateState?.pendingAction, privateState?.hand]);
 
+  useEffect(() => {
+    setEditingLockedChoice(false);
+  }, [handKey]);
+
   const sendAction = useCallback((action: DawnspireAction) => {
     if (action.type === "SELL_CARD") {
       soundEngine.playCardDiscard();
     } else {
       soundEngine.playCardWhoosh();
     }
+    setEditingLockedChoice(false);
     roomRef.current?.send("game.action", action);
   }, []);
 
@@ -424,6 +451,490 @@ export function DawnspireOverlay({
     cat,
     cards: (me?.builtCards ?? []).filter((c) => c.category === cat),
   })).filter((g) => g.cards.length > 0);
+
+  // ================= JACKBOX PHONE CONTROLLER MODE =================
+  if (controllerMode && !isSpectator && publicState.phase !== "FINISHED" && me && privateState) {
+    const showLockedBanner = myLocked && !editingLockedChoice;
+    const lockedCardEval = privateState.pendingAction
+      ? privateState.hand.find((h) => h.card.id === privateState.pendingAction!.cardId) ?? null
+      : null;
+    const myResources = collectTradablePreview(me);
+
+    const statusText = showLockedBanner
+      ? `LOCKED IN (${lockedCount}/${publicState.players.length} READY) · WATCH TV`
+      : `AGE ${ERA_ROMAN[publicState.era]} · TURN ${publicState.turnInEra}/6 · PASS ${publicState.passDirection.toUpperCase()}`;
+    const statusTone: ControllerStatusTone = showLockedBanner ? "success" : "active";
+
+    const controllerHeaderMeta = (
+      <div className="flex items-center gap-1">
+        <span className="rounded-full bg-[#8B3A62] px-2 py-0.5 text-[10px] font-black text-white">
+          Age {ERA_ROMAN[publicState.era]}
+        </span>
+        <span className="rounded-full bg-amberwarm-400/20 px-2 py-0.5 font-mono text-[10px] font-black text-amberwarm-300">
+          {me.coins}g
+        </span>
+        <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-oat-100">
+          W{me.wonderStagesBuilt}/{me.wonder.stages.length}
+        </span>
+      </div>
+    );
+
+    const controllerFooter =
+      !showLockedBanner && selectedEval ? (
+        <div className="space-y-2">
+          {/* Selected Card Header + Trade Breakdown */}
+          <div className="flex items-center justify-between gap-2 px-0.5 text-xs">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-black text-white"
+                  style={{ backgroundColor: CATEGORY_META[selectedEval.card.category].hex }}
+                >
+                  {CATEGORY_META[selectedEval.card.category].label.split(" ")[0]}
+                </span>
+                <span className="truncate font-display font-black text-white">
+                  {selectedEval.card.name}
+                </span>
+                <span className="shrink-0 font-bold text-amberwarm-300">
+                  {selectedEval.card.shortEffect}
+                </span>
+              </div>
+              {selectedEval.buildPlan.isFreeChain && selectedEval.buildPlan.chainSourceName ? (
+                <div className="mt-0.5 text-[10.5px] font-bold text-emerald-300">
+                  Free Chain via your {selectedEval.buildPlan.chainSourceName}!
+                </div>
+              ) : (
+                !selectedEval.buildPlan.isFreeChain &&
+                selectedEval.buildPlan.affordable &&
+                (selectedEval.buildPlan.leftTradeCoins > 0 ||
+                  selectedEval.buildPlan.rightTradeCoins > 0) && (
+                  <div className="mt-0.5 text-[10.5px] font-bold text-amberwarm-300">
+                    Trade{" "}
+                    {selectedEval.buildPlan.leftTradeCoins > 0
+                      ? `${selectedEval.buildPlan.leftTradeCoins}g → ${leftNeighbor?.displayName ?? "Left"}`
+                      : ""}
+                    {selectedEval.buildPlan.leftTradeCoins > 0 &&
+                    selectedEval.buildPlan.rightTradeCoins > 0
+                      ? " · "
+                      : ""}
+                    {selectedEval.buildPlan.rightTradeCoins > 0
+                      ? `${selectedEval.buildPlan.rightTradeCoins}g → ${rightNeighbor?.displayName ?? "Right"}`
+                      : ""}
+                  </div>
+                )
+              )}
+            </div>
+            {editingLockedChoice && (
+              <button
+                type="button"
+                onClick={() => setEditingLockedChoice(false)}
+                className="shrink-0 rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-oat-200"
+              >
+                Back
+              </button>
+            )}
+          </div>
+
+          {/* 3 HUGE LOCK-IN BUTTONS */}
+          <div className="grid grid-cols-1 gap-2">
+            {/* 1. BUILD STRUCTURE */}
+            {selectedEval.buildPlan.affordable && !selectedEval.buildPlan.isDuplicate ? (
+              <button
+                type="button"
+                onClick={() =>
+                  sendAction({
+                    type: "BUILD_CARD",
+                    cardId: selectedEval.card.id,
+                  })
+                }
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 font-display text-sm font-black uppercase tracking-wide text-white shadow-lg active:scale-[0.98]"
+              >
+                <Hammer className="h-4 w-4" />
+                {selectedEval.buildPlan.isFreeChain
+                  ? "BUILD STRUCTURE · FREE CHAIN!"
+                  : selectedEval.buildPlan.totalCoins === 0
+                    ? "BUILD STRUCTURE · FREE"
+                    : `BUILD STRUCTURE (${selectedEval.buildPlan.totalCoins}g)`}
+              </button>
+            ) : selectedEval.canUseWonderFreeBuild ? (
+              <button
+                type="button"
+                onClick={() =>
+                  sendAction({
+                    type: "BUILD_CARD",
+                    cardId: selectedEval.card.id,
+                    useFreeBuild: true,
+                  })
+                }
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#8B3A62] px-4 py-3 font-display text-sm font-black uppercase tracking-wide text-white shadow-lg active:scale-[0.98]"
+              >
+                <Sparkles className="h-4 w-4" />
+                BUILD STRUCTURE · WONDER FREE (0g)
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-white/10 px-4 py-3 font-display text-xs font-black uppercase text-oat-300/50"
+              >
+                <Hammer className="h-4 w-4" />
+                {selectedEval.buildPlan.isDuplicate
+                  ? "BUILD STRUCTURE · ALREADY BUILT"
+                  : "BUILD STRUCTURE · CAN'T AFFORD"}
+              </button>
+            )}
+
+            {/* 2 & 3: BUILD WONDER STAGE + SELL FOR COINS */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={!nextStage || !wonderPlan?.affordable}
+                onClick={() =>
+                  sendAction({
+                    type: "BUILD_WONDER",
+                    cardId: selectedEval.card.id,
+                  })
+                }
+                className="flex items-center justify-center gap-1.5 rounded-2xl bg-amberwarm-600 px-3 py-3 font-display text-xs font-black uppercase text-white shadow active:scale-[0.98] disabled:bg-white/10 disabled:text-oat-300/45"
+              >
+                <Landmark className="h-4 w-4 shrink-0" />
+                <span className="truncate">
+                  {nextStage
+                    ? `WONDER STG ${nextStage.stageIndex + 1}${
+                        wonderPlan?.affordable && wonderPlan.totalCoins > 0
+                          ? ` (${wonderPlan.totalCoins}g)`
+                          : ""
+                      }`
+                    : "WONDER DONE"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  sendAction({
+                    type: "SELL_CARD",
+                    cardId: selectedEval.card.id,
+                  })
+                }
+                className="flex items-center justify-center gap-1.5 rounded-2xl border-2 border-amberwarm-400 bg-amberwarm-400/20 px-3 py-3 font-display text-xs font-black uppercase text-amberwarm-200 shadow active:scale-[0.98]"
+              >
+                <Coins className="h-4 w-4 shrink-0 text-amberwarm-400" />
+                SELL FOR {privateState.sellGoldAmount} COINS
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null;
+
+    return (
+      <>
+        {disconnected && (
+          <ConnectionLost
+            retry={() => {
+              setDisconnected(false);
+              setPublicState(null);
+              setRetryCount((count) => count + 1);
+            }}
+            leave={() => onExitGame({ finished: false })}
+          />
+        )}
+
+        <TvControllerShell
+          gameTitle="Wonder Draft"
+          accent="amber"
+          statusText={statusText}
+          statusTone={statusTone}
+          timerText={`${secondsLeft}s`}
+          headerMeta={controllerHeaderMeta}
+          onToggleFullView={onToggleControllerMode}
+          onOpenTutorial={onOpenTutorial}
+          leaveNode={
+            <LeaveMatchButton
+              type="button"
+              active={true}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: false })}
+              className="inline-flex h-7 items-center gap-1 rounded-xl border border-white/15 bg-white/10 px-2 text-[11px] font-bold text-oat-100 hover:bg-terracotta-500"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </LeaveMatchButton>
+          }
+          footer={controllerFooter}
+        >
+          {/* Floating Banner / Notice */}
+          {(banner || notice) && (
+            <div className="mb-2.5 flex flex-col gap-1.5">
+              {banner && (
+                <div className="rounded-2xl border border-amberwarm-400 bg-amberwarm-400/20 px-3 py-1.5 text-center text-xs font-black text-amberwarm-200">
+                  {banner}
+                </div>
+              )}
+              {notice && (
+                <div className="rounded-2xl border border-terracotta-400 bg-terracotta-500/25 px-3 py-1.5 text-center text-xs font-bold text-terracotta-100">
+                  {notice}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* COMPACT TOP: MY CITY & TRADE BAR */}
+          <section className="mb-3 shrink-0 space-y-2 rounded-2xl border border-amberwarm-400/30 bg-[#261B14] p-3 shadow">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: me.wonder.accentHex }}
+                  />
+                  <span className="truncate font-display text-sm font-black text-white">
+                    {me.wonder.name}
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[10.5px] font-bold text-oat-300">
+                  {nextStage
+                    ? `Next Stage ${nextStage.stageIndex + 1}: ${nextStage.shortEffect}`
+                    : "All Wonder Stages Complete!"}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-[11px] font-black">
+                <span className="inline-flex items-center gap-1 rounded-xl bg-amberwarm-400/20 px-2 py-1 text-amberwarm-300">
+                  <Coins className="h-3.5 w-3.5" /> {me.coins}g
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-xl bg-terracotta-500/25 px-2 py-1 text-terracotta-100">
+                  <Shield className="h-3.5 w-3.5" /> {me.shields}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/25 px-2 py-1 text-emerald-200">
+                  <Trophy className="h-3.5 w-3.5" /> ~{me.liveScoreEstimate.total}★
+                </span>
+              </div>
+            </div>
+
+            {/* My Produced Resources + Next Wonder Stage Cost */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2">
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[10px] font-extrabold uppercase text-oat-300">My Res:</span>
+                {myResources.map((r, idx) => (
+                  <span
+                    key={`${r}_${idx}`}
+                    className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[9.5px] font-black"
+                    style={{
+                      backgroundColor: RESOURCE_META[r].softBg,
+                      color: RESOURCE_META[r].text,
+                    }}
+                  >
+                    <GameIcon name={dawnResourceToIconName(r)} className="h-2.5 w-2.5" />
+                    {RESOURCE_META[r].short}
+                  </span>
+                ))}
+              </div>
+              {nextStage && (
+                <div className="flex items-center gap-1">
+                  <span className="text-[10px] font-extrabold uppercase text-amberwarm-300">
+                    Stg {nextStage.stageIndex + 1}:
+                  </span>
+                  <DawnCostPills cost={nextStage.cost} compact />
+                </div>
+              )}
+            </div>
+
+            {/* Left / Right Neighbor Trade Summary */}
+            {leftNeighbor && (
+              <div className="grid grid-cols-1 gap-1.5 border-t border-white/10 pt-2 sm:grid-cols-2">
+                {[
+                  {
+                    label: publicState.isTwoPlayerCaravan ? "Rival" : "⬅ Left",
+                    p: leftNeighbor,
+                  },
+                  ...(rightNeighbor ? [{ label: "Right ➡", p: rightNeighbor }] : []),
+                ].map(({ label, p }) => {
+                  const nRes = collectTradablePreview(p);
+                  return (
+                    <div
+                      key={`${label}_${p.userId}`}
+                      className="flex items-center justify-between gap-1.5 rounded-xl bg-white/[0.06] px-2.5 py-1.5 text-[10px]"
+                    >
+                      <div className="flex min-w-0 items-center gap-1">
+                        <span className="shrink-0 font-black text-amberwarm-300">{label}</span>
+                        <span className="truncate font-bold text-oat-100">{p.displayName}</span>
+                        <span className="shrink-0 text-terracotta-200">⚔{p.shields}</span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {nRes.slice(0, 5).map((r, i) => (
+                          <span
+                            key={`${r}_${i}`}
+                            className="inline-flex h-4 w-4 items-center justify-center rounded"
+                            style={{ backgroundColor: RESOURCE_META[r].softBg }}
+                            title={RESOURCE_META[r].label}
+                          >
+                            <GameIcon name={dawnResourceToIconName(r)} className="h-3 w-3" />
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* LOCKED IN BANNER OR GIANT DRAFTABLE HAND */}
+          {showLockedBanner ? (
+            <div className="flex flex-1 flex-col justify-center gap-3">
+              <TvWatchBanner
+                title="Card Locked In ✓"
+                subtitle={`Watch the TV while remaining players draft! (${lockedCount}/${publicState.players.length} ready)`}
+                action={
+                  <button
+                    type="button"
+                    onClick={() => setEditingLockedChoice(true)}
+                    className="w-full rounded-2xl border border-white/20 bg-white/10 py-3 font-display text-xs font-black uppercase tracking-wide text-oat-50 active:scale-[0.98]"
+                  >
+                    Change Pick Before Resolution
+                  </button>
+                }
+              />
+              {lockedCardEval && privateState.pendingAction && (
+                <div className="rounded-2xl border border-emerald-400/40 bg-emerald-950/50 px-4 py-3 text-center text-xs font-bold text-emerald-100">
+                  Locked:{" "}
+                  <strong>
+                    {privateState.pendingAction.type === "BUILD_CARD"
+                      ? "Build"
+                      : privateState.pendingAction.type === "BUILD_WONDER"
+                        ? "Wonder Stage"
+                        : "Sell"}
+                  </strong>{" "}
+                  — {lockedCardEval.card.name} ({lockedCardEval.card.shortEffect})
+                </div>
+              )}
+            </div>
+          ) : (
+            <section className="flex flex-1 flex-col pb-2">
+              <div className="mb-2 flex items-center justify-between text-xs">
+                <span className="font-black uppercase tracking-wider text-oat-300">
+                  Tap a Card to Draft ({privateState.hand.length})
+                </span>
+                <span className="font-bold text-amberwarm-300">
+                  Pass {Math.max(0, privateState.hand.length - 1)}{" "}
+                  {publicState.passDirection === "left" ? "⬅ Left" : "Right ➡"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {privateState.hand.map((ev) => {
+                  const { card, buildPlan, canUseWonderFreeBuild } = ev;
+                  const catMeta = CATEGORY_META[card.category];
+                  const isSel = selectedCardId === card.id;
+                  const isLockedCard = privateState.pendingAction?.cardId === card.id;
+                  const chainsToLabels = (card.chainsTo ?? [])
+                    .slice(0, 2)
+                    .map((id) => CARD_NAME_BY_BASE_ID[id] ?? id);
+
+                  let affordBadge: React.ReactNode;
+                  if (buildPlan.isDuplicate) {
+                    affordBadge = (
+                      <span className="rounded-full bg-oat-200 px-2 py-0.5 text-[10px] font-black text-espresso-muted">
+                        Already Built
+                      </span>
+                    );
+                  } else if (buildPlan.isFreeChain) {
+                    affordBadge = (
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-black text-white">
+                        <Link2 className="h-3 w-3" /> FREE CHAIN
+                      </span>
+                    );
+                  } else if (buildPlan.affordable && buildPlan.totalCoins === 0) {
+                    affordBadge = (
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                        FREE
+                      </span>
+                    );
+                  } else if (buildPlan.affordable) {
+                    const tradeSum = buildPlan.leftTradeCoins + buildPlan.rightTradeCoins;
+                    affordBadge = (
+                      <span className="rounded-full bg-amberwarm-100 px-2 py-0.5 text-[10px] font-black text-amberwarm-600">
+                        {tradeSum > 0 ? `Trade ${buildPlan.totalCoins}g` : `Cost ${buildPlan.totalCoins}g`}
+                      </span>
+                    );
+                  } else if (canUseWonderFreeBuild) {
+                    affordBadge = (
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-[#8B3A62] px-2 py-0.5 text-[10px] font-black text-white">
+                        <Sparkles className="h-3 w-3" /> WONDER FREE
+                      </span>
+                    );
+                  } else {
+                    affordBadge = (
+                      <span className="rounded-full bg-terracotta-100 px-2 py-0.5 text-[10px] font-black text-terracotta-700">
+                        Unaffordable
+                      </span>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={() => {
+                        if (selectedCardId !== card.id) soundEngine.playCardFlip();
+                        setSelectedCardId(card.id);
+                      }}
+                      className={`relative flex min-h-[154px] flex-col justify-between overflow-hidden rounded-2xl border-2 bg-oat-50 text-left text-espresso shadow-md transition active:scale-[0.97] ${
+                        isSel
+                          ? "-translate-y-1 border-amberwarm-400 ring-4 ring-amberwarm-400/80 shadow-xl"
+                          : buildPlan.affordable && !buildPlan.isDuplicate
+                            ? "border-emerald-400/80"
+                            : "border-white/25 opacity-85"
+                      }`}
+                    >
+                      <div
+                        className="flex items-center justify-between gap-1 px-2.5 py-1.5 text-white"
+                        style={{ backgroundColor: catMeta.hex }}
+                      >
+                        <span className="truncate font-display text-xs font-black">
+                          {card.name}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-1 flex-col justify-between gap-1.5 p-2.5">
+                        <div
+                          className="rounded-xl border px-2 py-1.5 text-center font-display text-sm font-black leading-tight"
+                          style={{
+                            backgroundColor: catMeta.softBg,
+                            borderColor: `${catMeta.hex}44`,
+                            color: catMeta.text,
+                          }}
+                        >
+                          {card.shortEffect}
+                        </div>
+
+                        <DawnCostPills cost={card.cost} compact />
+
+                        {chainsToLabels.length > 0 && (
+                          <div className="truncate text-[9.5px] font-bold text-espresso-muted">
+                            ↳ Free: {chainsToLabels.join(", ")}
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-1 pt-0.5">
+                          {affordBadge}
+                          {isLockedCard && (
+                            <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-black text-white">
+                              LOCKED
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </TvControllerShell>
+      </>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-[#F6EFE2] text-espresso">
@@ -505,7 +1016,7 @@ export function DawnspireOverlay({
 
         {/* Right Controls */}
         <div className="flex items-center gap-1.5">
-          {!isSpectator && (
+          {!tvMode && !isSpectator && (
             <button
               type="button"
               aria-label="Quick tour"
@@ -516,55 +1027,63 @@ export function DawnspireOverlay({
               <span className="hidden sm:inline">Tour</span>
             </button>
           )}
-          <button
-            type="button"
-            aria-label="Rules"
-            onClick={onOpenTutorial}
-            className="inline-flex items-center gap-1 rounded-xl border border-oat-300 bg-white px-2.5 py-1.5 text-xs font-bold text-espresso hover:bg-oat-100 short:px-2 short:py-1"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-sage-700" />
-            <span className="hidden sm:inline">Rules</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const next = !muted;
-              setMuted(next);
-              soundEngine.setMuted(next);
-            }}
-            className="rounded-xl border border-oat-300 bg-white p-1.5 text-espresso hover:bg-oat-100 short:p-1"
-            title={muted ? "Unmute SFX" : "Mute SFX"}
-          >
-            {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            aria-label="Table chat"
-            onClick={() => {
-              setShowChat((v) => !v);
-              setUnreadChat(0);
-            }}
-            className="relative rounded-xl border border-oat-300 bg-white p-1.5 text-espresso hover:bg-oat-100 short:p-1"
-            title="Table Chat"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-            {unreadChat > 0 && !showChat && (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-terracotta-500 px-1 text-[9px] font-black text-white">
-                {unreadChat}
-              </span>
-            )}
-          </button>
-          <VoiceChatDock />
-          <LeaveMatchButton
-            type="button"
-            active={!isSpectator && publicState.phase !== "FINISHED"}
-            practice={tutorialMode}
-            onLeave={() => onExitGame({ finished: publicState.phase === "FINISHED" })}
-            className="inline-flex items-center gap-1 rounded-xl border border-terracotta-500/40 bg-terracotta-100 px-2.5 py-1.5 text-xs font-bold text-terracotta-700 hover:bg-terracotta-500 hover:text-white short:px-2 short:py-1"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Café</span>
-          </LeaveMatchButton>
+          {!tvMode && (
+            <button
+              type="button"
+              aria-label="Rules"
+              onClick={onOpenTutorial}
+              className="inline-flex items-center gap-1 rounded-xl border border-oat-300 bg-white px-2.5 py-1.5 text-xs font-bold text-espresso hover:bg-oat-100 short:px-2 short:py-1"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-sage-700" />
+              <span className="hidden sm:inline">Rules</span>
+            </button>
+          )}
+          {!tvMode && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !muted;
+                setMuted(next);
+                soundEngine.setMuted(next);
+              }}
+              className="rounded-xl border border-oat-300 bg-white p-1.5 text-espresso hover:bg-oat-100 short:p-1"
+              title={muted ? "Unmute SFX" : "Mute SFX"}
+            >
+              {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            </button>
+          )}
+          {!tvMode && (
+            <button
+              type="button"
+              aria-label="Table chat"
+              onClick={() => {
+                setShowChat((v) => !v);
+                setUnreadChat(0);
+              }}
+              className="relative rounded-xl border border-oat-300 bg-white p-1.5 text-espresso hover:bg-oat-100 short:p-1"
+              title="Table Chat"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              {unreadChat > 0 && !showChat && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-terracotta-500 px-1 text-[9px] font-black text-white">
+                  {unreadChat}
+                </span>
+              )}
+            </button>
+          )}
+          {!tvMode && <VoiceChatDock />}
+          {!tvMode && (
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && publicState.phase !== "FINISHED"}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: publicState.phase === "FINISHED" })}
+              className="inline-flex items-center gap-1 rounded-xl border border-terracotta-500/40 bg-terracotta-100 px-2.5 py-1.5 text-xs font-bold text-terracotta-700 hover:bg-terracotta-500 hover:text-white short:px-2 short:py-1"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Café</span>
+            </LeaveMatchButton>
+          )}
         </div>
       </header>
 
@@ -585,6 +1104,217 @@ export function DawnspireOverlay({
       )}
 
       {/* ==================== MAIN WORKSPACE BODY ==================== */}
+      {tvMode ? (
+        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+          {/* 10-FOOT AGE & SIMULTANEOUS DRAFT BANNER */}
+          <section className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-3xl border-2 border-[#8B3A62]/35 bg-gradient-to-r from-[#3B1F2E] via-[#53263E] to-[#3B1F2E] px-5 py-3 text-white shadow-lg">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="rounded-2xl bg-amberwarm-400 px-3.5 py-1 font-display text-base font-black text-espresso shadow">
+                AGE {ERA_ROMAN[publicState.era]} · TURN {publicState.turnInEra}/6
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-2xl bg-white/15 px-3 py-1 text-sm font-black text-amberwarm-100">
+                {publicState.passDirection === "left" ? (
+                  <>
+                    <ArrowLeft className="h-4 w-4" /> Pass Hands Left
+                  </>
+                ) : (
+                  <>
+                    Pass Hands Right <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </span>
+              <span className="rounded-2xl bg-white/10 px-3 py-1 text-xs font-bold text-oat-200">
+                Era Military Win = +{publicState.era === 1 ? 1 : publicState.era === 2 ? 3 : 5}★
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              {publicState.phase === "IN_PROGRESS" && (
+                <span className="rounded-2xl bg-emerald-500/25 px-3.5 py-1.5 text-sm font-black text-emerald-200">
+                  ✓ {lockedCount} / {publicState.players.length} Locked In
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 rounded-2xl bg-black/35 px-3 py-1.5 font-mono text-base font-black text-amberwarm-300">
+                <Clock className="h-4 w-4" /> {secondsLeft}s
+              </span>
+            </div>
+          </section>
+
+          {/* ALL PLAYERS' CITIES, WONDERS, MILITARY & SCIENCE BOARDS */}
+          <section
+            className={`grid min-h-0 flex-1 content-start gap-3 overflow-y-auto ${
+              publicState.players.length <= 2
+                ? "grid-cols-1 md:grid-cols-2"
+                : publicState.players.length <= 4
+                  ? "grid-cols-1 md:grid-cols-2"
+                  : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3"
+            }`}
+          >
+            {publicState.players.map((p) => {
+              const score = p.finalScore ?? p.liveScoreEstimate;
+              const grouped = CATEGORY_ORDER.map((cat) => ({
+                cat,
+                cards: p.builtCards.filter((c) => c.category === cat),
+              })).filter((g) => g.cards.length > 0);
+              const isSubBot = botControlledUserIds.includes(p.userId);
+
+              return (
+                <div
+                  key={p.userId}
+                  className={`flex flex-col rounded-3xl border-2 bg-oat-50 p-4 shadow-sm transition ${
+                    p.hasLockedIn && publicState.phase === "IN_PROGRESS"
+                      ? "border-emerald-500 ring-2 ring-emerald-400/35"
+                      : "border-oat-300"
+                  }`}
+                >
+                  {/* Player & Lock-In Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-oat-200 pb-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className="h-4 w-4 shrink-0 rounded-full shadow-sm"
+                        style={{ backgroundColor: p.wonder.accentHex }}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <h2 className="truncate font-display text-lg font-black text-espresso">
+                            {p.displayName}
+                          </h2>
+                          {isSubBot && (
+                            <span className="inline-flex items-center rounded bg-amberwarm-100 px-1.5 py-0.5 text-[10px] font-black text-amberwarm-600">
+                              <Bot className="h-3 w-3" />
+                            </span>
+                          )}
+                        </div>
+                        <div className="truncate text-xs font-bold text-espresso-soft">
+                          {p.wonder.name} · Starts{" "}
+                          {RESOURCE_META[p.wonder.startingResource].label}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {publicState.phase === "IN_PROGRESS" && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-black uppercase ${
+                            p.hasLockedIn
+                              ? "bg-emerald-600 text-white shadow"
+                              : "bg-oat-200 text-espresso-muted"
+                          }`}
+                        >
+                          {p.hasLockedIn ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 stroke-[3]" /> Locked
+                            </>
+                          ) : (
+                            "Drafting..."
+                          )}
+                        </span>
+                      )}
+                      <span className="rounded-2xl bg-amberwarm-400 px-3 py-1 font-display text-base font-black text-espresso shadow-sm">
+                        {score.total}★
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* City KPIs: Gold, Military, Science, Wonder Stages */}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs font-black">
+                    <span className="inline-flex items-center gap-1 rounded-xl bg-amberwarm-100 px-2.5 py-1 text-espresso">
+                      <Coins className="h-3.5 w-3.5 text-amberwarm-600" /> {p.coins}g
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-xl bg-terracotta-100 px-2.5 py-1 text-terracotta-700">
+                      <Swords className="h-3.5 w-3.5" /> {p.shields} Shields
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-100 px-2.5 py-1 text-emerald-800">
+                      Science {score.science}★
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-xl bg-[#8B3A62]/15 px-2.5 py-1 text-[#6B2547]">
+                      <Landmark className="h-3.5 w-3.5" /> Wonder {p.wonderStagesBuilt}/
+                      {p.wonder.stages.length}
+                    </span>
+                  </div>
+
+                  {/* Wonder Stages Bar */}
+                  <div className="mt-2 flex gap-1.5">
+                    {p.wonder.stages.map((st) => {
+                      const built = st.stageIndex < p.wonderStagesBuilt;
+                      return (
+                        <div
+                          key={st.stageIndex}
+                          className={`flex-1 rounded-xl border px-2 py-1 text-center text-[10px] font-black ${
+                            built
+                              ? "border-amberwarm-400 bg-amberwarm-100 text-espresso"
+                              : "border-dashed border-oat-300 bg-white/70 text-espresso-muted"
+                          }`}
+                        >
+                          {built ? `✓ Stg ${st.stageIndex + 1}` : `Stg ${st.stageIndex + 1}`}{" "}
+                          <span className="opacity-80">({st.shortEffect})</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Built City Tableau */}
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {grouped.length === 0 ? (
+                      <span className="text-xs font-semibold text-espresso-muted">
+                        No structures built yet
+                      </span>
+                    ) : (
+                      grouped.map(({ cat, cards }) => {
+                        const meta = CATEGORY_META[cat];
+                        return (
+                          <div
+                            key={cat}
+                            className="flex flex-wrap items-center gap-1 rounded-xl border px-2 py-1"
+                            style={{
+                              backgroundColor: meta.softBg,
+                              borderColor: `${meta.hex}55`,
+                            }}
+                          >
+                            <span
+                              className="text-[10px] font-black uppercase"
+                              style={{ color: meta.text }}
+                            >
+                              {meta.label.split(" ")[0]} ({cards.length}):
+                            </span>
+                            {cards.map((c) => (
+                              <span
+                                key={c.id}
+                                className="rounded-md bg-white px-1.5 py-0.5 text-[10.5px] font-extrabold text-espresso shadow-sm"
+                              >
+                                {c.name}
+                              </span>
+                            ))}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+
+          {/* Compact TV Chronicle Strip */}
+          {publicState.log.length > 0 && (
+            <section className="shrink-0 rounded-2xl border border-oat-300 bg-oat-50 px-4 py-2 shadow-sm">
+              <div className="flex items-center gap-2 overflow-x-auto text-xs font-bold text-espresso-soft">
+                <span className="shrink-0 rounded-lg bg-[#8B3A62]/15 px-2 py-0.5 text-[10px] font-black uppercase text-[#8B3A62]">
+                  Chronicle
+                </span>
+                {publicState.log.slice(0, 4).map((entry, idx) => (
+                  <span
+                    key={`${idx}_${entry.slice(0, 12)}`}
+                    className="shrink-0 rounded-lg bg-white px-2.5 py-1 shadow-sm"
+                  >
+                    {entry}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
+        </main>
+      ) : (
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-2.5 lg:flex-row lg:overflow-hidden lg:p-3 short:flex-row short:gap-2 short:overflow-hidden short:p-1.5">
         {/* LEFT / CENTER: Wonder Board + Built Tableau + Drafting Hand + Action Dock */}
         <div className="flex w-full shrink-0 flex-col gap-2.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto short:min-h-0 short:flex-1 short:gap-1.5 short:overflow-y-auto">
@@ -1099,6 +1829,7 @@ export function DawnspireOverlay({
           </section>
         </aside>
       </div>
+      )}
 
       {/* ==================== KINGDOM INSPECTOR MODAL ==================== */}
       {inspectedPlayer && (
@@ -1172,7 +1903,7 @@ export function DawnspireOverlay({
       )}
 
       {/* ==================== TABLE CHAT DRAWER ==================== */}
-      {showChat && (
+      {!tvMode && showChat && (
         <div className="fixed bottom-3 right-3 z-50 flex h-72 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-oat-300 bg-oat-50 shadow-cozy">
           <div className="flex items-center justify-between border-b border-oat-200 px-3.5 py-2">
             <span className="text-xs font-black text-espresso">Wonder Draft Table Chat</span>
@@ -1266,11 +1997,13 @@ export function DawnspireOverlay({
       )}
 
       {/* ==================== 6-STEP SPOTLIGHT QUICK TOUR ==================== */}
-      <GameQuickTour
-        gameSlug="dawnspire"
-        open={showQuickTour}
-        onClose={() => setShowQuickTour(false)}
-      />
+      {!tvMode && (
+        <GameQuickTour
+          gameSlug="dawnspire"
+          open={showQuickTour}
+          onClose={() => setShowQuickTour(false)}
+        />
+      )}
 
       {tutorialMode && !isSpectator && publicState && me && (
         <GuidedTutorialCoach

@@ -70,11 +70,19 @@ import {
   SketchRelayCanvas,
   exportBookToComicStripPng,
 } from "./SketchRelayCanvas";
+import {
+  TvControllerShell,
+  TvWatchBanner,
+  type ControllerStatusTone,
+} from "./TvControllerShell";
 
 interface SketchRelayOverlayProps {
   gameRoomId: string;
   myUserId: string;
   tutorialMode?: boolean;
+  controllerMode?: boolean;
+  tvMode?: boolean;
+  onToggleControllerMode?: () => void;
   onExitGame: (info?: { finished?: boolean; notice?: string }) => void;
   onOpenTutorial: () => void;
 }
@@ -137,6 +145,9 @@ export function SketchRelayOverlay({
   gameRoomId,
   myUserId,
   tutorialMode = false,
+  controllerMode = false,
+  tvMode = false,
+  onToggleControllerMode,
   onExitGame,
   onOpenTutorial,
 }: SketchRelayOverlayProps) {
@@ -172,6 +183,13 @@ export function SketchRelayOverlay({
   const [flipbookPlaying, setFlipbookPlaying] = useState(true);
   const [flipbookFps, setFlipbookFps] = useState<2 | 4 | 6>(4);
   const [flipbookFrameIdx, setFlipbookFrameIdx] = useState(0);
+
+  // Floating TV Showcase reaction bursts
+  const [floatingReactions, setFloatingReactions] = useState<
+    Array<{ id: string; emoji: SketchReactionEmoji; authorName: string; leftPct: number }>
+  >([]);
+  const reactionTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const reactionSeqRef = useRef(0);
 
   // Sound & Chat drawer
   const [soundEnabled, setSoundEnabled] = useState(() => !soundEngine.isMuted());
@@ -301,6 +319,21 @@ export function SketchRelayOverlay({
                 soundEngine.playPageTurn();
               } else if (ev.type === "REACTION_TOGGLED" && ev.added) {
                 soundEngine.playEmotePop();
+                const seq = ++reactionSeqRef.current;
+                const senderName =
+                  payload.publicState.players.find((p) => p.userId === ev.playerId)?.displayName ??
+                  "";
+                const burstId = `sr_rx_${seq}_${Date.now()}`;
+                const leftPct = 14 + ((seq * 19) % 72);
+                setFloatingReactions((prev) => [
+                  ...prev.slice(-11),
+                  { id: burstId, emoji: ev.emoji, authorName: senderName, leftPct },
+                ]);
+                const t = setTimeout(() => {
+                  reactionTimersRef.current.delete(t);
+                  setFloatingReactions((prev) => prev.filter((r) => r.id !== burstId));
+                }, 2600);
+                reactionTimersRef.current.add(t);
               } else if (ev.type === "GAME_FINISHED") {
                 soundEngine.playVictory();
               }
@@ -354,6 +387,8 @@ export function SketchRelayOverlay({
     return () => {
       active = false;
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      for (const t of reactionTimersRef.current) clearTimeout(t);
+      reactionTimersRef.current.clear();
       void roomRef.current?.leave();
       roomRef.current = null;
     };
@@ -511,6 +546,567 @@ export function SketchRelayOverlay({
   const isHost = Boolean(privateState?.isHost);
   const currentRound = publicState.currentRound;
 
+  // =========================================================================
+  // JACKBOX PHONE CONTROLLER MODE (Draw Chain — dedicated thumb-first pad)
+  // =========================================================================
+  if (controllerMode && !isSpectator && !isFinished) {
+    const isDrawingRound = Boolean(
+      privateState?.roundKind && isDrawingRoundKind(privateState.roundKind)
+    );
+    const isDrawingPhase =
+      publicState.phase === "ROUND" && !privateState?.hasSubmitted && isDrawingRound;
+
+    const controllerTimerText =
+      publicState.phase === "ROUND"
+        ? timerMode === "dynamic_waiting"
+          ? `${publicState.submittedPlayerIds.length}/${publicState.majorityThreshold}`
+          : `${remainingSec}s`
+        : undefined;
+
+    let statusText = "Draw Chain";
+    let statusTone: ControllerStatusTone = "waiting";
+    if (publicState.phase === "SETUP") {
+      statusText = isHost ? "You're Host · Pick Mode & Start" : "Waiting for Host to Start";
+      statusTone = isHost ? "active" : "waiting";
+    } else if (publicState.phase === "ROUND") {
+      if (privateState?.hasSubmitted) {
+        statusText = `Submitted ✓ · ${publicState.submittedPlayerIds.length}/${publicState.playerCount} Done`;
+        statusTone = "success";
+      } else if (
+        (timerMode === "dynamic_sprint" || timerMode === "fixed") &&
+        turnEndsAt > 0 &&
+        remainingSec <= 10
+      ) {
+        statusText = isDrawingPhase ? "Hurry! Finish Your Sketch" : "Hurry! Submit Now";
+        statusTone = "urgent";
+      } else {
+        statusText = `Round ${publicState.roundIndex + 1}/${publicState.totalRounds} · ${currentRound?.label ?? (isDrawingPhase ? "Draw" : "Write")}`;
+        statusTone = "active";
+      }
+    } else if (publicState.phase === "SHOWCASE") {
+      statusText = isHost ? "Showcase Remote · Control TV & React" : "Watch the TV · Tap Reactions!";
+      statusTone = isHost ? "active" : "success";
+    }
+
+    const showcaseEntries = activeBook?.entries ?? [];
+    const currentShowcaseStepIdx =
+      publicState.mode === "animation"
+        ? Math.min(flipbookFrameIdx, Math.max(0, showcaseEntries.length - 1))
+        : Math.min(publicState.showcaseStepIndex, Math.max(0, showcaseEntries.length - 1));
+    const currentShowcaseEntry = showcaseEntries[currentShowcaseStepIdx] ?? null;
+    const isLastShowcaseStep =
+      Boolean(activeBook) &&
+      publicState.showcaseBookIndex === publicState.books.length - 1 &&
+      (publicState.mode === "animation" ||
+        publicState.showcaseStepIndex >= showcaseEntries.length - 1);
+
+    const controllerFooter =
+      publicState.phase === "SETUP" && isHost ? (
+        <button
+          type="button"
+          onClick={() => sendAction({ type: "START_GAME" })}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-sage-500 px-5 py-4 font-display text-lg font-bold text-white shadow-lg transition active:scale-[0.99] hover:bg-sage-600"
+        >
+          <Play className="h-5 w-5 fill-current" />
+          Start Draw Chain ({publicState.playerCount} Players)
+        </button>
+      ) : publicState.phase === "SHOWCASE" && isHost ? (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={
+                publicState.showcaseBookIndex === 0 && publicState.showcaseStepIndex === 0
+              }
+              onClick={() => sendAction({ type: "SHOWCASE_PREV" })}
+              className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 font-display text-base font-bold text-oat-50 transition active:scale-[0.98] hover:bg-white/20 disabled:opacity-35"
+            >
+              <ChevronLeft className="h-5 w-5" />
+              Prev
+            </button>
+            <button
+              type="button"
+              onClick={() => sendAction({ type: "SHOWCASE_NEXT" })}
+              className="flex items-center justify-center gap-1.5 rounded-2xl bg-amberwarm-400 px-4 py-3.5 font-display text-base font-extrabold text-espresso shadow-lg transition active:scale-[0.98] hover:bg-amberwarm-300"
+            >
+              {isLastShowcaseStep ? "Finish Match" : "Next Reveal"}
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              aria-pressed={showcaseAutoAdvance}
+              onClick={() =>
+                roomRef.current?.send("game.showcaseAuto", {
+                  enabled: !showcaseAutoAdvance,
+                })
+              }
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                showcaseAutoAdvance
+                  ? "border-amberwarm-400 bg-amberwarm-400/20 text-amberwarm-200"
+                  : "border-white/15 bg-white/5 text-oat-200"
+              }`}
+            >
+              {showcaseAutoAdvance ? (
+                <Pause className="h-3.5 w-3.5" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              Auto-Advance {showcaseAutoAdvance ? "ON" : "OFF"}
+            </button>
+            <button
+              type="button"
+              onClick={() => sendAction({ type: "SHOWCASE_FINISH" })}
+              className="inline-flex items-center justify-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-extrabold text-oat-200 hover:bg-white/15"
+            >
+              <Trophy className="h-3.5 w-3.5 text-amberwarm-300" />
+              Finish Match
+            </button>
+          </div>
+        </div>
+      ) : undefined;
+
+    return (
+      <>
+        {disconnected && (
+          <ConnectionLost
+            retry={() => {
+              setDisconnected(false);
+              setPublicState(null);
+              setRetryCount((c) => c + 1);
+            }}
+            leave={() => onExitGame({ finished: false })}
+          />
+        )}
+        <TvControllerShell
+          gameTitle="Draw Chain"
+          accent="plum"
+          noScroll={isDrawingPhase}
+          statusText={statusText}
+          statusTone={statusTone}
+          timerText={controllerTimerText}
+          onToggleFullView={onToggleControllerMode}
+          onOpenTutorial={onOpenTutorial}
+          leaveNode={
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && !isFinished}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: isFinished })}
+              className="inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/10 p-1.5 text-oat-100 hover:bg-rose-600/85"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </LeaveMatchButton>
+          }
+          footer={controllerFooter}
+        >
+          {actionToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-none fixed left-1/2 top-20 z-50 -translate-x-1/2 rounded-2xl border border-amberwarm-400 bg-[#271333] px-4 py-2 text-xs font-extrabold text-amberwarm-200 shadow-xl"
+            >
+              {actionToast}
+            </div>
+          )}
+
+          {/* 1. SETUP PHASE */}
+          {publicState.phase === "SETUP" && (
+            <div className="flex flex-1 flex-col gap-3">
+              {isHost ? (
+                <>
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-black uppercase tracking-wider text-purple-200">
+                      Pick Mode
+                    </div>
+                    <div className="grid grid-cols-1 gap-2">
+                      {SKETCH_MODE_ORDER.map((modeId) => {
+                        const preset = SKETCH_MODE_PRESETS[modeId];
+                        const selected = publicState.mode === modeId;
+                        return (
+                          <button
+                            key={modeId}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => {
+                              soundEngine.playBrushClick();
+                              sendAction({ type: "UPDATE_SETTINGS", mode: modeId });
+                            }}
+                            className={`flex items-center justify-between gap-3 rounded-2xl border-2 p-3 text-left transition active:scale-[0.99] ${
+                              selected
+                                ? "border-amberwarm-400 bg-amberwarm-400/15 text-white shadow-md"
+                                : "border-white/10 bg-white/[0.05] text-oat-200 hover:bg-white/[0.09]"
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span
+                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                                  selected
+                                    ? "bg-amberwarm-400 text-espresso"
+                                    : "bg-white/10 text-oat-100"
+                                }`}
+                              >
+                                {modeIcon(modeId)}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="font-display text-sm font-bold text-white">
+                                  {preset.name}
+                                </div>
+                                <div className="truncate text-[11px] font-semibold text-oat-300">
+                                  {preset.tagline}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-extrabold text-amberwarm-200">
+                              {preset.badge}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-black uppercase tracking-wider text-purple-200">
+                      Drawing Pace
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(["fast", "normal", "relaxed"] as SketchSpeed[]).map((spd) => {
+                        const meta = SKETCH_SPEED_META[spd];
+                        const active = publicState.speed === spd;
+                        return (
+                          <button
+                            key={spd}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              soundEngine.playBrushClick();
+                              sendAction({ type: "UPDATE_SETTINGS", speed: spd });
+                            }}
+                            className={`rounded-2xl border-2 px-2 py-2.5 text-center transition active:scale-95 ${
+                              active
+                                ? "border-amberwarm-400 bg-amberwarm-400 text-espresso"
+                                : "border-white/15 bg-white/[0.06] text-oat-100"
+                            }`}
+                          >
+                            <div className="text-xs font-black">{meta.label}</div>
+                            <div
+                              className={`text-[10px] font-bold ${
+                                active ? "text-espresso/80" : "text-oat-300"
+                              }`}
+                            >
+                              {meta.drawSec}s
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-pressed={publicState.dynamicTimer}
+                    onClick={() => {
+                      soundEngine.playBrushClick();
+                      sendAction({
+                        type: "UPDATE_SETTINGS",
+                        dynamicTimer: !publicState.dynamicTimer,
+                      });
+                    }}
+                    className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
+                      publicState.dynamicTimer
+                        ? "border-sage-400/60 bg-sage-500/20 text-sage-100"
+                        : "border-white/15 bg-white/[0.05] text-oat-300"
+                    }`}
+                  >
+                    <span>Dynamic Sprint Timer</span>
+                    <span className="rounded-full bg-black/30 px-2.5 py-0.5 text-[10px] font-black uppercase">
+                      {publicState.dynamicTimer ? "ON" : "OFF"}
+                    </span>
+                  </button>
+                </>
+              ) : (
+                <div className="my-auto flex flex-col gap-3">
+                  <TvWatchBanner
+                    title="Host is setting up..."
+                    subtitle="Watch the TV for mode & rules!"
+                  />
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.05] p-3 text-center">
+                    <div className="text-[10px] font-black uppercase tracking-wider text-purple-200">
+                      Current Selection
+                    </div>
+                    <div className="mt-1 font-display text-base font-bold text-white">
+                      {modeMeta.name} · {SKETCH_SPEED_META[publicState.speed].label}
+                    </div>
+                    <p className="mt-0.5 text-xs font-semibold text-oat-300">
+                      {modeMeta.tagline}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 2. ACTIVE ROUND — SUBMITTED WAITING STATE */}
+          {publicState.phase === "ROUND" && privateState?.hasSubmitted && (
+            <div className="my-auto flex flex-col items-center gap-4">
+              <TvWatchBanner
+                title={isDrawingRound ? "Masterpiece Sent! ✓" : "Submitted! ✓"}
+                subtitle={
+                  isDrawingRound
+                    ? "Watch the TV while others finish drawing."
+                    : "Eyes on the TV while others finish..."
+                }
+              />
+              <div className="rounded-2xl border border-white/15 bg-white/[0.06] px-4 py-2 text-center text-xs font-extrabold text-oat-200">
+                {publicState.submittedPlayerIds.length} of {publicState.playerCount} artists done
+                {timerMode === "dynamic_sprint" ? ` · Sprint: ${remainingSec}s left!` : ""}
+              </div>
+              {privateState.mySubmission?.text && (
+                <div className="w-full rounded-2xl border border-amberwarm-400/35 bg-amberwarm-400/10 px-4 py-3 text-center font-display text-base font-bold text-amberwarm-100">
+                  “{privateState.mySubmission.text}”
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3. ACTIVE ROUND — WRITE / GUESS PHASE */}
+          {publicState.phase === "ROUND" &&
+            !privateState?.hasSubmitted &&
+            privateState?.roundKind &&
+            !isDrawingRound && (
+              <div className="flex flex-1 flex-col justify-center gap-4">
+                <div className="text-center">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-purple-400/20 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-purple-200">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {currentRound?.label ?? (privateState.roundKind === "WRITE" ? "Write Prompt" : "Guess Sketch")}
+                  </span>
+                  <h2 className="mt-2 font-display text-2xl font-bold text-white">
+                    {privateState.roundKind === "WRITE"
+                      ? "Write a Wild Prompt!"
+                      : "What Did They Draw?"}
+                  </h2>
+                </div>
+
+                {/* Show previous drawing ONLY when guessing a drawing */}
+                {privateState.roundKind === "GUESS" && privateState.drawingToView && (
+                  <div className="rounded-2xl border-2 border-amberwarm-400/50 bg-[#EFE3CF] p-2 shadow-lg">
+                    <SketchDrawingPreview
+                      drawing={privateState.drawingToView}
+                      label="Drawing to guess"
+                    />
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (textDraft.trim().length > 0) {
+                      sendAction({ type: "SUBMIT_TEXT", text: textDraft.trim() });
+                    }
+                  }}
+                  className="flex flex-col gap-3"
+                >
+                  <div>
+                    <label htmlFor="sr-controller-input" className="sr-only">
+                      {privateState.roundKind === "WRITE" ? "Enter prompt" : "Enter guess"}
+                    </label>
+                    <input
+                      id="sr-controller-input"
+                      type="text"
+                      value={textDraft}
+                      onChange={(e) => setTextDraft(e.target.value)}
+                      maxLength={SKETCH_MAX_PROMPT_LENGTH}
+                      autoFocus
+                      placeholder={
+                        privateState.roundKind === "WRITE"
+                          ? "e.g., A pirate raccoon making espresso..."
+                          : "Type your best guess..."
+                      }
+                      className="w-full select-text rounded-2xl border-2 border-amberwarm-400/50 bg-white px-4 py-4 text-lg font-bold text-espresso shadow-inner outline-none focus:border-amberwarm-400"
+                    />
+                    <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] font-bold text-oat-300">
+                      <span>
+                        {privateState.roundKind === "WRITE"
+                          ? "Be funny & drawable!"
+                          : "Wild misreads make the best reveals!"}
+                      </span>
+                      <span className="font-mono">
+                        {textDraft.trim().length}/{SKETCH_MAX_PROMPT_LENGTH}
+                      </span>
+                    </div>
+                  </div>
+
+                  {privateState.roundKind === "WRITE" && (
+                    <button
+                      type="button"
+                      onClick={handleInspireMe}
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-amberwarm-400/60 bg-amberwarm-400/15 px-4 py-3 font-display text-sm font-bold text-amberwarm-200 transition active:scale-[0.98] hover:bg-amberwarm-400/25"
+                    >
+                      <Dices className="h-5 w-5" />
+                      Inspire Me! (Random Prompt)
+                    </button>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={textDraft.trim().length === 0}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-sage-500 px-5 py-4 font-display text-xl font-black uppercase tracking-wide text-white shadow-lg transition active:scale-[0.98] hover:bg-sage-600 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-oat-300/50"
+                  >
+                    <CheckCircle2 className="h-6 w-6" />
+                    SUBMIT
+                  </button>
+                </form>
+              </div>
+            )}
+
+          {/* 4. ACTIVE ROUND — DRAWING PHASE (100% of phone screen!) */}
+          {isDrawingPhase && (
+            <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain bg-oat-100 p-2 text-espresso">
+              {/* Compact Prompt Banner at Top */}
+              <div className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border-2 border-amberwarm-400 bg-amberwarm-100/90 px-3 py-2 shadow-sm">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-terracotta-700">
+                    {currentRound?.label ?? "Draw This"}
+                  </div>
+                  <div className="font-display text-sm font-bold leading-snug text-espresso sm:text-base">
+                    {privateState?.roundKind === "DRAW" && privateState.promptToDraw
+                      ? `“${privateState.promptToDraw}”`
+                      : privateState?.roundKind === "REDRAW"
+                        ? "Redraw the reference sketch!"
+                        : privateState?.roundKind === "DRAW_COMPLEMENT"
+                          ? "Complete & twist this doodle!"
+                          : privateState?.roundKind === "DRAW_STARTER"
+                            ? privateState.inspirationHint ?? "Draw a starter squiggle!"
+                            : privateState?.roundKind === "ANIMATE_FRAME"
+                              ? publicState.roundIndex === 0
+                                ? privateState.inspirationHint ?? "Draw Frame 1!"
+                                : "Follow the ghost & draw the next frame!"
+                              : currentRound?.shortHint ?? "Draw!"}
+                  </div>
+                </div>
+
+                {privateState?.roundKind === "REDRAW" && privateState.drawingToView && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowRedrawReference((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-oat-300 bg-white px-2 py-1 text-[11px] font-extrabold text-espresso"
+                    >
+                      {showRedrawReference ? (
+                        <>
+                          <EyeOff className="h-3.5 w-3.5" /> Hide
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="h-3.5 w-3.5" /> Ref
+                        </>
+                      )}
+                    </button>
+                    {showRedrawReference && (
+                      <div className="w-24 shrink-0">
+                        <SketchDrawingPreview
+                          drawing={privateState.drawingToView}
+                          label="Reference sketch"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <SketchRelayCanvas
+                key={`${publicState.roundIndex}:${privateState?.assignedBookId ?? "none"}`}
+                baseDrawing={privateState?.baseDrawing ?? null}
+                onionSkinDrawing={privateState?.onionSkinDrawing ?? null}
+                defaultOnionSkinOn={privateState?.roundKind === "ANIMATE_FRAME"}
+                disabled={Boolean(privateState?.hasSubmitted)}
+                submitLabel="DONE! SUBMIT"
+                onDrawingChange={handleCanvasDrawingChange}
+                onSubmit={(drawing) => sendAction({ type: "SUBMIT_DRAWING", drawing })}
+              />
+            </div>
+          )}
+
+          {/* 5. SHOWCASE / REVEAL PHASE — JACKBOX REACTION REMOTE (Album hidden on phone!) */}
+          {publicState.phase === "SHOWCASE" && (
+            <div className="flex flex-1 flex-col justify-between gap-4 py-1">
+              {/* Current Album & Step Indicator */}
+              <div className="rounded-3xl border border-purple-300/30 bg-purple-950/40 px-4 py-4 text-center">
+                <div className="text-[11px] font-black uppercase tracking-wider text-amberwarm-300">
+                  Eyes on the TV · Album {publicState.showcaseBookIndex + 1}/{publicState.books.length}
+                </div>
+                <h2 className="mt-1 font-display text-2xl font-bold text-white">
+                  {activeBook
+                    ? publicState.mode === "animation"
+                      ? `${activeBook.ownerName}'s Flipbook`
+                      : `${activeBook.ownerName}'s Chain · Step ${currentShowcaseStepIdx + 1}/${showcaseEntries.length}`
+                    : "Gallery Showcase"}
+                </h2>
+                {currentShowcaseEntry && (
+                  <p className="mt-1 text-xs font-bold text-purple-200">
+                    {roundKindBadge(currentShowcaseEntry.roundKind)} by{" "}
+                    <span className="text-white">{currentShowcaseEntry.authorName}</span>
+                  </p>
+                )}
+              </div>
+
+              {/* Giant Tactile 2x2 Emoji Reaction Pad */}
+              <div className="my-auto space-y-2.5">
+                <div className="text-center text-xs font-black uppercase tracking-wider text-oat-300">
+                  Tap to React on the TV!
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {SKETCH_REACTION_EMOJIS.map((emoji) => {
+                    const voters = currentShowcaseEntry?.reactions[emoji] ?? [];
+                    const iReacted = voters.includes(myUserId);
+                    return (
+                      <button
+                        key={emoji}
+                        type="button"
+                        disabled={!activeBook || !currentShowcaseEntry}
+                        aria-pressed={iReacted}
+                        onClick={() => {
+                          if (activeBook && currentShowcaseEntry) {
+                            handleToggleReaction(activeBook.id, currentShowcaseEntry.id, emoji);
+                          }
+                        }}
+                        className={`flex min-h-[104px] flex-col items-center justify-center gap-1 rounded-3xl border-2 p-3 transition active:scale-95 disabled:opacity-40 ${
+                          iReacted
+                            ? "border-amberwarm-400 bg-amberwarm-400/25 text-white shadow-[0_0_20px_rgba(242,183,73,0.35)]"
+                            : "border-white/15 bg-white/[0.07] text-oat-100 hover:bg-white/[0.13]"
+                        }`}
+                      >
+                        <span className="text-4xl leading-none">{emoji}</span>
+                        <span className="text-xs font-extrabold">{SKETCH_REACTION_LABELS[emoji]}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-black ${
+                            iReacted
+                              ? "bg-amberwarm-400 text-espresso"
+                              : "bg-black/35 text-oat-200"
+                          }`}
+                        >
+                          {voters.length}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {!isHost && (
+                <p className="text-center text-xs font-semibold text-oat-300">
+                  Watch the big reveal together on the TV! Host advances each step.
+                </p>
+              )}
+            </div>
+          )}
+        </TvControllerShell>
+      </>
+    );
+  }
+
   const renderHeaderPhaseBadge = () => {
     if (publicState.phase === "SETUP") return "Studio Setup";
     if (publicState.phase === "SHOWCASE") {
@@ -633,57 +1229,61 @@ export function SketchRelayOverlay({
             </span>
           )}
 
-          <button
-            type="button"
-            aria-label="Rules and How to Play"
-            onClick={onOpenTutorial}
-            title="Rules & Studio Guide"
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-[#FDE68A]" />
-            <span className="hidden md:inline short:hidden">Rules</span>
-          </button>
+          {!tvMode && (
+            <>
+              <button
+                type="button"
+                aria-label="Rules and How to Play"
+                onClick={onOpenTutorial}
+                title="Rules & Studio Guide"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-white/20 short:px-1.5 short:py-0.5"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-[#FDE68A]" />
+                <span className="hidden md:inline short:hidden">Rules</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={toggleSound}
-            aria-label={soundEnabled ? "Mute Sound" : "Unmute Sound"}
-            title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
-            className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
-          >
-            {soundEnabled ? (
-              <Volume2 className="h-3.5 w-3.5" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5 text-rose-300" />
-            )}
-          </button>
+              <button
+                type="button"
+                onClick={toggleSound}
+                aria-label={soundEnabled ? "Mute Sound" : "Unmute Sound"}
+                title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
+                className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
+              >
+                {soundEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5 text-rose-300" />
+                )}
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setChatOpen((v) => !v)}
-            aria-label="Toggle Studio Chat"
-            title="Studio Table Chat"
-            className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-            {unreadChat > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
-                {unreadChat}
-              </span>
-            )}
-          </button>
+              <button
+                type="button"
+                onClick={() => setChatOpen((v) => !v)}
+                aria-label="Toggle Studio Chat"
+                title="Studio Table Chat"
+                className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20 short:p-1"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                {unreadChat > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
+                    {unreadChat}
+                  </span>
+                )}
+              </button>
 
-          <VoiceChatDock />
-          <LeaveMatchButton
-            type="button"
-            active={!isSpectator && !isFinished}
-            practice={tutorialMode}
-            onLeave={() => onExitGame({ finished: isFinished })}
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/15 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-rose-600/85 short:px-1.5 short:py-0.5"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline short:hidden">Café</span>
-          </LeaveMatchButton>
+              <VoiceChatDock />
+              <LeaveMatchButton
+                type="button"
+                active={!isSpectator && !isFinished}
+                practice={tutorialMode}
+                onLeave={() => onExitGame({ finished: isFinished })}
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-white/15 px-2 py-1 text-[11px] font-bold text-oat-50 transition hover:bg-rose-600/85 short:px-1.5 short:py-0.5"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline short:hidden">Café</span>
+              </LeaveMatchButton>
+            </>
+          )}
         </div>
       </header>
 
@@ -971,7 +1571,105 @@ export function SketchRelayOverlay({
           {/* ========================================================== */}
           {/* VIEW 2: ACTIVE ROUND (WRITE / GUESS / DRAW / ANIMATE)      */}
           {/* ========================================================== */}
-          {publicState.phase === "ROUND" && currentRound && (
+          {publicState.phase === "ROUND" && currentRound && tvMode && (
+            /* 10-FOOT LIVING ROOM WAITING STAGE (Zero private prompts or inputs!) */
+            <div className="flex flex-1 flex-col justify-center gap-6 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border-2 border-[#CBB394] bg-gradient-to-r from-[#3B2B26] via-[#4A3630] to-[#3B2B26] px-7 py-6 text-oat-50 shadow-cozy">
+                <div className="min-w-0 flex-1">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-amberwarm-400/45 bg-amberwarm-400/15 px-3.5 py-1 text-xs font-black uppercase tracking-wider text-[#FDE68A]">
+                    {modeIcon(publicState.mode)}
+                    {modeMeta.name} · Round {publicState.roundIndex + 1} of {publicState.totalRounds}
+                  </div>
+                  <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-white sm:text-5xl">
+                    {currentRound.label}
+                  </h1>
+                  <p className="mt-1.5 text-base font-semibold text-oat-200 sm:text-lg">
+                    {isDrawingRoundKind(currentRound.kind)
+                      ? "Check your phone — sketch before the clock runs out!"
+                      : "Check your phone — type your prompt or guess secretly!"}
+                  </p>
+                </div>
+
+                <div className="flex flex-col items-end gap-2">
+                  <div
+                    className={`flex items-center gap-2.5 rounded-3xl border-2 px-6 py-3 font-mono text-4xl font-black shadow-lg sm:text-6xl ${
+                      timerMode === "dynamic_waiting"
+                        ? "border-sage-300/60 bg-sage-700/80 text-emerald-100"
+                        : remainingSec <= 10
+                          ? "animate-pulse border-rose-300 bg-rose-600 text-white"
+                          : timerMode === "dynamic_sprint"
+                            ? "border-amberwarm-300 bg-terracotta-500 text-white"
+                            : "border-amberwarm-400/40 bg-black/35 text-[#FDE68A]"
+                    }`}
+                  >
+                    <Clock className="h-9 w-9 sm:h-11 sm:w-11" />
+                    {timerMode === "dynamic_waiting"
+                      ? `${publicState.submittedPlayerIds.length}/${publicState.majorityThreshold}`
+                      : `${remainingSec}s`}
+                  </div>
+                  <span className="text-sm font-extrabold uppercase tracking-wider text-oat-200">
+                    {timerMode === "dynamic_waiting"
+                      ? "Dynamic Timer · Sprint starts at majority!"
+                      : `${publicState.submittedPlayerIds.length} of ${publicState.playerCount} Done`}
+                  </span>
+                </div>
+              </div>
+
+              {/* Player Activity Cards Grid */}
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                {publicState.players.map((p) => {
+                  const activeVerb = isDrawingRoundKind(currentRound.kind)
+                    ? "Drawing..."
+                    : "Writing...";
+                  return (
+                    <div
+                      key={p.userId}
+                      className={`flex items-center gap-4 rounded-3xl border-2 p-4 shadow-sm transition-all duration-300 ${
+                        p.hasSubmitted
+                          ? "border-sage-500 bg-sage-100 shadow-[0_0_24px_rgba(61,148,104,0.28)]"
+                          : "border-oat-300 bg-oat-50"
+                      }`}
+                    >
+                      <span
+                        style={{ backgroundColor: p.avatarColor }}
+                        className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-lg font-black text-white shadow-md"
+                      >
+                        {p.hasSubmitted ? (
+                          <Check className="h-8 w-8 stroke-[3]" />
+                        ) : (
+                          shortInitials(p.displayName)
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-display text-lg font-bold text-espresso sm:text-xl">
+                          {p.displayName}
+                        </div>
+                        <div
+                          className={`mt-1 inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-black uppercase tracking-wider ${
+                            p.hasSubmitted
+                              ? "bg-sage-500 text-white"
+                              : "animate-pulse bg-amberwarm-100 text-amberwarm-700"
+                          }`}
+                        >
+                          {p.hasSubmitted ? (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Done ✓
+                            </>
+                          ) : (
+                            <>
+                              <Pencil className="h-3.5 w-3.5" /> {activeVerb}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {publicState.phase === "ROUND" && currentRound && !tvMode && (
             <div className="flex min-h-0 flex-1 flex-col gap-2.5">
               {/* Spectator Banner */}
               {isSpectator ? (
@@ -1222,7 +1920,223 @@ export function SketchRelayOverlay({
           {/* ========================================================== */}
           {/* VIEW 3: ALBUM SHOWCASE & FLIPBOOK THEATER (SHOWCASE / END) */}
           {/* ========================================================== */}
-          {(publicState.phase === "SHOWCASE" || publicState.phase === "FINISHED") && (
+          {publicState.phase === "SHOWCASE" && tvMode && activeBook && (
+            /* 10-FOOT LIVING ROOM THEATER REVEAL */
+            <div className="relative flex min-h-0 flex-1 flex-col gap-3">
+              {/* Floating Reaction Bursts */}
+              <div className="pointer-events-none fixed inset-0 z-50 overflow-hidden">
+                {floatingReactions.map((r) => (
+                  <div
+                    key={r.id}
+                    style={{ left: `${r.leftPct}%`, bottom: "14%" }}
+                    className="animate-tt-chat-bubble fixed flex items-center gap-2 rounded-full border-2 border-amberwarm-400 bg-[#3B2B26]/95 px-4 py-2 text-oat-50 shadow-2xl"
+                  >
+                    <span className="text-3xl leading-none">{r.emoji}</span>
+                    {r.authorName && (
+                      <span className="text-sm font-extrabold text-[#FDE68A]">
+                        {r.authorName}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Clean Album Progress Ribbon */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border-2 border-[#CBB394] bg-[#3B2B26] px-6 py-3.5 text-oat-50 shadow-cozy">
+                <div className="flex items-center gap-3">
+                  <span className="rounded-full bg-amberwarm-400 px-3 py-1 text-xs font-black uppercase tracking-wider text-espresso">
+                    Album {publicState.showcaseBookIndex + 1} / {publicState.books.length}
+                  </span>
+                  <h2 className="font-display text-2xl font-bold text-white sm:text-3xl">
+                    {activeBook.ownerName}&apos;s {modeMeta.isFlipbook ? "Flipbook" : "Chain"}
+                  </h2>
+                </div>
+                {publicState.mode !== "animation" && (
+                  <div className="flex items-center gap-1.5">
+                    {activeBook.entries.map((entry, idx) => {
+                      const revealed = idx <= publicState.showcaseStepIndex;
+                      const current = idx === publicState.showcaseStepIndex;
+                      return (
+                        <span
+                          key={entry.id}
+                          className={`rounded-full px-3 py-1 text-xs font-black transition ${
+                            current
+                              ? "bg-amberwarm-400 text-espresso ring-2 ring-white"
+                              : revealed
+                                ? "bg-sage-500/80 text-white"
+                                : "bg-white/15 text-oat-300"
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Main Giant Theater Stage */}
+              {publicState.mode === "animation" ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-4 rounded-3xl border-2 border-[#CBB394] bg-oat-50 p-5 shadow-cozy">
+                  <div className="w-full max-w-4xl rounded-3xl border-2 border-[#CBB394] bg-[#EFE3CF] p-3 shadow-md">
+                    <SketchDrawingPreview
+                      drawing={activeBook.entries[flipbookFrameIdx]?.drawing}
+                      label={`Flipbook frame ${flipbookFrameIdx + 1}`}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-4 text-lg font-extrabold text-espresso">
+                    <span>
+                      Frame {flipbookFrameIdx + 1}/{activeBook.entries.length} · by{" "}
+                      <span className="text-terracotta-700">
+                        {activeBook.entries[flipbookFrameIdx]?.authorName ?? "—"}
+                      </span>
+                    </span>
+                    {activeBook.entries[flipbookFrameIdx] && (
+                      <div className="flex items-center gap-2">
+                        {SKETCH_REACTION_EMOJIS.map((emoji) => {
+                          const count =
+                            activeBook.entries[flipbookFrameIdx]!.reactions[emoji]?.length ?? 0;
+                          if (count === 0) return null;
+                          return (
+                            <span
+                              key={emoji}
+                              className="inline-flex items-center gap-1 rounded-full border border-amberwarm-400 bg-amberwarm-100 px-3 py-1 text-base font-black text-espresso"
+                            >
+                              <span>{emoji}</span>
+                              <span className="font-mono">{count}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                (() => {
+                  const revealedEntries = activeBook.entries.slice(
+                    0,
+                    publicState.showcaseStepIndex + 1
+                  );
+                  const spotlightEntry = revealedEntries[revealedEntries.length - 1];
+                  const spotlightAuthor = spotlightEntry
+                    ? publicState.players.find((p) => p.userId === spotlightEntry.authorId)
+                    : null;
+
+                  return (
+                    <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-12">
+                      {/* Left Chain Trail */}
+                      <div className="hidden flex-col gap-2 overflow-y-auto rounded-3xl border-2 border-oat-300 bg-oat-50 p-3.5 shadow-sm lg:col-span-4 lg:flex">
+                        <div className="text-xs font-black uppercase tracking-wider text-espresso-muted">
+                          Chain So Far ({revealedEntries.length}/{activeBook.entries.length})
+                        </div>
+                        {revealedEntries.map((entry, idx) => {
+                          const isCurrent = idx === revealedEntries.length - 1;
+                          return (
+                            <div
+                              key={entry.id}
+                              className={`rounded-2xl border-2 p-2.5 transition ${
+                                isCurrent
+                                  ? "border-espresso bg-amberwarm-100 shadow-sm"
+                                  : "border-oat-200 bg-white opacity-85"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-espresso">
+                                <span className="truncate">
+                                  #{idx + 1} · {entry.authorName}
+                                </span>
+                                <span className="shrink-0 rounded-full bg-oat-200 px-2 py-0.5 text-[10px] text-espresso-soft">
+                                  {roundKindBadge(entry.roundKind)}
+                                </span>
+                              </div>
+                              {entry.text && (
+                                <p className="mt-1 line-clamp-2 font-display text-sm font-bold text-espresso">
+                                  “{entry.text}”
+                                </p>
+                              )}
+                              {entry.drawing && (
+                                <div className="mt-1.5 max-w-[160px]">
+                                  <SketchDrawingPreview
+                                    drawing={entry.drawing}
+                                    label={`Step ${idx + 1} thumbnail`}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Right / Main Giant Spotlight Reveal */}
+                      <div className="flex flex-col items-center justify-center gap-4 rounded-3xl border-2 border-[#CBB394] bg-oat-50 p-6 shadow-cozy lg:col-span-8">
+                        {spotlightEntry && (
+                          <>
+                            <div className="flex items-center gap-3">
+                              <span
+                                style={{
+                                  backgroundColor: spotlightAuthor?.avatarColor ?? "#3B2B26",
+                                }}
+                                className="flex h-11 w-11 items-center justify-center rounded-2xl text-sm font-black text-white shadow"
+                              >
+                                {shortInitials(spotlightEntry.authorName)}
+                              </span>
+                              <div>
+                                <div className="text-xs font-black uppercase tracking-wider text-terracotta-700">
+                                  Step {revealedEntries.length} of {activeBook.entries.length} ·{" "}
+                                  {roundKindBadge(spotlightEntry.roundKind)}
+                                </div>
+                                <div className="font-display text-xl font-bold text-espresso">
+                                  {spotlightEntry.authorName}
+                                </div>
+                              </div>
+                            </div>
+
+                            {spotlightEntry.text && (
+                              <div className="w-full max-w-3xl rounded-3xl border-4 border-amberwarm-400 bg-amberwarm-100 px-8 py-10 text-center shadow-md">
+                                <p className="font-display text-3xl font-bold leading-snug text-espresso sm:text-5xl">
+                                  “{spotlightEntry.text}”
+                                </p>
+                              </div>
+                            )}
+
+                            {spotlightEntry.drawing && (
+                              <div className="w-full max-w-3xl rounded-3xl border-4 border-[#D4BC9B] bg-[#EFE3CF] p-3 shadow-md">
+                                <SketchDrawingPreview
+                                  drawing={spotlightEntry.drawing}
+                                  label={`Step ${revealedEntries.length} drawing by ${spotlightEntry.authorName}`}
+                                />
+                              </div>
+                            )}
+
+                            {/* Live Reaction Tally Row */}
+                            <div className="flex flex-wrap items-center justify-center gap-3">
+                              {SKETCH_REACTION_EMOJIS.map((emoji) => {
+                                const count = spotlightEntry.reactions[emoji]?.length ?? 0;
+                                return (
+                                  <span
+                                    key={emoji}
+                                    className={`inline-flex items-center gap-2 rounded-full border-2 px-4 py-1.5 text-lg font-black transition ${
+                                      count > 0
+                                        ? "border-amberwarm-500 bg-amberwarm-100 text-espresso shadow-sm"
+                                        : "border-oat-300 bg-white/80 text-espresso-muted opacity-60"
+                                    }`}
+                                  >
+                                    <span className="text-2xl leading-none">{emoji}</span>
+                                    <span className="font-mono">{count}</span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()
+              )}
+            </div>
+          )}
+
+          {((publicState.phase === "SHOWCASE" && !tvMode) || publicState.phase === "FINISHED") && (
             <div className="flex flex-col gap-3">
               {/* Superlative Awards Strip when Finished */}
               {isFinished && publicState.awards.length > 0 && (
@@ -1562,7 +2476,7 @@ export function SketchRelayOverlay({
       </main>
 
       {/* ================= OPAQUE STUDIO CHAT DRAWER (Fixes Flaw #3!) ================= */}
-      {chatOpen && (
+      {!tvMode && chatOpen && (
         <div className="fixed bottom-3 right-3 z-50 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border-2 border-espresso/30 bg-oat-50 shadow-cozy">
           <div className="flex items-center justify-between border-b border-oat-200 bg-espresso px-3.5 py-2 text-oat-50">
             <span className="font-display text-xs font-bold">Sketch Studio Chat</span>
@@ -1654,7 +2568,7 @@ export function SketchRelayOverlay({
       )}
 
       {/* ================= INTERACTIVE GUIDED TUTORIAL COACH ================= */}
-      {tutorialMode && !isSpectator && coachModel && (
+      {!tvMode && tutorialMode && !isSpectator && coachModel && (
         <GuidedTutorialCoach
           model={coachModel}
           onOpenRules={onOpenTutorial}

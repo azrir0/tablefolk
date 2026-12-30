@@ -5,11 +5,14 @@ import { Client as ColyseusClient, type Room } from "colyseus.js";
 import {
   ArrowLeft,
   BookOpen,
+  Check,
   Coffee,
+  Compass,
   Eye,
   Heart,
   ListChecks,
   Lock,
+  MapPin,
   MessageCircle,
   Search,
   Send,
@@ -21,11 +24,14 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { AvatarSvg } from "@tablefolk/ui";
 import type { GameResultSummary } from "@tablefolk/game-engine";
 import {
   CROWD_CAPTURE_RANGE,
   CROWD_QUICK_LINES,
   CROWD_TASK_RANGE,
+  getCrowdVenue,
+  getRoomNameAt,
   type BlendActivity,
   type CrowdClientAction,
   type CrowdEvent,
@@ -42,10 +48,17 @@ import { GameStamp } from "./GameStamp";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { MatchCountdownOverlay, type MatchRoundIntroCue } from "./MatchCountdownOverlay";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
-import { MobileGamePad, type MobilePadAction } from "./MobileGamePad";
+import { MobileGamePad, useMobilePadMode, type MobilePadAction } from "./MobileGamePad";
+import {
+  HoldToPeekCard,
+  TvControllerShell,
+  TvWatchBanner,
+  type ControllerStatusTone,
+  type TvOverlayModeProps,
+} from "./TvControllerShell";
 import { VoiceChatDock } from "./VoiceChatDock";
 
-interface CrowdHuntOverlayProps {
+interface CrowdHuntOverlayProps extends TvOverlayModeProps {
   gameRoomId: string;
   myUserId: string;
   tutorialMode?: boolean;
@@ -90,12 +103,32 @@ function capitalize(text: string): string {
   return text ? text[0]!.toUpperCase() + text.slice(1) : text;
 }
 
+const COMPASS_DIRS = [
+  { arrow: "→", label: "East" },
+  { arrow: "↘", label: "SE" },
+  { arrow: "↓", label: "South" },
+  { arrow: "↙", label: "SW" },
+  { arrow: "←", label: "West" },
+  { arrow: "↖", label: "NW" },
+  { arrow: "↑", label: "North" },
+  { arrow: "↗", label: "NE" },
+] as const;
+
+function compassDirection(dx: number, dy: number): { arrow: string; label: string } {
+  const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+  const sector = Math.round(deg / 45) % 8;
+  return COMPASS_DIRS[sector]!;
+}
+
 export function CrowdHuntOverlay({
   gameRoomId,
   myUserId,
   tutorialMode = false,
   onExitGame,
   onOpenTutorial,
+  controllerMode = false,
+  tvMode = false,
+  onToggleControllerMode,
 }: CrowdHuntOverlayProps) {
   const [disconnected, setDisconnected] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
@@ -700,6 +733,41 @@ export function CrowdHuntOverlay({
     });
   }, [publicState, privateState, taskInfo]);
 
+  const detectedPadMode = useMobilePadMode("auto");
+  const controllerPadMode: "portrait" | "landscape" =
+    detectedPadMode === "landscape" ? "landscape" : "portrait";
+
+  // Clear local canvas predicted pose whenever running headless AirConsole controller mode
+  // so server movement uses live joystick vectors without stale canvas x/y clamping.
+  useEffect(() => {
+    if (controllerMode) {
+      localPoseRef.current = {
+        x: null,
+        y: null,
+        latestSentSeq: localPoseRef.current.latestSentSeq,
+      };
+      lastSentMoveRef.current.x = null;
+      lastSentMoveRef.current.y = null;
+    }
+  }, [controllerMode]);
+
+  const venueMap = useMemo(
+    () => (publicState ? getCrowdVenue(publicState.venueId) : null),
+    [publicState?.venueId]
+  );
+
+  const myActor = useMemo(() => {
+    if (!publicState || !privateState) return null;
+    return publicState.actors.find((a) => a.actorId === privateState.myActorId) ?? null;
+  }, [publicState, privateState]);
+
+  const myRoomName = useMemo(() => {
+    if (venueMap && myActor) {
+      return getRoomNameAt(venueMap, myActor.x, myActor.y);
+    }
+    return publicState?.venueName ?? "Main Hall";
+  }, [venueMap, myActor, publicState?.venueName]);
+
   if (connectError) {
     return (
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-espresso/75 p-4 backdrop-blur-sm">
@@ -900,6 +968,522 @@ export function CrowdHuntOverlay({
     );
   }
 
+  // ================= AIRCONSOLE PHONE CONTROLLER MODE =================
+  if (controllerMode && !isSpectator && privateState && !isFinished) {
+    const isLandscapeCtrl = controllerPadMode === "landscape";
+    const seekerReady = myRole === "seeker" && canCapture && taskInfo.targetInRange;
+    const disguiseConfig =
+      publicState.guestPool[privateState.myDisguiseIndex] ?? publicState.guestPool[0];
+    const myTasks = privateState.myTasks ?? [];
+
+    const ctrlTimerText =
+      publicState.phase === "HEAD_START"
+        ? `${myRole === "seeker" ? "Gate" : "Hide"} ${formatSec(publicState.phaseRemainingMs)}`
+        : publicState.phase === "HUNTING"
+          ? `Hunt ${formatSec(publicState.phaseRemainingMs)}`
+          : `${publicState.roundNumber === publicState.totalRounds ? "Results" : "Next"} ${formatSec(publicState.phaseRemainingMs)}`;
+
+    let ctrlStatusText = "Eyes on the TV!";
+    let ctrlStatusTone: ControllerStatusTone = "active";
+    if (publicState.phase === "ROUND_END" && publicState.lastRoundSummary) {
+      ctrlStatusText =
+        publicState.lastRoundSummary.winner === "seekers"
+          ? "Seekers caught every hider!"
+          : publicState.lastRoundSummary.reason === "tasks_completed"
+            ? "All Tasks Complete — Hiders Win!"
+            : publicState.lastRoundSummary.reason === "out_of_strikes"
+              ? "Out of Strikes — Hiders Win!"
+              : "Time's Up — Hiders Win!";
+      ctrlStatusTone = "success";
+    } else if (myRole === "seeker") {
+      if (publicState.phase === "HEAD_START") {
+        ctrlStatusText = "Guard Gate Locked · Scan the crowd on the TV!";
+        ctrlStatusTone = "waiting";
+      } else if (seekerReady) {
+        ctrlStatusText = "TARGET IN RANGE — PRESS CAPTURE NOW!";
+        ctrlStatusTone = "urgent";
+      } else if (publicState.strikesRemaining <= 1) {
+        ctrlStatusText = "FINAL STRIKE! Only capture real players!";
+        ctrlStatusTone = "urgent";
+      } else {
+        ctrlStatusText = "SEEKER · Eyes on the TV — Spot the real players!";
+        ctrlStatusTone = "active";
+      }
+    } else if (myJailed) {
+      ctrlStatusText = "JAILED · Watch the TV & cheer for remaining hiders!";
+      ctrlStatusTone = "waiting";
+    } else if (taskSwitch && readyTask) {
+      ctrlStatusText = "AT TASK SPOT — PRESS DO TASK NOW!";
+      ctrlStatusTone = "success";
+    } else if (taskInfo.activeTask) {
+      ctrlStatusText = `DOING TASK: ${taskInfo.activeTask.label} — Hold still!`;
+      ctrlStatusTone = "active";
+    } else if (publicState.phase === "HEAD_START") {
+      ctrlStatusText = "HEAD START · Slip into the crowd on the TV!";
+      ctrlStatusTone = "active";
+    } else {
+      ctrlStatusText = "HIDER · Blend in on the TV & finish your secret tasks!";
+      ctrlStatusTone = "active";
+    }
+
+    const ctrlPadMain: MobilePadAction =
+      myRole === "hider" && myJailed
+        ? {
+            id: "jail-emote",
+            label: "Emote!",
+            ariaLabel: "Shout from jail",
+            icon: <Sparkles />,
+            tone: "amber",
+            onPress: () => sendAction({ type: "EMOTE_BUBBLE", text: "Let me out! 🔒" }),
+          }
+        : padMain;
+
+    const ctrlPadSkills: MobilePadAction[] =
+      myRole === "seeker"
+        ? [sprintPadAction]
+        : myJailed
+          ? []
+          : [
+              sprintPadAction,
+              {
+                id: "posture",
+                label: capitalize(nextPosture),
+                ariaLabel: `Cycle posture: ${nextPosture}`,
+                tone: "sage",
+                disabled: !canControl,
+                onPress: () => sendAction({ type: "BLEND_ACTION", activity: nextPosture }),
+              },
+            ];
+
+    const ctrlPadStatus =
+      myRole === "hider" && myJailed ? (
+        <div className="crowd-pad-status">
+          <b>🔒 In Jail</b>
+          <span>Watch the TV</span>
+        </div>
+      ) : (
+        padStatus
+      );
+
+    return (
+      <>
+        {disconnected && (
+          <ConnectionLost
+            retry={() => {
+              setDisconnected(false);
+              setPublicState(null);
+              setRetryCount((c) => c + 1);
+            }}
+            leave={() => onExitGame({ finished: false })}
+          />
+        )}
+
+        <TvControllerShell
+          gameTitle="Crowd Hunt"
+          accent={myRole === "seeker" ? "crimson" : "ocean"}
+          noScroll
+          statusText={ctrlStatusText}
+          statusTone={ctrlStatusTone}
+          timerText={ctrlTimerText}
+          headerMeta={
+            <span className="inline-flex items-center gap-1 rounded-lg bg-black/35 px-2 py-0.5 text-[10.5px] font-black text-oat-100">
+              <span>
+                R{publicState.roundNumber}/{publicState.totalRounds}
+              </span>
+              <span className="text-white/35">·</span>
+              <span className="text-amberwarm-300">{myScore ?? 0} pts</span>
+            </span>
+          }
+          onToggleFullView={onToggleControllerMode}
+          onOpenTutorial={onOpenTutorial}
+          leaveNode={
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && !isFinished}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: isFinished })}
+              className="inline-flex items-center rounded-xl bg-terracotta-500/85 px-2 py-1 text-[11px] font-extrabold text-white hover:bg-terracotta-500"
+            >
+              Leave
+            </LeaveMatchButton>
+          }
+        >
+          {/* Top Controller HUD Area */}
+          <div
+            className={`flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-2.5 ${
+              isLandscapeCtrl ? "mx-auto w-full max-w-md pb-12" : ""
+            }`}
+          >
+            {publicState.phase === "ROUND_END" && publicState.lastRoundSummary ? (
+              <div className="my-auto space-y-3 rounded-3xl border border-amberwarm-400/35 bg-[#192836] p-4 shadow-xl">
+                <div className="text-center">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amberwarm-400/20 px-2.5 py-0.5 text-[10.5px] font-black uppercase tracking-wider text-amberwarm-300">
+                    <Sparkles className="h-3 w-3" /> Round {publicState.roundNumber} · {publicState.venueName}
+                  </span>
+                  <h2 className="mt-2 font-display text-xl font-bold text-white">
+                    {publicState.lastRoundSummary.winner === "seekers"
+                      ? "Seekers caught every hider!"
+                      : publicState.lastRoundSummary.reason === "tasks_completed"
+                        ? "All Tasks Completed — Hiders Win!"
+                        : publicState.lastRoundSummary.reason === "out_of_strikes"
+                          ? "Hiders Win · No Strikes Left"
+                          : "Time's Up · Hiders Win!"}
+                  </h2>
+                </div>
+                <ul className="space-y-1.5" aria-label="Round standings">
+                  {publicState.scoreboard.map((row) => (
+                    <li
+                      key={row.userId}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs font-bold ${
+                        row.userId === myUserId
+                          ? "border-amberwarm-400/60 bg-amberwarm-400/15 text-white"
+                          : "border-white/10 bg-black/25 text-oat-200"
+                      }`}
+                    >
+                      <span className="truncate">{row.displayName}</span>
+                      <span className="shrink-0 text-[10.5px] uppercase tracking-wider text-oat-300">
+                        {row.role === "seeker" ? "Seeker" : row.jailed ? "Jailed" : "Escaped"}
+                      </span>
+                      <span className="shrink-0 font-mono font-black text-amberwarm-300">
+                        {row.score} pts
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : myRole === "seeker" ? (
+              /* ================= SEEKER CONTROLLER CARD ================= */
+              <div className="flex flex-col gap-2.5">
+                <div className="rounded-2xl border-2 border-terracotta-400/50 bg-gradient-to-br from-[#471817] to-[#291011] p-3.5 shadow-xl">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-terracotta-500 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-white">
+                        <ShieldAlert className="h-3 w-3" /> Seeker
+                      </span>
+                      <h2 className="mt-1.5 font-display text-lg font-bold leading-snug text-white">
+                        Eyes on the TV! Spot the real players blending in
+                      </h2>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-black/35 px-2 py-1 text-[10.5px] font-extrabold text-oat-200">
+                      <MapPin className="h-3 w-3 text-amberwarm-300" />
+                      {myRoomName}
+                    </span>
+                  </div>
+
+                  {/* Strikes & Captures Grid */}
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <div
+                      className={`rounded-xl border px-3 py-2 ${
+                        publicState.strikesRemaining <= 2
+                          ? "animate-pulse border-rose-400 bg-rose-700/50"
+                          : "border-white/15 bg-black/30"
+                      }`}
+                    >
+                      <div className="text-[10px] font-black uppercase tracking-wider text-oat-300">
+                        Strikes Left
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        {Array.from({ length: publicState.maxStrikes }, (_, i) => {
+                          const alive = i < publicState.strikesRemaining;
+                          return (
+                            <Heart
+                              key={i}
+                              className={`h-4 w-4 ${
+                                alive
+                                  ? "fill-rose-400 text-rose-300"
+                                  : "fill-transparent text-white/20"
+                              }`}
+                            />
+                          );
+                        })}
+                        <span className="ml-1 font-mono text-xs font-black text-white">
+                          {publicState.strikesRemaining}/{publicState.maxStrikes}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-white/15 bg-black/30 px-3 py-2">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-oat-300">
+                        Hiders Captured
+                      </div>
+                      <div className="mt-0.5 flex items-baseline justify-between">
+                        <span className="inline-flex items-center gap-1 font-display text-xl font-black text-amberwarm-300">
+                          <Lock className="h-4 w-4" />
+                          {publicState.hidersJailed} / {publicState.hidersTotal}
+                        </span>
+                        {teamTasksTotal > 0 && (
+                          <span className="text-[10.5px] font-bold text-oat-300">
+                            Tasks {teamTasksCompleted}/{teamTasksTotal}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live TARGET IN RANGE Banner */}
+                {seekerReady ? (
+                  <button
+                    type="button"
+                    onClick={mainAction}
+                    className="flex w-full animate-pulse items-center justify-center gap-2 rounded-2xl border-2 border-amberwarm-300 bg-terracotta-500 px-4 py-3 font-display text-base font-black uppercase tracking-wider text-white shadow-[0_0_24px_rgba(235,96,82,0.55)] active:scale-95"
+                  >
+                    <Search className="h-5 w-5" /> TARGET IN RANGE! TAP CAPTURE!
+                  </button>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/12 bg-white/[0.06] px-3.5 py-2.5 text-xs font-bold text-oat-200">
+                    <span>
+                      {publicState.phase === "HEAD_START"
+                        ? `Guard Gate opens in ${formatSec(publicState.phaseRemainingMs)} — watch for hurried runners!`
+                        : cooldownMs > 0
+                          ? "Recovering from lunge..."
+                          : "Walk close to a suspicious guest and hit Capture"}
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] font-black text-amberwarm-300">
+                      ⚡ {Math.round(sprintEnergy)}%
+                    </span>
+                  </div>
+                )}
+              </div>
+            ) : myJailed ? (
+              /* ================= JAILED HIDER CARD ================= */
+              <div className="my-auto flex flex-col gap-3">
+                <TvWatchBanner
+                  title="Jailed! Watch the TV"
+                  subtitle="Cheer for the remaining hiders until the next round starts."
+                  action={
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-3 gap-1.5 text-center">
+                        <div className="rounded-xl bg-black/30 px-2 py-1.5">
+                          <div className="text-[9.5px] font-bold uppercase text-oat-300">Free</div>
+                          <div className="font-mono text-sm font-black text-white">
+                            {Math.max(0, publicState.hidersTotal - publicState.hidersJailed)}/{publicState.hidersTotal}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-black/30 px-2 py-1.5">
+                          <div className="text-[9.5px] font-bold uppercase text-oat-300">Strikes</div>
+                          <div className="font-mono text-sm font-black text-rose-300">
+                            {publicState.strikesRemaining}/{publicState.maxStrikes}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-black/30 px-2 py-1.5">
+                          <div className="text-[9.5px] font-bold uppercase text-oat-300">Tasks</div>
+                          <div className="font-mono text-sm font-black text-amberwarm-300">
+                            {teamTasksCompleted}/{teamTasksTotal}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => sendAction({ type: "EMOTE_BUBBLE", text: "Let me out! 🔒" })}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl bg-amberwarm-400 px-4 py-2.5 font-display text-sm font-black text-espresso shadow active:scale-95"
+                      >
+                        <Sparkles className="h-4 w-4" /> Shout from Jail! 🔒
+                      </button>
+                    </div>
+                  }
+                />
+              </div>
+            ) : (
+              /* ================= FREE HIDER: SECRET IDENTITY + LIVE TASK COMPASS ================= */
+              <div className="flex flex-col gap-2">
+                {/* 1. Anti-Peek Secret Disguise Card */}
+                <HoldToPeekCard
+                  label="Hold to Peek Your Disguise"
+                  sublabel={`📍 ${myRoomName} · ${
+                    blending ? `Blending (${capitalize(privateState.myActivity)})` : "Walking"
+                  } · Keep hidden from Seeker`}
+                  tone="sage"
+                >
+                  <div className="mt-2 flex items-center gap-3 rounded-xl bg-black/30 p-2">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-amberwarm-300/60 bg-oat-50 shadow-inner">
+                      <AvatarSvg config={disguiseConfig} size={48} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-display text-base font-bold text-white">
+                        This is YOU on the TV
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-sage-100">
+                        <span className="inline-flex items-center gap-0.5">
+                          <MapPin className="h-3 w-3 text-amberwarm-300" /> {myRoomName}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {blending
+                            ? `Posing: ${capitalize(privateState.myActivity)}`
+                            : "Moving freely"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </HoldToPeekCard>
+
+                {/* 2. Live Secret Task Compass */}
+                <div className="rounded-2xl border border-sky-400/25 bg-[#122436] p-2.5 shadow-lg">
+                  <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-black uppercase tracking-wider text-sky-200">
+                      <Compass className="h-3.5 w-3.5 text-amberwarm-300" />
+                      Secret Task Compass ({taskInfo.done}/{taskInfo.total})
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-oat-200">
+                      <MapPin className="h-2.5 w-2.5 text-amberwarm-300" />
+                      {myRoomName}
+                    </span>
+                  </div>
+
+                  {myTasks.length === 0 ? (
+                    <div className="rounded-xl bg-black/25 px-3 py-2 text-center text-xs font-bold text-oat-300">
+                      Blend in with guests around {publicState.venueName}!
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {myTasks.map((task) => {
+                        const dx = myActor ? task.x - myActor.x : 0;
+                        const dy = myActor ? task.y - myActor.y : 0;
+                        const dist = myActor ? Math.hypot(dx, dy) : null;
+                        const dir = myActor ? compassDirection(dx, dy) : null;
+                        const isNearby =
+                          !task.completed &&
+                          (privateState.nearbyActivitySpotId === task.spotId ||
+                            (dist !== null && dist <= CROWD_TASK_RANGE));
+                        const isActive =
+                          !task.completed && privateState.activeTaskId === task.id;
+                        const progPct = Math.min(
+                          100,
+                          Math.round((task.progressMs / Math.max(1, task.requiredMs)) * 100)
+                        );
+
+                        return (
+                          <div
+                            key={task.id}
+                            className={`rounded-xl border px-2.5 py-2 transition ${
+                              task.completed
+                                ? "border-sage-400/35 bg-sage-950/55 text-sage-200"
+                                : isActive
+                                  ? "border-amberwarm-400 bg-amberwarm-400/20 text-white shadow"
+                                  : isNearby
+                                    ? "border-emerald-400 bg-emerald-600/35 text-white shadow-md"
+                                    : "border-white/10 bg-black/25 text-oat-100"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`truncate text-xs font-extrabold ${
+                                      task.completed ? "line-through opacity-75" : ""
+                                    }`}
+                                  >
+                                    {task.label}
+                                  </span>
+                                  <span className="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-amberwarm-200">
+                                    {capitalize(task.activity)}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {task.completed ? (
+                                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-sage-500 px-2 py-0.5 text-[10px] font-black text-white">
+                                  <Check className="h-3 w-3 stroke-[3]" /> Done
+                                </span>
+                              ) : isActive ? (
+                                <span className="shrink-0 rounded-full bg-amberwarm-400 px-2 py-0.5 font-mono text-[10.5px] font-black text-espresso">
+                                  {progPct}%
+                                </span>
+                              ) : isNearby ? (
+                                <button
+                                  type="button"
+                                  onClick={mainAction}
+                                  className="shrink-0 animate-pulse rounded-full bg-emerald-500 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-white shadow active:scale-95"
+                                >
+                                  PRESS DO TASK NOW!
+                                </button>
+                              ) : dir && dist !== null ? (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-sky-300/30 bg-sky-500/20 px-2 py-0.5 font-mono text-xs font-black text-sky-100">
+                                  <span className="text-sm leading-none text-amberwarm-300">
+                                    {dir.arrow}
+                                  </span>
+                                  <span>{Math.max(1, Math.round(dist))}t</span>
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {isActive && (
+                              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/40">
+                                <div
+                                  className="h-full rounded-full bg-amberwarm-400 transition-all duration-100"
+                                  style={{ width: `${progPct}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Floating Event Toast inside Controller */}
+            {toast && (
+              <div
+                role="status"
+                className={`pointer-events-none mx-auto max-w-full rounded-full border px-3.5 py-1 text-center text-[11px] font-extrabold shadow-lg ${
+                  toast.tone === "good"
+                    ? "border-sage-300 bg-sage-700 text-white"
+                    : toast.tone === "warn"
+                      ? "border-rose-300 bg-terracotta-700 text-white"
+                      : "border-amberwarm-400 bg-espresso text-amberwarm-100"
+                }`}
+              >
+                {toast.text}
+              </div>
+            )}
+          </div>
+
+          {/* Always-Live AirConsole Gamepad (Portrait Game Boy Deck / Landscape MLBB Arc — NEVER desktop!) */}
+          {publicState.phase !== "ROUND_END" && (
+            <MobileGamePad
+              forceMode={controllerPadMode}
+              theme="slate"
+              dataTour="ch-controls"
+              ariaLabel="Crowd Hunt AirConsole gamepad"
+              className="crowd-pad"
+              onMove={handlePadMove}
+              moveDisabled={!canControl}
+              mainAction={ctrlPadMain}
+              skills={ctrlPadSkills}
+              centerSlot={ctrlPadStatus}
+            />
+          )}
+
+          {/* Round Intro & 3-2-1 HUNT! Countdown Overlay */}
+          <MatchCountdownOverlay
+            isCountingDown={publicState.phase === "HEAD_START"}
+            remainingMs={publicState.phaseRemainingMs}
+            isActivePlay={publicState.phase === "HUNTING"}
+            sessionKey={`${matchSeq}-${publicState.roundNumber}-${publicState.venueId}`}
+            badge={
+              myRole === "seeker"
+                ? `Round ${publicState.roundNumber} · Seeker`
+                : `Round ${publicState.roundNumber} · Hider`
+            }
+            subtitle={myRole === "seeker" ? "Gate opens in..." : "Blend in on the TV!"}
+            goLabel="HUNT!"
+            goSubtitle={
+              myRole === "seeker"
+                ? "Gate open — catch the hiders!"
+                : "Hide & finish your tasks!"
+            }
+            tone="hunt"
+            roundIntro={crowdRoundIntro}
+          />
+        </TvControllerShell>
+      </>
+    );
+  }
+
   return (
     <div className="crowd-match fixed inset-0 z-40 flex flex-col overflow-hidden bg-oat-100 text-espresso">
       {disconnected && (
@@ -1009,56 +1593,58 @@ export function CrowdHuntOverlay({
         </div>
 
         {/* Right Controls */}
-        <div className="flex shrink-0 items-center gap-1.5 short:gap-1">
-          <button
-            type="button"
-            onClick={onOpenTutorial}
-            aria-label="Crowd Hunt rules" title="Crowd Hunt Rules"
-            className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 hover:bg-white/20"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-amberwarm-400" />
-            <span className="hidden md:inline short:hidden">Rules</span>
-          </button>
+        {!tvMode && (
+          <div className="flex shrink-0 items-center gap-1.5 short:gap-1">
+            <button
+              type="button"
+              onClick={onOpenTutorial}
+              aria-label="Crowd Hunt rules" title="Crowd Hunt Rules"
+              className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2 py-1 text-[11px] font-bold text-oat-50 hover:bg-white/20"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-amberwarm-400" />
+              <span className="hidden md:inline short:hidden">Rules</span>
+            </button>
 
-          <FpsQuickButton />
+            <FpsQuickButton />
 
-          <button
-            type="button"
-            onClick={toggleSound}
-            aria-label={soundEnabled ? "Mute sound" : "Unmute sound"}
-            title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
-            className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20"
-          >
-            {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5 text-rose-300" />}
-          </button>
+            <button
+              type="button"
+              onClick={toggleSound}
+              aria-label={soundEnabled ? "Mute sound" : "Unmute sound"}
+              title={soundEnabled ? "Mute Sound" : "Unmute Sound"}
+              className="rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20"
+            >
+              {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5 text-rose-300" />}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setChatOpen((v) => !v)}
-            aria-label="Venue chat" aria-expanded={chatOpen} title="Venue Chat"
-            className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-            {unreadChat > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
-                {unreadChat}
-              </span>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={() => setChatOpen((v) => !v)}
+              aria-label="Venue chat" aria-expanded={chatOpen} title="Venue Chat"
+              className="relative rounded-xl bg-white/10 p-1.5 text-oat-100 hover:bg-white/20"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              {unreadChat > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-amberwarm-400 text-[9px] font-black text-espresso">
+                  {unreadChat}
+                </span>
+              )}
+            </button>
 
-          <VoiceChatDock />
+            <VoiceChatDock />
 
-          <LeaveMatchButton
-            type="button"
-            active={!isSpectator && !isFinished}
-            practice={tutorialMode}
-            onLeave={() => onExitGame({ finished: isFinished })}
-            className="inline-flex items-center gap-1 rounded-xl bg-oat-100/15 px-2 py-1 text-[11px] font-bold text-oat-50 hover:bg-terracotta-500"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline short:hidden">Café</span>
-          </LeaveMatchButton>
-        </div>
+            <LeaveMatchButton
+              type="button"
+              active={!isSpectator && !isFinished}
+              practice={tutorialMode}
+              onLeave={() => onExitGame({ finished: isFinished })}
+              className="inline-flex items-center gap-1 rounded-xl bg-oat-100/15 px-2 py-1 text-[11px] font-bold text-oat-50 hover:bg-terracotta-500"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline short:hidden">Café</span>
+            </LeaveMatchButton>
+          </div>
+        )}
       </header>
 
       {/* Floating Event Toast */}
@@ -1078,7 +1664,7 @@ export function CrowdHuntOverlay({
 
       {/* ================= MAIN TOP-DOWN CROWD ARENA ================= */}
       <main className="crowd-arena relative flex min-h-0 flex-1 flex-col gap-2 bg-[#182938] p-2 sm:p-2.5 short:gap-1 short:p-1.5">
-        {canControl && (
+        {!tvMode && canControl && (
           <div className="crowd-role" data-role={myJailed ? "jailed" : myRole}>
             <strong>{myJailed ? <Lock/> : myRole === "seeker" ? <ShieldAlert/> : <Coffee/>}
               {myJailed ? "Jailed" : myRole === "seeker" ? "Seeker" : "Hider"}
@@ -1103,14 +1689,14 @@ export function CrowdHuntOverlay({
         <div className="crowd-map relative min-h-0 flex-1">
           <CrowdHuntCanvas
             publicState={publicState}
-            privateState={privateState}
-            isSpectator={isSpectator}
-            cameraMode={cameraMode}
+            privateState={tvMode ? null : privateState}
+            isSpectator={tvMode || isSpectator}
+            cameraMode={tvMode ? "overview" : cameraMode}
             bursts={bursts}
             localInputRef={localInputRef}
             localPoseRef={localPoseRef}
             onRequestPoseSync={handleRequestPoseSync}
-            onClickCaptureTarget={canCapture ? actorId => sendAction({ type: "CAPTURE", targetActorId: actorId }) : undefined}
+            onClickCaptureTarget={!tvMode && canCapture ? actorId => sendAction({ type: "CAPTURE", targetActorId: actorId }) : undefined}
             onOutOfRange={() => showNotice("Move closer to that guest.", "info")}
           />
           <MatchCountdownOverlay
@@ -1167,7 +1753,7 @@ export function CrowdHuntOverlay({
       </main>
 
       {/* ================= CONTROLS: DESKTOP BAR / GAME BOY PORTRAIT / MLBB LANDSCAPE ================= */}
-      {canControl && privateState && (
+      {!tvMode && canControl && privateState && (
         <MobileGamePad
           theme="slate"
           dataTour="ch-controls"
@@ -1327,7 +1913,7 @@ export function CrowdHuntOverlay({
       )}
 
       {/* ================= CHAT DRAWER ================= */}
-      {chatOpen && (
+      {!tvMode && chatOpen && (
         <div role="region" aria-label="Venue chat"
           onKeyDown={event => {
             if (event.key === "Escape") {

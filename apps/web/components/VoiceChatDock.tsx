@@ -6,7 +6,11 @@ import {
   ChevronDown, HeadphoneOff, Headphones, Mic, MicOff, PhoneOff,
   Radio, Volume2, VolumeX, X,
 } from "lucide-react";
-import type { TableFolkVoiceEngine, VoiceStateSnapshot } from "@/lib/voiceEngine";
+import {
+  VOICE_CHAT_ENABLED,
+  type TableFolkVoiceEngine,
+  type VoiceStateSnapshot,
+} from "@/lib/voiceEngine";
 import { Dialog } from "./Dialog";
 
 interface VoiceSession {
@@ -25,8 +29,9 @@ export function VoiceProvider({ session, children }: {
   session: VoiceSession | null;
   children: React.ReactNode;
 }) {
-  const engine = session?.engine;
-  const active = session?.snapshot.joined && session.snapshot.pushToTalk;
+  const effectiveSession = VOICE_CHAT_ENABLED ? session : null;
+  const engine = effectiveSession?.engine;
+  const active = effectiveSession?.snapshot.joined && effectiveSession?.snapshot.pushToTalk;
   useEffect(() => {
     if (!active || !engine) return;
     const release = () => engine.setPttHeld(false);
@@ -52,7 +57,7 @@ export function VoiceProvider({ session, children }: {
       release();
     };
   }, [engine, active]);
-  return <VoiceContext.Provider value={session}>{children}</VoiceContext.Provider>;
+  return <VoiceContext.Provider value={effectiveSession}>{children}</VoiceContext.Provider>;
 }
 
 function TalkButton({ session, compact = false }: { session: VoiceSession; compact?: boolean }) {
@@ -211,7 +216,7 @@ function VoicePanel({ session, close }: { session: VoiceSession; close: () => vo
 export function VoiceChatDock({ variant = "match" }: { variant?: "cafe" | "match" | "results" }) {
   const session = useContext(VoiceContext);
   const [open, setOpen] = useState(false);
-  if (!session) return null;
+  if (!VOICE_CHAT_ENABLED || !session) return null;
   const { engine, snapshot: s, targetChannelId, channelLabel } = session;
   const off = s.reconnecting || s.deafened || s.muted;
   const hold = s.joined && !off && s.pushToTalk;
