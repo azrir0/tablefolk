@@ -1,5 +1,6 @@
 "use client";
 
+import { carriedCookware, drawStations, kitchenBackdrop, stationFocus, stationInset, trackWork } from "./SkilletKitchenArt";
 import { paintKitchenMark } from "./KitchenArt";
 
 import React, { useEffect, useRef } from "react";
@@ -35,6 +36,7 @@ interface SkilletRushCanvasProps {
   state: SkilletPublicState;
   myUserId: string;
   showBothKitchens?: boolean;
+  landscapePad?: boolean;
   targetTile: { x: number; y: number } | null;
   localInputRef?: React.RefObject<SkilletLocalInput>;
   onPingTile?: (x: number, y: number) => void;
@@ -42,6 +44,11 @@ interface SkilletRushCanvasProps {
 }
 
 const CHEF_COLLISION_RADIUS = 0.34;
+
+function isTileWalkableAt(state: SkilletPublicState, x: number, y: number) {
+  const tile = getTileAt(state, Math.floor(x), Math.floor(y));
+  return !!tile && isTileWalkable(tile);
+}
 
 function canChefOccupy(
   state: Pick<SkilletPublicState, "width" | "height" | "tiles" | "config">,
@@ -298,16 +305,7 @@ function drawHeldItem(
   nowMs: number
 ) {
   if (item.kind === "extinguisher") {
-    ctx.fillStyle = "#DC2626";
-    drawRoundRect(ctx, cx - size * 0.22, cy - size * 0.32, size * 0.44, size * 0.64, 5);
-    ctx.fill();
-    ctx.strokeStyle = "#7F1D1D";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = "#1F2937";
-    ctx.fillRect(cx - size * 0.08, cy - size * 0.42, size * 0.16, size * 0.12);
-    ctx.fillStyle = "#FEF3C7";
-    ctx.fillRect(cx - size * 0.14, cy - size * 0.05, size * 0.28, size * 0.16);
+    paintKitchenMark(ctx, "🧯", cx, cy, size * .94);
     return;
   }
 
@@ -357,6 +355,13 @@ function drawHeldItem(
     ctx.lineWidth = 2;
     ctx.stroke();
 
+    if (item.clean && !item.burned) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, size * .27, 0, Math.PI * 2);
+      ctx.strokeStyle = "#c4d6ce";
+      ctx.lineWidth = Math.max(1, size * .035);
+      ctx.stroke();
+    }
     if (!item.clean) {
       ctx.fillStyle = "#7C5A43";
       ctx.beginPath();
@@ -407,334 +412,14 @@ function drawHeldItem(
     return;
   }
 
-  if (item.kind === "cookware") {
-    // Cast-iron pot or skillet pan
-    ctx.fillStyle = "#334155";
-    ctx.fillRect(cx + size * 0.24, cy - size * 0.06, size * 0.24, size * 0.12);
-    ctx.beginPath();
-    ctx.arc(cx, cy, size * 0.35, 0, Math.PI * 2);
-    ctx.fillStyle = item.tool === "pan" ? "#374151" : "#475569";
-    ctx.fill();
-    ctx.strokeStyle = "#1E293B";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    if (item.contents.length > 0) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, size * 0.24, 0, Math.PI * 2);
-      ctx.fillStyle = item.burned
-        ? "#1C1917"
-        : item.cookProgress >= 1
-          ? "#D97706"
-          : SKILLET_INGREDIENTS[item.contents[0]!.ingredientId].color;
-      ctx.fill();
-
-      ctx.font = `${Math.round(size * 0.32)}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      const labelEmoji = item.burned
-        ? "💨"
-        : SKILLET_INGREDIENTS[item.contents[0]!.ingredientId].emoji;
-      paintKitchenMark(ctx,labelEmoji,cx,cy,size * .44);
-
-      if (item.contents.length > 1) {
-        ctx.fillStyle = "#1F2937";
-        ctx.beginPath();
-        ctx.arc(cx + size * 0.24, cy - size * 0.22, size * 0.14, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = `700 ${Math.round(size * 0.2)}px sans-serif`;
-        ctx.fillText(`${item.contents.length}`, cx + size * 0.24, cy - size * 0.21);
-      }
-
-      if (!item.burned) {
-        if (item.cookProgress < 1) {
-          drawProgressBar(ctx, cx - size * 0.38, cy + size * 0.32, size * 0.76, 6, item.cookProgress, "#22C55E");
-        } else {
-          const warnColor =
-            item.burnProgress > 0.45 && Math.sin(nowMs / 100) > 0 ? "#EF4444" : "#F59E0B";
-          drawProgressBar(ctx, cx - size * 0.38, cy + size * 0.32, size * 0.76, 6, item.burnProgress || 1, warnColor);
-        }
-      }
-    }
-  }
-}
-
-function drawTile(
-  ctx: CanvasRenderingContext2D,
-  tile: KitchenTile,
-  ts: number,
-  state: SkilletPublicState,
-  nowMs: number
-) {
-  const px = tile.x * ts;
-  const py = tile.y * ts;
-  const isCheck = (tile.x + tile.y) % 2 === 0;
-
-  // Floor base
-  if (tile.kind === "floor" || (tile.kind === "sliding_counter" && tile.slidingOpen)) {
-    if (state.config.mode === "versus" && tile.team === "red") {
-      ctx.fillStyle = isCheck ? "#FDF2EE" : "#F7E4DC";
-    } else if (state.config.mode === "versus" && tile.team === "blue") {
-      ctx.fillStyle = isCheck ? "#EFF5FB" : "#E1ECF7";
-    } else {
-      ctx.fillStyle = isCheck ? "#F9F1E4" : "#F2E5D2";
-    }
-    ctx.fillRect(px, py, ts, ts);
-
-    if (tile.kind === "sliding_counter" && tile.slidingOpen) {
-      ctx.strokeStyle = "rgba(217, 119, 6, 0.45)";
-      ctx.setLineDash([4, 4]);
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(px + 3, py + 3, ts - 6, ts - 6);
-      ctx.setLineDash([]);
-    }
-  } else if (tile.kind === "wall") {
-    ctx.fillStyle = "#3B2B26";
-    ctx.fillRect(px, py, ts, ts);
-    ctx.fillStyle = "#4F3B34";
-    ctx.fillRect(px + 2, py + 2, ts - 4, ts - 6);
-  } else {
-    // Counter base
-    ctx.fillStyle = "#785742";
-    ctx.fillRect(px, py, ts, ts);
-    ctx.fillStyle =
-      tile.kind === "pass_counter"
-        ? "#E6C79C"
-        : tile.kind === "sliding_counter"
-          ? "#E9B96E"
-          : "#D9B991";
-    drawRoundRect(ctx, px + 2, py + 2, ts - 4, ts - 5, 6);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(59,43,38,0.28)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Specialized station surfaces
-    if (
-      tile.kind === "conveyor_e" ||
-      tile.kind === "conveyor_w" ||
-      tile.kind === "conveyor_n" ||
-      tile.kind === "conveyor_s"
-    ) {
-      ctx.fillStyle = "#475569";
-      drawRoundRect(ctx, px + 3, py + 3, ts - 6, ts - 6, 5);
-      ctx.fill();
-      const flip = state.conveyorsReversed ? -1 : 1;
-      const dir =
-        tile.kind === "conveyor_e"
-          ? flip > 0 ? "→" : "←"
-          : tile.kind === "conveyor_w"
-            ? flip > 0 ? "←" : "→"
-            : tile.kind === "conveyor_s"
-              ? flip > 0 ? "↓" : "↑"
-              : flip > 0 ? "↑" : "↓";
-      ctx.fillStyle = state.conveyorsReversed ? "#FBBF24" : "#94A3B8";
-      ctx.font = `800 ${Math.round(ts * 0.42)}px sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      const drift = ((nowMs / 40) % 6) - 3;
-      ctx.fillText(
-        dir,
-        px + ts / 2 + (dir === "→" ? drift : dir === "←" ? -drift : 0),
-        py + ts / 2 + (dir === "↓" ? drift : dir === "↑" ? -drift : 0)
-      );
-    } else if (tile.kind === "chop_board") {
-      ctx.fillStyle = "#F5E6CC";
-      drawRoundRect(ctx, px + 6, py + 7, ts - 12, ts - 14, 5);
-      ctx.fill();
-      ctx.strokeStyle = "#A17C54";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = "#94A3B8";
-      ctx.fillRect(px + ts - 14, py + 10, 4, ts - 22);
-    } else if (tile.kind === "stove") {
-      ctx.fillStyle = "#292524";
-      drawRoundRect(ctx, px + 4, py + 4, ts - 8, ts - 8, 6);
-      ctx.fill();
-      ctx.strokeStyle = tile.item ? "#F97316" : "#57534E";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(px + ts / 2, py + ts / 2, ts * 0.28, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (tile.kind === "oven") {
-      ctx.fillStyle = "#9A3412";
-      drawRoundRect(ctx, px + 4, py + 4, ts - 8, ts - 8, 7);
-      ctx.fill();
-      ctx.fillStyle = tile.item ? "#FB923C" : "#431407";
-      drawRoundRect(ctx, px + 9, py + 11, ts - 18, ts - 20, 5);
-      ctx.fill();
-      ctx.fillStyle = "#FED7AA";
-      ctx.font = `800 ${Math.round(ts * 0.18)}px sans-serif`;
-      ctx.textAlign = "center";
-      ctx.fillText("OVEN", px + ts / 2, py + 9);
-    } else if (tile.kind === "serve") {
-      ctx.fillStyle = "#D97706";
-      drawRoundRect(ctx, px + 3, py + 3, ts - 6, ts - 6, 6);
-      ctx.fill();
-      ctx.fillStyle = "#FEF3C7";
-      ctx.font = `900 ${Math.round(ts * 0.22)}px sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("SERVE", px + ts / 2, py + ts * 0.35);
-      ctx.font = `${Math.round(ts * 0.34)}px sans-serif`;
-      paintKitchenMark(ctx,"🔔",px + ts / 2,py + ts * .68,ts * .48);
-    } else if (tile.kind === "sink") {
-      ctx.fillStyle = "#0284C7";
-      drawRoundRect(ctx, px + 5, py + 5, ts - 10, ts - 10, 6);
-      ctx.fill();
-      ctx.fillStyle = "#BAE6FD";
-      drawRoundRect(ctx, px + 9, py + 9, ts - 18, ts - 18, 4);
-      ctx.fill();
-      if ((tile.dirtyPlatesQueued ?? 0) > 0) {
-        ctx.fillStyle = "#7C5A43";
-        ctx.beginPath();
-        ctx.arc(px + ts * 0.38, py + ts * 0.52, ts * 0.18, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = `800 ${Math.round(ts * 0.2)}px sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(`${tile.dirtyPlatesQueued}`, px + ts * 0.38, py + ts * 0.52);
-      }
-      if ((tile.cleanPlatesQueued ?? 0) > 0) {
-        ctx.fillStyle = "#FFFFFF";
-        ctx.beginPath();
-        ctx.arc(px + ts * 0.68, py + ts * 0.52, ts * 0.18, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "#0369A1";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.fillStyle = "#0369A1";
-        ctx.font = `800 ${Math.round(ts * 0.2)}px sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(`${tile.cleanPlatesQueued}`, px + ts * 0.68, py + ts * 0.52);
-      }
-      if ((tile.washProgress ?? 0) > 0) {
-        drawProgressBar(ctx, px + 5, py + ts - 10, ts - 10, 6, tile.washProgress ?? 0, "#38BDF8");
-      }
-    } else if (tile.kind === "plate_return") {
-      ctx.fillStyle = "#64748B";
-      drawRoundRect(ctx, px + 4, py + 4, ts - 8, ts - 8, 6);
-      ctx.fill();
-      ctx.fillStyle = "#E2E8F0";
-      ctx.font = `800 ${Math.round(ts * 0.18)}px sans-serif`;
-      ctx.textAlign = "center";
-      ctx.fillText("DIRTY", px + ts / 2, py + ts * 0.28);
-      if ((tile.dirtyPlatesQueued ?? 0) > 0) {
-        ctx.fillStyle = "#B5A392";
-        ctx.beginPath();
-        ctx.arc(px + ts / 2, py + ts * 0.62, ts * 0.22, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#1E293B";
-        ctx.font = `900 ${Math.round(ts * 0.22)}px sans-serif`;
-        ctx.textBaseline = "middle";
-        ctx.fillText(`${tile.dirtyPlatesQueued}`, px + ts / 2, py + ts * 0.62);
-      }
-    } else if (tile.kind === "trash") {
-      ctx.fillStyle = "#3F3F46";
-      drawRoundRect(ctx, px + 6, py + 6, ts - 12, ts - 12, 6);
-      ctx.fill();
-      ctx.font = `${Math.round(ts * 0.38)}px sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      paintKitchenMark(ctx,"🗑️",px + ts / 2,py + ts / 2,ts * .6);
-    } else if (tile.kind === "extinguisher_stand") {
-      ctx.fillStyle = "#FEE2E2";
-      drawRoundRect(ctx, px + 5, py + 5, ts - 10, ts - 10, 6);
-      ctx.fill();
-      ctx.strokeStyle = "#EF4444";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    } else if (tile.kind === "crate" && tile.crateIngredient) {
-      const meta = SKILLET_INGREDIENTS[tile.crateIngredient];
-      ctx.fillStyle = "#A16207";
-      drawRoundRect(ctx, px + 3, py + 3, ts - 6, ts - 6, 6);
-      ctx.fill();
-      ctx.fillStyle = "#FEF3C7";
-      drawRoundRect(ctx, px + 6, py + 6, ts - 12, ts - 12, 4);
-      ctx.fill();
-      ctx.font = `${Math.round(ts * 0.42)}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      paintKitchenMark(ctx,meta.emoji,px + ts / 2,py + ts * .41,ts * .56);
-      ctx.fillStyle = "#3B2B26";
-      ctx.font = `800 ${Math.max(8, Math.round(ts * 0.17))}px sans-serif`;
-      ctx.fillText(meta.shortName, px + ts / 2, py + ts * 0.78, ts - 3);
-    }
-  }
-
-  // Draw item resting on this tile
-  if (tile.item) {
-    drawHeldItem(ctx, tile.item, px + ts / 2, py + ts / 2, ts * 0.86, nowMs);
-  }
-
-  // Draw live fire animation
-  if (tile.onFire) {
-    const flicker = 0.85 + 0.15 * Math.sin(nowMs / 70 + tile.x * 3);
-    ctx.fillStyle = `rgba(239, 68, 68, ${0.35 * flicker})`;
-    ctx.fillRect(px, py, ts, ts);
-    ctx.font = `${Math.round(ts * 0.62 * flicker)}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    paintKitchenMark(ctx,"🔥",px + ts / 2,py + ts / 2,ts * .82);
-    if ((tile.fireProgress ?? 0) > 0) {
-      drawProgressBar(ctx, px + 4, py + 4, ts - 8, 6, tile.fireProgress ?? 0, "#38BDF8");
-    }
-  }
-}
-
-// Keep the pot rail outside the playable grid on taller phones.
-function drawPotRail(ctx: CanvasRenderingContext2D, width: number, gap: number) {
-  if (gap < 62) return;
-  ctx.save();
-  ctx.translate(width / 2, gap / 2);
-  const scale = Math.min(1.35, width / 300, gap / 78);
-  ctx.scale(scale, scale);
-  ctx.lineCap = "round";
-  ctx.globalAlpha = .74;
-  ctx.strokeStyle = "#b98250";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(-123, -19);
-  ctx.lineTo(123, -19);
-  ctx.stroke();
-  for (const x of [-121, 121]) {
-    ctx.beginPath();
-    ctx.arc(x, -19, 4, 0, 2 * Math.PI);
-    ctx.fillStyle = "#e4ba77";
-    ctx.fill();
-  }
-  for (const [x, r, copper] of [[-84, 14, true], [-43, 10, false], [0, 17, true], [45, 11, true], [84, 13, false]] as const) {
-    ctx.save();
-    ctx.translate(x, -19);
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = "#d8ad78";
-    ctx.beginPath();
-    ctx.moveTo(0, -2);
-    ctx.lineTo(0, 20);
-    ctx.stroke();
-    ctx.translate(0, 17 + r);
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, 2 * Math.PI);
-    ctx.fillStyle = copper ? "#b9653a" : "#697b78";
-    ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, r - 4, Math.PI, 1.48 * Math.PI);
-    ctx.strokeStyle = "#f4d6a1";
-    ctx.stroke();
-    ctx.restore();
-  }
-  ctx.restore();
+  if (item.kind === "cookware") carriedCookware(ctx, item, cx, cy, size);
 }
 
 export function SkilletRushCanvas({
   state,
   myUserId,
   showBothKitchens,
+  landscapePad,
   targetTile,
   localInputRef,
   onPingTile,
@@ -746,7 +431,7 @@ export function SkilletRushCanvas({
   const targetRef = useRef(targetTile);
   const speakingRef = useRef(speakingUserIds);
   const localInputHolderRef = useRef(localInputRef);
-  const layoutRef = useRef<{ ts: number; ox: number; oy: number }>({ ts: 48, ox: 0, oy: 0 });
+  const layoutRef = useRef({ ts: 48, ox: 0, oy: 0, left: 0, right: 0 });
   const interpPosRef = useRef<Map<string, InterpChefState>>(new Map());
 
   stateRef.current = state;
@@ -756,6 +441,10 @@ export function SkilletRushCanvas({
 
   useEffect(() => {
     let rafId = 0;
+    const backdrop = kitchenBackdrop();
+    const workUntil = new Map<number, number>();
+    const working = (t: KitchenTile) => (workUntil.get(t.y * stateRef.current.width + t.x) ?? 0) > lastTs;
+    let focus: ReturnType<typeof stationFocus> = null;
     const narrow = window.matchMedia("(max-width: 540px)");
     const isCoarse =
       window.matchMedia?.("(pointer: coarse)")?.matches ||
@@ -799,7 +488,10 @@ export function SkilletRushCanvas({
           // Update 60 FPS local chef prediction + velocity-guided remote chef interpolation FIRST
           // so target-tile highlights, shadows, and sprites stay perfectly locked together!
           const snapChanged = st !== prevSt;
-          if (snapChanged) prevSt = st;
+          if (snapChanged) {
+            trackWork(workUntil, prevSt, st, time);
+            prevSt = st;
+          }
           const remoteAlpha = 1 - Math.exp(-15 * dt);
           const stopAlpha = 1 - Math.exp(-13 * dt);
           const localInput = localInputHolderRef.current?.current;
@@ -973,31 +665,28 @@ export function SkilletRushCanvas({
           // Mirrored kitchens share a one-column divider. Keep hit testing in world coordinates.
           const me = st.chefs.find(c => c.userId === myUserId);
           const myTeam = me?.team ?? "coop";
-          const focusTeam = narrow.matches && !showBothKitchens && st.config.mode === "versus"
+          const focusTeam = (narrow.matches || landscapePad) && !showBothKitchens && st.config.mode === "versus"
             && myTeam !== "coop" && st.phase !== "FINISHED" && canPing;
           const columns = focusTeam ? (st.width - 1) / 2 : st.width;
           const bannerH = st.config.mode === "versus" && !focusTeam && cssH > 120 && cssW >= 200 ? 22 : 0;
-          const ts = Math.min(cssW / columns, (cssH - bannerH) / st.height);
+          const ts = Math.max(.01, Math.min(cssW / columns, (cssH - bannerH) / st.height));
           const left = focusTeam && myTeam === "blue" ? (st.width - columns) * ts : 0;
           const boardW = ts * columns;
           const right = left + boardW;
           const boardH = ts * st.height;
           const ox = (cssW - boardW) / 2 - left;
           const oy = (cssH - boardH + bannerH) / 2;
-          layoutRef.current = { ts, ox, oy };
+          layoutRef.current = { ts, ox, oy, left, right };
 
-          drawPotRail(ctx, cssW, oy - bannerH);
-          ctx.translate(ox, oy);
-
-          // Draw station details at a minimum logical size so inset shapes never invert.
-          ctx.save();
-          const tileSize = Math.max(32, ts);
-          ctx.scale(ts / tileSize, ts / tileSize);
-          for (const tile of st.tiles) {
-            if (focusTeam && tile.team !== myTeam) continue;
-            drawTile(ctx, tile, tileSize, st, nowMs);
+          const side = focusTeam ? myTeam : null;
+          backdrop(ctx, st, cssW, cssH, ts, bannerH, side, dpr);
+          if (snapChanged) {
+            const target = targetRef.current;
+            focus = me && canPing ? stationFocus(st, me, target ? getTileAt(st, target.x, target.y) : null) : null;
           }
-          ctx.restore();
+          if (focus) stationInset(ctx, st, focus, cssW, cssH, (cssW - boardW) / 2, cssH - oy - boardH, nowMs, drawHeldItem, working);
+          ctx.translate(ox, oy);
+          drawStations(ctx, st, ts, side, nowMs, drawHeldItem, working);
 
           // 2. Versus Team Banner divider labels
           if (bannerH && boardW >= 200) {
@@ -1049,9 +738,13 @@ export function SkilletRushCanvas({
                 }) ?? targetRef.current
               : targetRef.current;
           if (tgt && st.phase === "SHIFT") {
-            const pulse = 0.65 + 0.35 * Math.sin(nowMs / 150);
+            const pulse = 0.87 + 0.13 * Math.sin(nowMs / 150);
+            ctx.lineWidth = Math.min(6, ts * .128);
+            ctx.strokeStyle = "#3a291ce0";
+            drawRoundRect(ctx, tgt.x * ts + 2, tgt.y * ts + 2, ts - 4, ts - 4, 7);
+            ctx.stroke();
             ctx.strokeStyle = `rgba(242, 183, 73, ${pulse})`;
-            ctx.lineWidth = 3.5;
+            ctx.lineWidth = Math.min(3.5, ts * .078);
             drawRoundRect(ctx, tgt.x * ts + 2, tgt.y * ts + 2, ts - 4, ts - 4, 7);
             ctx.stroke();
           }
@@ -1167,10 +860,12 @@ export function SkilletRushCanvas({
 
             const isMoving = pos.isMoving;
             const stepPhase = nowMs / 95 + chef.seatIndex * 1.7;
-            const bob =
-              isMoving && !motion.matches ? Math.abs(Math.sin(stepPhase)) * (ts * 0.085) : 0;
+            const isWorking = chef.workingTileKey && chef.holdingAction && !motion.matches && !isMoving;
+            const reach = isWorking ? (.5 + .5 * Math.cos(nowMs / 54)) : 0;
+            const bob = isMoving && !motion.matches
+              ? Math.abs(Math.sin(stepPhase)) * (ts * 0.085) : -ts * .055 * (isWorking ? 1 - reach : 0);
             const tilt =
-              isMoving && !motion.matches ? Math.sin(stepPhase) * 0.065 : 0;
+              isMoving && !motion.matches ? Math.sin(stepPhase) * 0.065 : fx * reach * .09;
 
             const chefAvatar = resolveChefAvatar(chef);
             const sprite = getChefAvatarSprite(chefAvatar, view, ringColor, ringRim);
@@ -1220,25 +915,31 @@ export function SkilletRushCanvas({
                 ? "rgba(35,45,71,0.9)"
                 : "rgba(59,43,38,0.8)";
             const clampNameX = (x: number) => Math.max(left + tw / 2, Math.min(right - tw / 2, x));
-            const nameY = Math.min(boardH - 15, cy + ts * .34);
+            const below = getTileAt(st, Math.floor(pos.x), Math.floor(pos.y + .72));
+            // A nameplate directly below the chef can cover a station being used.
+            const offsetName = !!below && !isTileWalkable(below) && (below.kind !== "counter" || !!below.item);
+            const nameY = Math.max(0, Math.min(boardH - 15, offsetName ? cy - 7 : cy + ts * .34));
             // Slide labels sideways when the next chef's hat would cover them.
             const clear = (x: number) => !drawOrderChefs.some(other =>
               other.chef !== chef && Math.abs(other.pos.x * ts - x) < tw / 2 + ts * .4 &&
               other.pos.y * ts - ts * .84 < nameY + 15 && other.pos.y * ts + ts * .28 > nameY);
             const move = tw / 2 + ts * .45;
-            const nameX = [cx, cx - move, cx + move].map(clampNameX).find(clear) ?? clampNameX(cx);
-            drawRoundRect(ctx, nameX - tw / 2, nameY, tw, 15, 7);
+            const candidates = offsetName ? [cx - move, cx + move] : [cx, cx - move, cx + move];
+            const nameX = candidates.map(clampNameX).find(x => clear(x) &&
+              (!offsetName || (Math.abs(cx - x) >= move - 1 && isTileWalkableAt(st, x / ts, pos.y)))) ?? clampNameX(cx);
+            const nameTop = offsetName && nameX === cx ? Math.min(boardH - 15, cy + ts * .34) : nameY;
+            drawRoundRect(ctx, nameX - tw / 2, nameTop, tw, 15, 7);
             ctx.fill();
             ctx.fillStyle = isMe ? "#FDE68A" : "#FAF4EA";
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
-            if (speaking) paintKitchenMark(ctx,"🎙",nameX - tw/2 + 10, nameY + 7.5, 13);
-            if (role) paintKitchenMark(ctx,role,nameX - tw/2 + (speaking ? 23 : 10),nameY + 7.5,13);
-            ctx.fillText(shortName, nameX + icons/2, nameY + 7.5);
+            if (speaking) paintKitchenMark(ctx,"🎙",nameX - tw/2 + 10, nameTop + 7.5, 13);
+            if (role) paintKitchenMark(ctx,role,nameX - tw/2 + (speaking ? 23 : 10),nameTop + 7.5,13);
+            ctx.fillText(shortName, nameX + icons/2, nameTop + 7.5);
 
             if (hasCallouts) {
               busy.push({ x: cx - ts * 0.44, y: cy - ts * 0.96, w: ts * 0.88, h: ts * 1.32 });
-              busy.push({ x: nameX - tw / 2, y: nameY, w: tw, h: 15 });
+              busy.push({ x: nameX - tw / 2, y: nameTop, w: tw, h: 15 });
             }
             if (chef.shoutText) {
               const split = chef.shoutText.indexOf(" ");
@@ -1275,12 +976,12 @@ export function SkilletRushCanvas({
           }
 
           // 7. Blueprint Preview Callout Tags during 6s PREVIEW phase!
-          if (st.phase === "PREVIEW") {
+          if (st.phase === "PREVIEW" && ts >= 18) {
             const labelKinds: Partial<Record<KitchenTile["kind"], { text: string; bg: string }>> = {
-              serve: { text: "SERVE", bg: "#D97706" },
-              sink: { text: "SINK", bg: "#0284C7" },
+              serve: { text: "SERVE", bg: "#914607" },
+              sink: { text: "SINK", bg: "#155e82" },
               chop_board: { text: "CHOP", bg: "#15803D" },
-              stove: { text: "STOVE", bg: "#EA580C" },
+              stove: { text: "STOVE", bg: "#b24415" },
               oven: { text: "OVEN", bg: "#B91C1C" },
               plate_return: { text: "RETURN", bg: "#475569" },
             };
@@ -1290,8 +991,9 @@ export function SkilletRushCanvas({
               if (!badge) continue;
               const bx = tile.x * ts + ts / 2;
               const by = tile.y * ts + 8;
-              ctx.font = "900 9px sans-serif";
-              const bw = Math.min(ts * 1.3, ctx.measureText(badge.text).width + 8);
+              // Adjacent stove/board pairs must never share label space.
+              ctx.font = ts < 32 ? "800 8px sans-serif" : "900 9px sans-serif";
+              const bw = Math.min(ts - 1, ctx.measureText(badge.text).width + 8);
               ctx.fillStyle = badge.bg;
               const labelX = Math.max(left + bw / 2, Math.min(right - bw / 2, bx));
               drawRoundRect(ctx, labelX - bw / 2, by - 7, bw, 14, 5);
@@ -1316,7 +1018,7 @@ export function SkilletRushCanvas({
       cancelAnimationFrame(rafId);
       unsubFps();
     };
-  }, [myUserId, showBothKitchens, canPing]);
+  }, [myUserId, showBothKitchens, canPing, landscapePad]);
 
   const aspectRatio = `${state.width} / ${state.height}`;
 
@@ -1326,9 +1028,10 @@ export function SkilletRushCanvas({
     const st = stateRef.current;
     if (!canvas || !st || st.phase === "FINISHED") return;
     const rect = canvas.getBoundingClientRect();
-    const { ts, ox, oy } = layoutRef.current;
-    if (ts <= 0) return;
-    const gx = Math.floor((e.clientX - rect.left - ox) / ts);
+    const { ts, ox, oy, left, right } = layoutRef.current;
+    const x = e.clientX - rect.left - ox;
+    if (ts <= 0 || x < left || x >= right) return;
+    const gx = Math.floor(x / ts);
     const gy = Math.floor((e.clientY - rect.top - oy) / ts);
     if (gx >= 0 && gx < st.width && gy >= 0 && gy < st.height) {
       onPingTile(gx, gy);

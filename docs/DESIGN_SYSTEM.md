@@ -50,7 +50,7 @@ Store cover paintings in `apps/web/public/games/<slug>.webp`. Keep the main silh
 | Game | Visual cue | Check when editing |
 | --- | --- | --- |
 | Chef Pass | Counter ingredients, ticket icons and neighbour requests | Fill all six positions and check the timer, both handoff lanes, Prep and Compost. Keep a tap alternative for gestures. |
-| Cook Rush | Shared ingredient silhouettes, chef hats and copper cookware | Keep labels clear of stations in both kitchens. All six shout buttons should fit in short landscape. |
+| Cook Rush | Pine enamel, brass ticket clips, oak counters and copper cookware | Check the station art at 24 and 64 px. Test the shout picker and adjustable thumb controls in landscape. Keep the enlarged station outside the play area. |
 | Crowd Hunt | Venue landmarks, guest silhouettes and activity badges | Use identical activity marks for guests and hiders. Keep the player's role outside the map and show the full roster at reveal. |
 | Draw Chain | Ruled sketchbook and binding | Leave the drawing surface and prompt readable. |
 | One Card | Suit shapes under numbers | The suit and number remain distinct when the hand overlaps. |
@@ -63,6 +63,15 @@ Store cover paintings in `apps/web/public/games/<slug>.webp`. Keep the main silh
 | Gem Craft | Facets and tier markings | Costs and points remain distinguishable from the engraving. |
 | Gold Mole | Brass fittings and leaf details | Route edges, blockages and tools remain obvious. |
 | Mask Swap | Filigree and uniform backs | A face-down card never reveals the mask through its decoration. |
+
+## Cook Rush station feedback
+
+The kitchen uses [SkilletKitchenArt.ts](../apps/web/components/SkilletKitchenArt.ts) for surfaces, equipment and effects. Draw each station inside a 64-unit tile. Cache the floor and counters, then paint the moving parts from the current match state. A change in the sliding counters, view, board or screen size must invalidate the backdrop.
+
+- Show a single stroke for a tap and repeated strokes for held work. Stop movement when work ends. Leave progress, readiness and warnings visible with reduced motion.
+- Keep the pot, pan and oven distinct at small sizes. Cooking fills the green gauge. A check marks ready food and the amber gauge counts down to burning. A red exclamation mark warns the chef to act.
+- Use spare space for a close-up of the active station. Fire and imminent burning take priority. Never display the opposing team's close-up. Keep the drawing and tile hit tests on the same coordinate system.
+- Check a 320 px preview with two adjacent stations, a four-ingredient ticket, a claimed order, an active sink and both single and split kitchen views in landscape.
 
 ## Review before release
 

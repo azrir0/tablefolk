@@ -1,6 +1,14 @@
 # TableFolk UI audit
 
-27–28 December 2026 · Web, desktop and mobile
+27–30 December 2026 · Web, desktop and mobile
+
+## Cook Rush kitchen and controls · 30 December
+
+Replaced the station placeholders with illustrated kitchen equipment. A knife stroke follows a tap or held chop, a pot bubbles and a pan sears on the stove. Oven heat, washing, spraying and fire respond to the corresponding game state. When space permits, the margin shows a larger station and the remaining time to remove cooked food. The [design system](docs/DESIGN_SYSTEM.md) describes the cues.
+
+Order slips now show remaining seconds, preparation steps and ownership. A phone's held-item label sits between the thumb controls. Landscape controls and the height adjustment sit outside the board. Fixed a narrow preview where adjacent Chop and Stove labels overlapped.
+
+Checked 54 layouts in headless Chrome across 18 sizes from 320×568 to 1920×1080, including short landscape. Compared active, released and reduced-motion frames. Verified keyboard work, single taps, order claims, six shout keys and tile pings on both co-op and blue-team boards. Checked station feedback against 48 generated kitchens and ran the 12 Cook Rush tests. The browser checks used local game states, a simulated room and touch emulation. Physical phones, network latency and live voice were outside this pass.
 
 ## Chef Pass, Cook Rush and Crowd Hunt · 28 December
 

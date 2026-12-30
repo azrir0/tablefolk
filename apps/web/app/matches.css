@@ -377,19 +377,9 @@
   [data-tour="sr-tools"] > div:first-child { flex-wrap: wrap; gap: 5px; }
   [data-tour="sr-tools"] > div:first-child > div { flex-wrap: wrap; }
 }
-[data-tour="srush-controls"] button { touch-action: manipulation; min-height: 38px; }
 [data-tour="srush-shouts"] { max-width: 100%; }
 [data-tour="srush-shouts"] button { min-height: 32px; }
-@media (max-width: 767px) and (min-height: 541px) {
-  [data-tour="srush-controls"] { display: grid; grid-template-columns: auto minmax(0,1fr); padding: 8px; }
-  [data-tour="srush-controls"] > div:nth-child(2) { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap-xs); }
-  [data-tour="srush-controls"] > div:nth-child(2) button { padding-inline: 3px; font-size: 11px; }
-  [data-tour="srush-controls"] > div:nth-child(2) button:first-child { grid-column: 1 / -1; }
-  [data-tour="srush-shouts"] { grid-column: 1 / -1; }
-}
 @media (max-height: 540px) {
-  [data-tour="srush-controls"] { padding: 5px; gap: var(--gap-xs); }
-  [data-tour="srush-controls"] button { min-height: 32px; padding-inline: 4px; }
   [data-tour="srush-shouts"] { flex-shrink: 0; flex-wrap: nowrap; }
 }
 
@@ -719,7 +709,7 @@ button[aria-label="Send chat message"], button[aria-label="Close chat"] {
 }
 
 /* One stationary set of shouts keeps both thumbs on the game. */
-[data-tour="srush-controls"] [aria-keyshortcuts="E"] { touch-action: none; user-select: none; }
+.rush-actions [aria-keyshortcuts="E"] { touch-action: none; user-select: none; }
 [data-tour="srush-shouts"] .shout-compact { display: none; }
 [data-tour="srush-shouts"] button { white-space: nowrap; }
 @media (max-width: 1199px), (max-height: 540px) {
@@ -736,14 +726,9 @@ button[aria-label="Send chat message"], button[aria-label="Close chat"] {
 }
 @media (max-height: 540px) {
   [data-tour="srush-shouts"] button { font-size: 10px; min-height: 32px; }
-  [data-tour="srush-controls"] > div:nth-child(2) button { font-size: 11px; }
-  [data-tour="srush-controls"] > div:nth-child(2) button:nth-child(2) svg { display: none; }
 }
 @media (max-width: 560px) and (max-height: 540px) {
   main:has([data-tour="srush-kitchen"]) { flex-direction: column; }
-  [data-tour="srush-controls"] { height: auto; width: 100%; display: grid; grid-template-columns: auto 1fr; }
-  [data-tour="srush-controls"] > div:nth-child(2) { display: flex; }
-  [data-tour="srush-controls"] > div:nth-child(2) button { flex: 1; }
   [data-tour="srush-shouts"] { grid-template-columns: repeat(6,minmax(0,1fr)); }
   [data-tour="srush-shouts"] .kitchen-mark { display: none; }
   .kitchen-preview { width: 100%; max-height: 104px; }
@@ -806,4 +791,172 @@ button[aria-label="Send chat message"], button[aria-label="Close chat"] {
   .crowd-reveal li { display: flex; gap: 6px; }
   .crowd-reveal h2 { font-size: 14px; }
   .crowd-match .crowd-results { top: 57px; left: 14px; right: auto; }
+}
+
+/* Cook Rush · pine enamel, brass order rail and printed tickets */
+.rush-game .match-toolbar[data-tour="srush-hud"] {
+  background: #183e34;
+  border-color: #486156;
+  font-variant-numeric: tabular-nums;
+}
+.rush-game [data-tour="srush-hud"] > :first-child > :first-child { white-space: nowrap; }
+.rush-game [data-tour="srush-orders"] {
+  background: linear-gradient(#291c16 0 4px, #915e35 4px 6px, #ebbc70 6px 8px, #543421 8px 10px, #302019 10px);
+  padding-block: 10px 6px;
+  border-bottom: 1px solid #764d37;
+  scrollbar-width: thin;
+  scrollbar-color: #bb8651 transparent;
+}
+.rush-game .rush-order-heading { text-align: center; color: #ffdf99; }
+.rush-ticket {
+  --ticket-line: #28724f;
+  display: grid;
+  flex: none;
+  gap: 4px;
+  min-width: 172px;
+  border-radius: 3px 3px 8px 8px;
+  color: #38261d;
+  background: #fff7e5;
+  padding: 6px 9px 4px;
+  position: relative;
+  box-shadow: inset 0 3px 0 #e0c4a3, 0 3px 7px #10080455;
+  font-variant-numeric: tabular-nums;
+  transition: background-color .14s, box-shadow .14s;
+}
+.rush-ticket::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: calc(50% - 12px);
+  width: 24px;
+  height: 9px;
+  border: 1px solid #593b20;
+  border-radius: 3px;
+  background: linear-gradient(#ffd88a,#b37836);
+  box-shadow: 0 1px 2px #55301855;
+}
+.rush-ticket[data-time="soon"] { --ticket-line: #b96513; }
+.rush-ticket[data-time="urgent"] { --ticket-line: #af271c; }
+.rush-ticket[data-time="urgent"] time { color: white; background: #af271c; border-radius: 4px; }
+.rush-ticket[data-priority="vip"] { background: #ffebae; }
+.rush-ticket[aria-pressed="true"] { background: #e2f3ef; box-shadow: inset 0 0 0 2px #38967b; }
+.rush-ticket:focus-visible { outline: 3px solid #ffda81; outline-offset: 1px; }
+.rush-ticket:active:enabled { background: #fdd493; }
+@media (hover: hover) {
+  .rush-ticket:hover:enabled { box-shadow: inset 0 0 0 2px #dba146; }
+}
+.rush-ticket-name, .rush-ticket-steps, .rush-ticket-footer { display: flex; align-items: center; gap: 4px; }
+.rush-ticket-name strong { font: 700 14px/1.15 var(--book); white-space: nowrap; }
+.rush-ticket-name time { margin-left: auto; font-size: 12px; min-width: 32px; font-weight: 850; }
+.rush-ticket .kitchen-mark { width: 18px; height: 18px; }
+.rush-ticket-clock { display: block; background: #e4d1b5; height: 4px; border-radius: 4px; }
+.rush-ticket-clock span { display: block; height: 100%; border-radius: inherit; background: var(--ticket-line); }
+.rush-ticket-steps > span {
+  background: #fffdf7; border: 1px solid #dcc7a6; padding: 1px 4px;
+  border-radius: 6px; display: inline-flex; align-items: center;
+}
+.rush-ticket-steps .kitchen-mark + .kitchen-mark { width: 14px; height: 14px; }
+.rush-ticket-steps b { font-size: 10px; text-transform: uppercase; color: #9e381b; }
+.rush-ticket-footer {
+  justify-content: space-between;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 800;
+  border-top: 1px dashed #bb9876;
+  padding-top: 3px;
+}
+.rush-ticket-footer b { color: #18533b; }
+.rush-ticket[data-priority="vip"] b { color: #903412; }
+.rush-ticket-footer > span { padding-inline: 6px; border-radius: 4px; }
+.rush-game .role-row { display: grid; grid-template-columns: auto auto; gap: 5px; }
+.rush-game .role-row > span { display: none; }
+.rush-game .role-row button, .rush-game .kitchen-preview button {
+  border-radius: 8px; font-size: 12px; min-height: 36px;
+}
+.rush-game .kitchen-preview { background: #193e33; border-color: #d19a54; }
+.rush-game .kitchen-surround { border-color: #b8824a; box-shadow: inset 0 0 26px #1d120d80; }
+.rush-game .rush-controls { background: #241914; border-color: #755138; }
+.rush-controls kbd { background: #503e32; border-bottom: 2px solid #92684b; }
+.rush-actions button { min-height: 40px; min-width: 82px; border-radius: 10px; }
+.rush-actions button:nth-child(2) { background: #efb653; color: #3b2517; min-width: 112px; }
+.rush-actions button:nth-child(2)[aria-pressed="true"] { box-shadow: inset 0 0 0 3px #fff3c5; }
+.rush-actions button:last-child { background:#29657b; }
+.rush-controls [data-tour="srush-shouts"] button { border-radius: 8px; min-height: 36px; }
+.rush-game .rush-held {
+  font-size: 11px; font-weight: 800; line-height: 1.15; text-align: center;
+  overflow-wrap: anywhere; color: #ffdfa1; text-wrap: balance;
+}
+.rush-game .tf-mpad__center-col, .rush-game .tf-mpad__center-slot { justify-content: center; min-width: 0; }
+.rush-game .tf-mpad__center-slot > div { width: 100%; min-width: 0; }
+.rush-game .tf-mpad__vents { margin-top: 4px; }
+.rush-game .tf-mpad__deck-body { width: 100%; }
+@media (max-width: 1060px), (max-height: 540px) {
+  .rush-game [data-tour="srush-orders"] .role-row { display: none; }
+}
+@media (max-width: 1199px), (max-height: 650px) {
+  .rush-game .rush-controls { padding: 5px 9px; gap: 4px; }
+  .rush-controls [data-tour="srush-shouts"] { width: 100%; justify-content: center; }
+  .rush-controls [data-tour="srush-shouts"] button { min-height: 31px; }
+}
+@media (max-width: 767px), (max-height: 540px) {
+  .rush-game [data-tour="srush-orders"] { padding-inline: 7px; gap: 7px; }
+  .rush-order-heading:not(:has(button)) { display: none; }
+  .rush-ticket { min-width: 146px; gap: 3px; padding: 5px 6px 3px; }
+  .rush-ticket-name strong { font-size: 12px; }
+  .rush-ticket-name time { font-size: 11px; min-width: 23px; }
+  .rush-ticket .kitchen-mark { width: 16px; height: 16px; }
+  .rush-ticket-steps .kitchen-mark + .kitchen-mark { width: 12px; height: 12px; }
+  .rush-ticket-steps > span { padding-inline: 2px; }
+  .rush-ticket-footer { padding-top: 2px; font-size: 10px; line-height: 14px; }
+}
+@media (max-width: 370px) {
+  .rush-game .tf-mpad__deck-grid { gap: 3px; }
+  .rush-game .tf-mpad.tf-mpad--portrait[data-tour] .tf-mpad-btn--pill { padding-inline: 6px; }
+  .rush-game .tf-mpad__gb-stick { width: 88px; height: 88px; }
+  .rush-game .tf-mpad__ba-cluster { gap: 5px; }
+  .rush-game .rush-held { font-size: 10px; }
+  .rush-game [data-tour="srush-hud"] > :last-child { gap: 3px; }
+}
+@media (max-height: 540px) {
+  .rush-game [data-tour="srush-orders"] { padding-block: 8px 3px; }
+  .rush-ticket { grid-template-columns: auto auto; padding: 4px 5px 3px; gap: 2px 5px; }
+  .rush-ticket-name { grid-column: 1 / -1; }
+  .rush-ticket-clock { grid-column: 1 / -1; height: 3px; }
+  .rush-ticket-footer { border: none; padding: 0; }
+  .rush-ticket-footer > span { padding-inline: 2px; }
+  .rush-ticket-footer:has(span) > b { display: none; }
+  .rush-ticket[data-priority="vip"] .rush-ticket-footer > b { display: inline; }
+  .rush-game [data-tour="srush-hud"] > :first-child > :not(:first-child) { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rush-ticket { animation: rush-receipt .2s ease-out; }
+  .rush-ticket-clock span { transition: width .12s linear; }
+  @keyframes rush-receipt { from { transform: translateY(-7px); opacity: .45; } }
+}
+
+/* Keep both thumb zones and the adjustable lift handle out of the ping grid. */
+.rush-game[data-pad="landscape"]:has(.tf-mpad--landscape) .kitchen-surround {
+  padding-left: min(27vw, calc(164px + env(safe-area-inset-left)));
+  padding-right: min(30vw, calc(181px + env(safe-area-inset-right)));
+}
+.rush-game[data-pad="landscape"]:has(.tf-mpad--landscape) .kitchen-view {
+  display: block;
+  width: 100%;
+  font-size: 11px;
+  min-height: 28px;
+  text-transform: none;
+  border-radius: 6px;
+  color: #ffdf96;
+  background: #594238;
+}
+.rush-game .tf-mpad__mlbb-lift { left: calc(max(10px, env(safe-area-inset-left)) + var(--mpad-joy-zone) / 2); }
+@media (max-height: 410px) {
+  .rush-game[data-pad="landscape"]:has(.tf-mpad--landscape) .kitchen-surround {
+    padding-left: min(27vw, calc(145px + env(safe-area-inset-left)));
+    padding-right: min(30vw, calc(162px + env(safe-area-inset-right)));
+  }
+}
+@media (max-width: 640px) and (max-height: 540px) {
+  .rush-game [data-tour="srush-hud"] { gap: 3px; }
+  .rush-game [data-tour="srush-hud"] > :last-child { gap: 3px; }
 }

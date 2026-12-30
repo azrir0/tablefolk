@@ -12,12 +12,11 @@ import {
   BookOpen,
   ChefHat,
   Clock,
-  Flame,
   Hand,
   Megaphone,
   MessageCircle,
   Send,
-  Sparkles,
+  SendHorizontal,
   Star,
   Volume2,
   VolumeX,
@@ -69,10 +68,10 @@ interface SkilletRushOverlayProps {
 }
 
 const CLAIM_PILL_COLOR: Record<SkilletColorId, string> = {
-  terracotta: "bg-[#D9594C] text-white",
-  ocean: "bg-[#3A7CC4] text-white",
-  sage: "bg-[#458F62] text-white",
-  honey: "bg-[#D97706] text-white",
+  terracotta: "bg-[#a93b30] text-white",
+  ocean: "bg-[#275b91] text-white",
+  sage: "bg-[#256041] text-white",
+  honey: "bg-[#8e5007] text-white",
 };
 
 interface GameChatEntry {
@@ -109,90 +108,53 @@ function OrderTicketCard({
   onToggleClaim?: (orderId: string) => void;
 }) {
   const ratio = Math.max(0, Math.min(1, order.remainingMs / Math.max(1, order.totalMs)));
-  const barColor =
-    ratio <= 0.25 ? "bg-rose-500" : ratio <= 0.5 ? "bg-amberwarm-400" : "bg-sage-500";
+  const seconds = Math.ceil(order.remainingMs / 1000);
   const claimedByMe = order.claimedByUserId === myUserId;
-  const claimColor = order.claimedByColor ? CLAIM_PILL_COLOR[order.claimedByColor] : "bg-espresso text-white";
-
+  const action = claimedByMe ? "Release my order"
+    : order.claimedByName ? "Take over from " + order.claimedByName : "Claim order";
+  const steps = order.requiredIngredients.map(ing => {
+    const meta = SKILLET_INGREDIENTS[ing.ingredientId];
+    const chop = ing.state === "chopped" || (ing.state === "cooked" && meta.needsChop);
+    const cook = ing.state === "cooked";
+    const instruction = cook ? meta.cookVerb.toLowerCase() : "";
+    const prep = [chop && "chop", instruction].filter(Boolean).join(" then ");
+    return { meta, chop, cook, label: prep ? `${prep} ${meta.name}` : meta.name };
+  });
+  const recipe = steps.map(step => step.label).join(", ") + (order.requiresBake ? ", then bake" : "");
   return (
-    <button
-      type="button"
+    <button type="button" className="rush-ticket"
+      data-priority={order.isVip ? "vip" : isLeftmost ? "first" : "normal"}
+      data-time={ratio <= .25 ? "urgent" : ratio <= .5 ? "soon" : "fresh"}
       disabled={!onToggleClaim}
       aria-pressed={claimedByMe}
-      aria-label={`${order.recipeName} · ${claimedByMe ? "Release my order" : order.claimedByName ? "Take over from " + order.claimedByName : "Claim order"}`}
+      aria-label={`${order.recipeName}. ${recipe}. ${seconds} seconds. ${action}`}
+      title={`${order.recipeName} · ${recipe}\n${action}`}
       onClick={() => onToggleClaim?.(order.orderId)}
-      title={
-        claimedByMe
-          ? "Claimed by you — tap to release"
-          : order.claimedByName
-            ? `Claimed by ${order.claimedByName} — tap to take over`
-            : "Tap to claim this order so teammates know you've got it!"
-      }
-      className={`relative flex min-w-[144px] max-w-[196px] shrink-0 flex-col rounded-2xl border-2 px-2.5 py-1.5 text-left shadow-sm transition hover:brightness-95 active:scale-[0.98] short:min-w-[122px] short:px-2 short:py-1 ${
-        claimedByMe
-          ? "border-[#3A7CC4] bg-sky-50 ring-2 ring-[#3A7CC4]/40"
-          : order.isVip
-            ? "border-[#F2B749] bg-amberwarm-100"
-            : isLeftmost
-              ? "border-sage-500 bg-oat-50"
-              : "border-oat-300 bg-oat-50/90"
-      }`}
     >
-      <div className="flex items-center justify-between gap-1">
-        <span className="truncate font-display text-xs font-bold text-espresso short:text-[11px]">
-          <KitchenMark symbol={order.recipeEmoji} /> {order.recipeName}
-        </span>
-        {order.isVip ? (
-          <span className="rounded-full bg-[#F2B749] px-1.5 py-0.5 text-[9px] font-black text-espresso">
-            VIP 2×
+      <span className="rush-ticket-name">
+        <KitchenMark symbol={order.recipeEmoji} />
+        <strong>{order.recipeName}</strong>
+        <time>{seconds}s</time>
+      </span>
+      <span className="rush-ticket-clock"><span style={{ width: `${ratio * 100}%` }} /></span>
+      <span className="rush-ticket-steps">
+        {steps.map(({ meta, chop, cook, label }, index) => (
+          <span key={index} title={label}>
+            <KitchenMark symbol={meta.emoji} />
+            {chop && <KitchenMark symbol="🔪" />}
+            {cook && <KitchenMark symbol="🔥" />}
           </span>
-        ) : isLeftmost ? (
-          <span className="rounded-full bg-sage-500 px-1.5 py-0.5 text-[9px] font-black text-white">
-            NEXT ×{streak + 1}
+        ))}
+        {order.requiresBake && <b>Oven</b>}
+      </span>
+      <span className="rush-ticket-footer">
+        <b>{order.isVip ? "VIP ×2" : isLeftmost ? `Next ×${streak + 1}` : `$${order.baseTips}`}</b>
+        {order.claimedByName ? (
+          <span className={order.claimedByColor ? CLAIM_PILL_COLOR[order.claimedByColor] : "bg-espresso text-white"}>
+            {claimedByMe ? "✓ Mine" : `✓ ${order.claimedByName.split(" ")[0]!.slice(0, 9)}`}
           </span>
-        ) : null}
-      </div>
-
-      {/* Timer bar */}
-      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-oat-200">
-        <div
-          className={`h-full transition-all duration-150 ${barColor}`}
-          style={{ width: `${Math.round(ratio * 100)}%` }}
-        />
-      </div>
-
-      {/* Required ingredients + Claimed Badge */}
-      <div className="mt-1 flex flex-wrap items-center gap-1">
-        {order.requiredIngredients.map((ing, idx) => {
-          const meta = SKILLET_INGREDIENTS[ing.ingredientId];
-          const badge =
-            ing.state === "cooked"
-              ? "🔥"
-              : ing.state === "chopped"
-                ? "🔪"
-                : "";
-          return (
-            <span
-              key={`${order.orderId}_${idx}`}
-              title={`${meta.name} (${ing.state})`}
-              className="inline-flex items-center gap-0.5 rounded-lg border border-oat-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-espresso short:px-1 short:text-[9px]"
-            >
-              <span><KitchenMark symbol={meta.emoji} /></span>
-              {badge && <KitchenMark symbol={badge} label={ing.state} />}
-            </span>
-          );
-        })}
-        {order.requiresBake && (
-          <span className="rounded-lg bg-orange-100 px-1.5 py-0.5 text-[9px] font-black text-orange-800">
-            OVEN
-          </span>
-        )}
-        {order.claimedByName && (
-          <span className={`ml-auto rounded-full px-1.5 py-0.5 text-[9px] font-black ${claimColor}`}>
-            {claimedByMe ? "✓ Mine" : `✓ ${order.claimedByName.split(" ")[0]!.slice(0, 7)}`}
-          </span>
-        )}
-      </div>
+        ) : onToggleClaim ? <span>+ Claim</span> : null}
+      </span>
     </button>
   );
 }
@@ -325,7 +287,7 @@ export function SkilletRushOverlay({
                 showToast(`${ev.label} ${ev.description}`);
               } else if (ev.type === "FIRE_STARTED") {
                 soundEngine.playPingBeacon(true);
-                showToast("Kitchen fire! Grab the red extinguisher and hold E.");
+                showToast("Fire! Grab the extinguisher and hold Spray or E.");
               } else if (ev.type === "TILE_PINGED") {
                 soundEngine.playPingBeacon(ev.urgent);
               } else if (ev.type === "CHEF_SHOUT") {
@@ -661,18 +623,31 @@ export function SkilletRushOverlay({
   const targetTile = priv?.targetTile
     ? pub.tiles[priv.targetTile.y * pub.width + priv.targetTile.x] ?? null
     : null;
-  const facingServeWithPlate =
-    targetTile?.kind === "serve" && myChef?.held?.kind === "plate";
-  const facingFire =
-    myChef?.held?.kind === "extinguisher" || Boolean(targetTile?.onFire);
-  const facingDirtySink =
-    targetTile?.kind === "sink" &&
-    ((targetTile.dirtyPlatesQueued ?? 0) > 0 ||
-      (myChef?.held?.kind === "plate" && !myChef.held.clean));
-  const facingRawChop =
-    targetTile?.kind === "chop_board" &&
-    targetTile.item?.kind === "ingredient" &&
-    targetTile.item.state === "raw";
+  const held = myChef?.held;
+  const facingServeWithPlate = targetTile?.kind === "serve" && held?.kind === "plate";
+  const facingFire = held?.kind === "extinguisher" && !!targetTile?.onFire;
+  const facingDirtySink = !held && targetTile?.kind === "sink" && (targetTile.dirtyPlatesQueued ?? 0) > 0;
+  const facingRawChop = !held && targetTile?.kind === "chop_board" &&
+    targetTile.item?.kind === "ingredient" && targetTile.item.state === "raw" &&
+    SKILLET_INGREDIENTS[targetTile.item.ingredientId].needsChop;
+  const work = facingFire ? "Spray" : facingDirtySink ? "Wash" : facingRawChop ? "Chop" : null;
+  const workIcon = facingFire ? "🧯" : facingDirtySink ? "🫧" : "🔪";
+  const throwing = held?.kind === "ingredient" && (held.state === "raw" || held.state === "chopped");
+  const workLabel = throwing ? "Throw" : work ?? "Prep";
+  const workHint = throwing ? "Throw ingredient" : work ? `Hold to ${work.toLowerCase()}` : "Hold to chop, wash or spray";
+  const interaction = (() => {
+    if (facingServeWithPlate) return "Serve";
+    if (!held) return "Grab";
+    if (targetTile?.kind === "trash") return "Empty";
+    if (targetTile?.kind === "oven" && held.kind === "plate") return "Bake";
+    if (targetTile?.item?.kind === "cookware") {
+      if (held.kind === "plate") return "Pour";
+      if (held.kind === "ingredient") return "Load";
+    }
+    if (targetTile?.item?.kind === "plate" && held.kind === "ingredient") return "Plate";
+    if (targetTile?.item?.kind === "plate" && held.kind === "cookware") return "Pour";
+    return "Place";
+  })();
 
   const dashCooldownMs = myChef?.dashCooldownMs ?? 0;
   const dashReadyRatio =
@@ -682,8 +657,8 @@ export function SkilletRushOverlay({
 
   const padMainAction: MobilePadAction = {
     id: "interact",
-    label: facingServeWithPlate ? "Serve!" : "Grab/Serve",
-    ariaLabel: "Grab, place, or serve dish",
+    label: interaction,
+    ariaLabel: interaction,
     keyShortcut: "Space",
     icon: <Hand />,
     tone: "sage",
@@ -695,16 +670,10 @@ export function SkilletRushOverlay({
   const padSkills: MobilePadAction[] = [
     {
       id: "action",
-      label: facingFire
-        ? "Spray!"
-        : facingDirtySink
-          ? "Wash"
-          : facingRawChop
-            ? "Chop"
-            : "Chop/Throw",
-      ariaLabel: "Hold to chop, wash, or extinguish; tap to throw",
+      label: workLabel,
+      ariaLabel: workHint,
       keyShortcut: "E",
-      icon: facingFire ? <Flame /> : <Sparkles />,
+      icon: throwing ? <SendHorizontal /> : <KitchenMark symbol={workIcon} />,
       tone: facingFire ? "crimson" : facingDirtySink ? "ocean" : "amber",
       active: chopHeld,
       pulse: facingFire || facingDirtySink || facingRawChop,
@@ -734,7 +703,6 @@ export function SkilletRushOverlay({
   ];
 
   const heldBadgeLabel = (() => {
-    const held = myChef?.held;
     if (!held) return "Hands free";
     if (held.kind === "extinguisher") return "Extinguisher";
     if (held.kind === "plate") {
@@ -747,11 +715,11 @@ export function SkilletRushOverlay({
     if (held.kind === "cookware") {
       return held.tool === "pot" ? "Pot" : "Pan";
     }
-    return SKILLET_INGREDIENTS[held.ingredientId]?.name ?? "Ingredient";
+    return SKILLET_INGREDIENTS[held.ingredientId].shortName;
   })();
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#2D201B] text-espresso select-none">
+    <div data-pad={padMode} className="rush-game fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#2D201B] text-espresso select-none">
       {/* TOP BAR HUD */}
       <header data-game="skillet-rush"
         data-tour="srush-hud"
@@ -879,7 +847,7 @@ export function SkilletRushOverlay({
         data-tour="srush-orders"
         className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-oat-300/20 bg-[#352620] px-3 py-1.5 short:py-1"
       >
-        <div className="shrink-0 text-[10px] font-black uppercase tracking-wider text-oat-200/80">
+        <div className="rush-order-heading shrink-0 text-[10px] font-black uppercase tracking-wider text-oat-200/80">
           {pub.config.mode === "versus"
             ? `${myTeamKey === "red" ? "Red" : "Blue"} Tickets`
             : "Orders"}
@@ -893,7 +861,7 @@ export function SkilletRushOverlay({
         {(myTeamState?.orders ?? []).length === 0 ? (
           <div className="text-xs font-semibold text-oat-200/75">
             {pub.phase === "PREVIEW"
-              ? `First tickets in ${Math.ceil(pub.previewRemainingMs / 1000)}s · Check your stations`
+              ? "Check your stations before the first ticket."
               : "Waiting for next ticket..."}
           </div>
         ) : (
@@ -914,8 +882,8 @@ export function SkilletRushOverlay({
         )}
         {!isSpectator && pub.phase === "SHIFT" && (
           <div className="role-row ml-auto hidden shrink-0 items-center gap-1 md:flex">
-            <span className="text-[9px] font-black uppercase tracking-wider text-oat-200/65">
-              Role:
+            <span className="text-[10px] font-black uppercase tracking-wider text-oat-200/80">
+              Role
             </span>
             {SKILLET_ROLE_IDS.map((rId: SkilletRoleId) => {
               const active = myChef?.roleTag === rId;
@@ -987,6 +955,7 @@ export function SkilletRushOverlay({
             state={pub}
             myUserId={myUserId}
             showBothKitchens={showBothKitchens}
+            landscapePad={padMode === "landscape" && !isSpectator && pub.phase === "SHIFT"}
             targetTile={priv?.targetTile ?? null}
             localInputRef={localInputRef}
             speakingUserIds={speakingUserIds}
@@ -1050,7 +1019,7 @@ export function SkilletRushOverlay({
 
           {/* Toast Pill */}
           {toast && (
-            <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 w-max max-w-full -translate-x-1/2 rounded-full border border-[#F2B749]/60 bg-[#231915]/95 px-4 py-1.5 text-xs font-extrabold text-[#FDE68A] shadow-lg">
+            <div role="status" className="pointer-events-none absolute bottom-3 left-1/2 z-20 w-max max-w-full -translate-x-1/2 rounded-full border border-[#F2B749]/60 bg-[#231915]/95 px-4 py-1.5 text-xs font-extrabold text-[#FDE68A] shadow-lg">
               {toast}
             </div>
           )}
@@ -1060,13 +1029,13 @@ export function SkilletRushOverlay({
         {pub.phase === "PREVIEW" && (
           <div className="kitchen-preview rounded-2xl border-2 border-[#F2B749] bg-[#231915]/95 px-4 py-2 text-center text-oat-50 shadow-xl backdrop-blur">
             <div className="text-[10px] font-black uppercase tracking-widest text-[#FDE68A]">
-              Blueprint Preview · {pub.metrics.seedCode}
+              Kitchen briefing · {pub.metrics.seedCode}
             </div>
             <div className="font-display text-sm font-bold">
               {pub.metrics.archetypeLabel} — {pub.metrics.cuisineLabel}
             </div>
             <div className="text-[11px] text-oat-200/85">
-              Halfway twist · <strong>{pub.metrics.twistLabel}</strong>. Tap a station to ping it.
+              Halfway twist · <strong>{pub.metrics.twistLabel}</strong>. {!isSpectator && "Pick a role or ping a station."}
             </div>
             {!isSpectator && (
               <div className="pointer-events-auto mt-1.5 flex flex-wrap items-center justify-center gap-1">
@@ -1106,7 +1075,7 @@ export function SkilletRushOverlay({
             skills={padSkills}
             centerSlot={
               <div className="flex flex-col items-center gap-1 text-center">
-                <span className="max-w-[92px] truncate rounded-full border border-[#F2B749]/35 bg-white/10 px-2 py-0.5 text-[10px] font-extrabold text-[#FDE68A]">
+                <span className="rush-held">
                   {heldBadgeLabel}
                 </span>
                 {(myTeamState?.tipStreak ?? 0) > 0 && (
@@ -1117,13 +1086,13 @@ export function SkilletRushOverlay({
               </div>
             }
             desktopBar={
-              <div className="mt-1.5 flex w-full shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-oat-300/20 bg-[#231915]/95 px-3 py-2 text-oat-50">
+              <div className="rush-controls mt-1.5 flex w-full shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-oat-300/20 bg-[#231915]/95 px-3 py-2 text-oat-50">
                 {/* Desktop Keyboard Hints */}
                 <div className="text-[11px] leading-snug text-oat-200/85">
                   <div>
                     <kbd className="rounded bg-white/15 px-1 font-bold text-white">WASD</kbd> Move ·{" "}
-                    <kbd className="rounded bg-white/15 px-1 font-bold text-white">Space</kbd> Grab/Serve ·{" "}
-                    <kbd className="rounded bg-white/15 px-1 font-bold text-white">E</kbd> Chop/Throw
+                    <kbd className="rounded bg-white/15 px-1 font-bold text-white">Space</kbd> Grab / place ·{" "}
+                    <kbd className="rounded bg-white/15 px-1 font-bold text-white">E</kbd> Prep / throw
                   </div>
                   <div className="mt-0.5">
                     <kbd className="rounded bg-white/15 px-1 font-bold text-white">Shift</kbd> Dash ·{" "}
@@ -1133,13 +1102,13 @@ export function SkilletRushOverlay({
                 </div>
 
                 {/* Desktop Action Buttons */}
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="rush-actions flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => sendAction({ type: "INTERACT" })}
                     className="inline-flex items-center justify-center gap-1 rounded-xl bg-sage-500 px-3 py-2 text-xs font-extrabold text-white shadow hover:bg-sage-700 active:scale-95"
                   >
-                    <Hand className="h-3.5 w-3.5" /> Grab / Serve
+                    <Hand className="h-4 w-4" /> {interaction}
                   </button>
                   <button
                     type="button"
@@ -1149,7 +1118,7 @@ export function SkilletRushOverlay({
                     onPointerCancel={() => {
                       handleChopHoldChange(false);
                     }}
-                    aria-label="Hold to chop or tap to throw"
+                    aria-label={workHint} title={workHint} aria-pressed={chopHeld || !!myChef?.workingTileKey}
                     aria-keyshortcuts="E"
                     onPointerDown={(event) => {
                       if (event.button !== 0) return;
@@ -1167,7 +1136,7 @@ export function SkilletRushOverlay({
                     }}
                     className="inline-flex items-center justify-center gap-1 rounded-xl bg-amberwarm-600 px-3 py-2 text-xs font-extrabold text-white shadow hover:brightness-110 active:scale-95"
                   >
-                    <Sparkles className="h-3.5 w-3.5" /> Chop / Throw
+                    {throwing ? <SendHorizontal className="h-4 w-4" /> : <KitchenMark symbol={workIcon} />} {work ? "Hold · " : ""}{workLabel}
                   </button>
                   <button
                     type="button"
