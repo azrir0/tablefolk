@@ -35,11 +35,12 @@ import {
 } from "@tablefolk/game-crowd-hunt";
 import { WS_BASE_URL, getStoredToken } from "@/lib/api";
 import { buildCrowdHuntGuide } from "@/lib/guides/crowd-hunt";
-import { soundEngine } from "@/lib/sound";
+import { soundEngine, type SfxKey } from "@/lib/sound";
 import { CrowdHuntCanvas, type CrowdBurstFx, type CrowdLocalPose } from "./CrowdHuntCanvas";
 import { FpsQuickButton } from "./FpsControls";
 import { GameStamp } from "./GameStamp";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
+import { MatchCountdownOverlay, type MatchRoundIntroCue } from "./MatchCountdownOverlay";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
 import { MobileGamePad, type MobilePadAction } from "./MobileGamePad";
 import { VoiceChatDock } from "./VoiceChatDock";
@@ -70,6 +71,20 @@ function formatSec(ms: number): string {
 /** Longest Seeker recovery window (false arrest) used to normalize the cooldown ring. */
 const CAPTURE_COOLDOWN_MAX_MS = 1_400;
 const POSTURE_CYCLE = ["sit", "sip", "browse", "wave"] as const;
+const CROWD_SFX_PRELOAD: readonly SfxKey[] = [
+  "countdownTick",
+  "countdownGo",
+  "gateOpen",
+  "captureArrest",
+  "wrongArrest",
+  "taskComplete",
+  "blendSip",
+  "blendBrowse",
+  "blendSit",
+  "missionSuccess",
+  "victory",
+  "defeat",
+];
 
 function capitalize(text: string): string {
   return text ? text[0]!.toUpperCase() + text.slice(1) : text;
@@ -99,7 +114,8 @@ export function CrowdHuntOverlay({
     null
   );
   const [bursts, setBursts] = useState<CrowdBurstFx[]>([]);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(() => !soundEngine.isMuted());
+  const [matchSeq, setMatchSeq] = useState(0);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<GameChatEntry[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -191,11 +207,17 @@ export function CrowdHuntOverlay({
   const bonusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevPhaseRef = useRef<string>("");
   const prevRoundRef = useRef<number>(1);
+  const matchSeqRef = useRef<number>(0);
+  const prevActivityRef = useRef<BlendActivity | null>(null);
+  const lastRoundCueKeyRef = useRef<string | null>(null);
+  const preloadedSfxRef = useRef(false);
   const burstIdRef = useRef(1);
 
   useEffect(() => {
     sprintTouchRef.current = sprintHeldTouch;
   }, [sprintHeldTouch]);
+
+  useEffect(() => soundEngine.subscribe(() => setSoundEnabled(!soundEngine.isMuted())), []);
 
   useEffect(() => {
     chatOpenRef.current = chatOpen;
@@ -215,6 +237,10 @@ export function CrowdHuntOverlay({
   );
 
   const sendAction = useCallback((action: CrowdClientAction) => {
+    if (!preloadedSfxRef.current) {
+      preloadedSfxRef.current = true;
+      soundEngine.preload(CROWD_SFX_PRELOAD);
+    }
     if (action.type === "CAPTURE" || action.type === "BLEND_ACTION") {
       // Flush latest client-predicted coordinates right before Capture / Blend so server agrees on position!
       forceFlushMoveRef.current?.();
@@ -226,6 +252,7 @@ export function CrowdHuntOverlay({
   useEffect(() => {
     let active = true;
     let finished = false;
+    prevActivityRef.current = null;
     const token = getStoredToken();
     if (!token) {
       setConnectError("Missing auth token — please return to the café.");
@@ -251,10 +278,20 @@ export function CrowdHuntOverlay({
             results?: GameResultSummary | null;
             events?: CrowdEvent[];
           }) => {
-            if (prevPhaseRef.current === "FINISHED" && payload.publicState.phase !== "FINISHED") {
+            const wasPhase = prevPhaseRef.current;
+            const wasRound = prevRoundRef.current;
+            const isRematch = wasPhase === "FINISHED" && payload.publicState.phase !== "FINISHED";
+            const isNewRound = payload.publicState.roundNumber !== wasRound;
+
+            if (isRematch) {
+              matchSeqRef.current += 1;
+              setMatchSeq(matchSeqRef.current);
               moveSeqRef.current = 0;
               localPoseRef.current = { x: null, y: null, latestSentSeq: 0 };
               lastSentMoveRef.current = { dx: 0, dy: 0, sprint: false, x: null, y: null };
+              setShowVictoryModal(false);
+              setRematchStatus({ votes: [], needed: 1 });
+              setCameraMode("self");
             }
             finished = payload.publicState.phase === "FINISHED";
             setPublicState(payload.publicState);
@@ -263,26 +300,67 @@ export function CrowdHuntOverlay({
             setResults(payload.results ?? null);
 
             // Reset camera back to self on fresh round
-            if (payload.publicState.roundNumber !== prevRoundRef.current) {
+            if (isNewRound) {
               prevRoundRef.current = payload.publicState.roundNumber;
               setCameraMode("self");
             }
-            if (payload.publicState.phase === "FINISHED" && prevPhaseRef.current !== "FINISHED") {
+            if (payload.publicState.phase === "FINISHED" && wasPhase !== "FINISHED") {
               setShowVictoryModal(true);
-            }
-            if (prevPhaseRef.current === "FINISHED" && payload.publicState.phase !== "FINISHED") {
-              setShowVictoryModal(false);
-              setRematchStatus({ votes: [], needed: 1 });
-              setCameraMode("self");
             }
             prevPhaseRef.current = payload.publicState.phase;
 
+            // Round-start audible role/transition cue (fires strictly once per round)
+            if (payload.publicState.phase === "HEAD_START") {
+              const roundCueKey = `${matchSeqRef.current}-${payload.publicState.roundNumber}-${payload.publicState.venueId}`;
+              if (lastRoundCueKeyRef.current !== roundCueKey) {
+                lastRoundCueKeyRef.current = roundCueKey;
+                if (payload.isSpectator) {
+                  soundEngine.playTurnChime();
+                } else {
+                  soundEngine.playRoleReveal(payload.privateState?.myRole === "seeker");
+                }
+              }
+            }
+
+            // Local blend posture change SFX (sip / browse / sit / wave — state-diff only, never spams!)
+            const nextActivity = payload.privateState?.myActivity ?? "none";
+            const resetActivityBaseline =
+              prevActivityRef.current === null ||
+              isRematch ||
+              isNewRound ||
+              wasPhase === "" ||
+              wasPhase === "ROUND_END" ||
+              wasPhase === "FINISHED";
+            if (resetActivityBaseline) {
+              prevActivityRef.current = nextActivity;
+            } else if (
+              !payload.isSpectator &&
+              (payload.publicState.phase === "HEAD_START" ||
+                payload.publicState.phase === "HUNTING") &&
+              nextActivity !== prevActivityRef.current
+            ) {
+              prevActivityRef.current = nextActivity;
+              if (nextActivity === "sip") {
+                soundEngine.playBlendSip();
+              } else if (nextActivity === "browse") {
+                soundEngine.playBlendBrowse();
+              } else if (nextActivity === "sit") {
+                soundEngine.playBlendSit();
+              } else if (nextActivity === "wave") {
+                soundEngine.playBlendWave();
+              }
+            } else {
+              prevActivityRef.current = nextActivity;
+            }
+
             for (const ev of payload.events ?? []) {
               if (ev.type === "HUNT_STARTED") {
-                soundEngine.playCountdownGo();
+                // MatchCountdownOverlay fires playCountdownGo() + flashes "HUNT!" once;
+                // play the metallic Guard Gate unlock clang right as the gate opens.
+                soundEngine.playGateOpen();
                 showNotice("Guard Post OPEN — Seekers are on the prowl!", "info");
               } else if (ev.type === "HIDER_CAPTURED") {
-                soundEngine.playRepair();
+                soundEngine.playCaptureArrest();
                 const id = burstIdRef.current++;
                 setBursts((prev) => [
                   ...prev.slice(-6),
@@ -302,7 +380,7 @@ export function CrowdHuntOverlay({
                 }
               } else if (ev.type === "TASK_COMPLETED") {
                 if (ev.taskId) {
-                  soundEngine.playTurnChime();
+                  soundEngine.playTaskComplete();
                   showNotice(
                     `Task complete! +45 pts · Team ${ev.tasksCompleted}/${ev.tasksTotal}`,
                     "good"
@@ -311,7 +389,7 @@ export function CrowdHuntOverlay({
                   showNotice(`A Hider finished a task · Team ${ev.tasksCompleted}/${ev.tasksTotal}`, "info");
                 }
               } else if (ev.type === "FALSE_ARREST") {
-                soundEngine.playHazard();
+                soundEngine.playWrongArrest();
                 const id = burstIdRef.current++;
                 setBursts((prev) => [
                   ...prev.slice(-6),
@@ -322,9 +400,29 @@ export function CrowdHuntOverlay({
                   "warn"
                 );
               } else if (ev.type === "ROUND_ENDED") {
-                soundEngine.playTurnChime();
+                const roleNow = payload.privateState?.myRole;
+                if (!payload.isSpectator && roleNow) {
+                  const wonRound =
+                    (ev.summary.winner === "seekers" && roleNow === "seeker") ||
+                    (ev.summary.winner === "hiders" && roleNow === "hider");
+                  if (wonRound) {
+                    soundEngine.playMissionSuccess();
+                  } else {
+                    soundEngine.playDefeat();
+                  }
+                } else {
+                  soundEngine.playTurnChime();
+                }
               } else if (ev.type === "MATCH_FINISHED") {
-                soundEngine.playVictory();
+                if (
+                  !payload.isSpectator &&
+                  ev.winnerIds.length > 0 &&
+                  !ev.winnerIds.includes(myUserId)
+                ) {
+                  soundEngine.playDefeat();
+                } else {
+                  soundEngine.playVictory();
+                }
               }
             }
           }
@@ -639,6 +737,24 @@ export function CrowdHuntOverlay({
   const isFinished = publicState.phase === "FINISHED";
   const myRole = privateState?.myRole ?? "hider";
   const myJailed = Boolean(privateState?.myJailed);
+  const crowdRoundIntro: MatchRoundIntroCue | null =
+    publicState.phase === "HEAD_START"
+      ? {
+          key: `${matchSeq}-${publicState.roundNumber}-${publicState.venueId}`,
+          badge: `Round ${publicState.roundNumber}/${publicState.totalRounds} · ${publicState.venueName}`,
+          title: isSpectator
+            ? `Round ${publicState.roundNumber} Begins`
+            : myRole === "seeker"
+              ? "You're the Seeker!"
+              : "Hide & Blend In!",
+          subtitle: isSpectator
+            ? "Hiders are slipping into the crowd..."
+            : myRole === "seeker"
+              ? "Watch the crowd — gate opens soon!"
+              : "Pick a spot & act like a guest!",
+          durationMs: 2400,
+        }
+      : null;
   const nearby = privateState?.nearbyActivityKind;
   const blendLabel = taskSwitch ? "Do Task!" : blending ? "Stop" : nearby ? capitalize(nearby) : "Blend";
   const myScore = publicState.scoreboard.find(row => row.userId === myUserId)?.score;
@@ -996,6 +1112,32 @@ export function CrowdHuntOverlay({
             onRequestPoseSync={handleRequestPoseSync}
             onClickCaptureTarget={canCapture ? actorId => sendAction({ type: "CAPTURE", targetActorId: actorId }) : undefined}
             onOutOfRange={() => showNotice("Move closer to that guest.", "info")}
+          />
+          <MatchCountdownOverlay
+            isCountingDown={publicState.phase === "HEAD_START"}
+            remainingMs={publicState.phaseRemainingMs}
+            isActivePlay={publicState.phase === "HUNTING"}
+            sessionKey={`${matchSeq}-${publicState.roundNumber}-${publicState.venueId}`}
+            badge={
+              isSpectator
+                ? `Round ${publicState.roundNumber} · Guard Gate`
+                : myRole === "seeker"
+                  ? `Round ${publicState.roundNumber} · Seeker`
+                  : `Round ${publicState.roundNumber} · Hider`
+            }
+            subtitle={
+              isSpectator || myRole === "seeker" ? "Gate opens in..." : "Find a spot!"
+            }
+            goLabel="HUNT!"
+            goSubtitle={
+              isSpectator
+                ? "Seekers are on the prowl!"
+                : myRole === "seeker"
+                  ? "Gate open — catch the hiders!"
+                  : "Hide & blend in!"
+            }
+            tone="hunt"
+            roundIntro={crowdRoundIntro}
           />
         </div>
         {(publicState.phase === "ROUND_END" || isFinished) && publicState.lastRoundSummary && (

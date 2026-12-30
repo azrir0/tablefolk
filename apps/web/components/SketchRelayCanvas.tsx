@@ -29,6 +29,7 @@ import {
   type SketchDrawing,
   type SketchOp,
 } from "@tablefolk/game-sketch-relay";
+import { soundEngine } from "@/lib/sound";
 
 export type SketchToolId =
   | "pen"
@@ -495,6 +496,7 @@ export function SketchRelayCanvas({
   const pointerDownRef = useRef<boolean>(false);
   const activePointerIdRef = useRef<number | null>(null);
   const startPointRef = useRef<{ x: number; y: number } | null>(null);
+  const lastStrokeSfxRef = useRef<{ x: number; y: number; at: number }>({ x: 0, y: 0, at: 0 });
   const [previewTick, setPreviewTick] = useState(0);
 
   const baseOps = useMemo(() => baseDrawing?.ops ?? [], [baseDrawing]);
@@ -544,6 +546,7 @@ export function SketchRelayCanvas({
 
   const selectColor = useCallback((hex: string) => {
     const normalized = hex.toUpperCase();
+    soundEngine.playBrushClick();
     setColor(normalized);
     setRecentColors((prev) => {
       const next = [normalized, ...prev.filter((c) => c.toUpperCase() !== normalized)];
@@ -571,20 +574,24 @@ export function SketchRelayCanvas({
 
   const handleUndo = useCallback(() => {
     if (!canUndo) return;
+    soundEngine.playErase();
     setHistoryIndex((i) => Math.max(0, i - 1));
   }, [canUndo]);
 
   const handleRedo = useCallback(() => {
     if (!canRedo) return;
+    soundEngine.playPencilStroke();
     setHistoryIndex((i) => Math.min(history.length - 1, i + 1));
   }, [canRedo, history.length]);
 
   const handleClear = useCallback(() => {
     if (disabled || myOps.length === 0) return;
+    soundEngine.playErase();
     pushOpsSnapshot([]);
   }, [disabled, myOps.length, pushOpsSnapshot]);
 
   const handleDownloadPng = useCallback(() => {
+    soundEngine.playOrderClaim();
     const off = document.createElement("canvas");
     off.width = SKETCH_CANVAS_WIDTH;
     off.height = SKETCH_CANVAS_HEIGHT;
@@ -661,16 +668,16 @@ export function SketchRelayCanvas({
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const key = e.key.toLowerCase();
-      if (key === "b") setTool("pen");
-      else if (key === "e") setTool("eraser");
-      else if (key === "g") setTool("fill");
-      else if (key === "l") setTool("line");
-      else if (key === "r") setTool("rect");
-      else if (key === "o") setTool("ellipse");
-      else if (key === "i") setTool("eyedropper");
-      else if (key === "h" && hasOnionSkin) setOnionSkinOn((v) => !v);
-      else if (key === "[") setBrushSize((s) => Math.max(2, s - 3));
-      else if (key === "]") setBrushSize((s) => Math.min(48, s + 3));
+      if (key === "b") { soundEngine.playBrushClick(); setTool("pen"); }
+      else if (key === "e") { soundEngine.playBrushClick(); setTool("eraser"); }
+      else if (key === "g") { soundEngine.playBrushClick(); setTool("fill"); }
+      else if (key === "l") { soundEngine.playBrushClick(); setTool("line"); }
+      else if (key === "r") { soundEngine.playBrushClick(); setTool("rect"); }
+      else if (key === "o") { soundEngine.playBrushClick(); setTool("ellipse"); }
+      else if (key === "i") { soundEngine.playBrushClick(); setTool("eyedropper"); }
+      else if (key === "h" && hasOnionSkin) { soundEngine.playBrushClick(); setOnionSkinOn((v) => !v); }
+      else if (key === "[") { soundEngine.playBrushClick(); setBrushSize((s) => Math.max(2, s - 3)); }
+      else if (key === "]") { soundEngine.playBrushClick(); setBrushSize((s) => Math.min(48, s + 3)); }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -724,6 +731,7 @@ export function SketchRelayCanvas({
       };
       const candidate = [...myOps, fillOp];
       if (JSON.stringify(buildCurrentDrawing(candidate)).length <= SKETCH_MAX_DRAWING_BYTES) {
+        soundEngine.playItemPickup();
         pushOpsSnapshot(candidate);
       }
       return;
@@ -737,6 +745,9 @@ export function SketchRelayCanvas({
     pointerDownRef.current = true;
     activePointerIdRef.current = e.pointerId;
     startPointRef.current = pt;
+    lastStrokeSfxRef.current = { x: pt.x, y: pt.y, at: performance.now() };
+    if (tool === "eraser") soundEngine.playErase();
+    else soundEngine.playPencilStroke();
 
     if (tool === "pen" || tool === "eraser") {
       activeOpRef.current = {
@@ -808,6 +819,15 @@ export function SketchRelayCanvas({
         currentPayloadBytes + estActiveStrokeBytes + 12 <= CLIENT_SAFE_DRAWING_BYTES;
       if (distSq >= 9 && pts.length < 1180 && fitsByteBudget) {
         pts.push(pt.x, pt.y);
+        const now = performance.now();
+        const prevSfx = lastStrokeSfxRef.current;
+        const movedSinceSfx = Math.hypot(pt.x - prevSfx.x, pt.y - prevSfx.y);
+        const minMs = cur.eraser ? 120 : 100;
+        if (movedSinceSfx >= 20 && now - prevSfx.at >= minMs) {
+          lastStrokeSfxRef.current = { x: pt.x, y: pt.y, at: now };
+          if (cur.eraser) soundEngine.playErase();
+          else soundEngine.playPencilStroke();
+        }
         setPreviewTick((t) => t + 1);
       }
     } else if (cur.kind === "line") {
@@ -869,6 +889,9 @@ export function SketchRelayCanvas({
     }
 
     if (JSON.stringify(buildCurrentDrawing(candidate)).length <= SKETCH_MAX_DRAWING_BYTES) {
+      if (opToCommit.kind === "line" || opToCommit.kind === "rect" || opToCommit.kind === "ellipse") {
+        soundEngine.playPencilStroke();
+      }
       pushOpsSnapshot(candidate);
     } else {
       setPreviewTick((t) => t + 1);
@@ -879,6 +902,7 @@ export function SketchRelayCanvas({
     if (tool !== "eyedropper") {
       prevDrawToolRef.current = tool;
     }
+    soundEngine.playBrushClick();
     setTool(nextTool);
   };
 
@@ -989,7 +1013,10 @@ export function SketchRelayCanvas({
                 aria-label={`Brush size ${sz} pixels`}
                 aria-pressed={active}
                 title={`Brush ${sz}px`}
-                onClick={() => setBrushSize(sz)}
+                onClick={() => {
+                  soundEngine.playBrushClick();
+                  setBrushSize(sz);
+                }}
                 className={`flex h-8 w-8 items-center justify-center rounded-xl border transition ${
                   active
                     ? "border-espresso bg-amberwarm-100 shadow-sm"
@@ -1070,7 +1097,10 @@ export function SketchRelayCanvas({
             aria-label="Onion Skin Ghosting (H)"
             aria-pressed={onionSkinOn}
             title="Toggle Onion-Skin ghosting (H)"
-            onClick={() => setOnionSkinOn((v) => !v)}
+            onClick={() => {
+              soundEngine.playBrushClick();
+              setOnionSkinOn((v) => !v);
+            }}
             className={`flex items-center justify-between gap-1 rounded-xl border px-2 py-1.5 text-left text-[11px] font-extrabold transition ${
               onionSkinOn
                 ? "border-sage-500 bg-sage-100 text-sage-700"
@@ -1093,7 +1123,10 @@ export function SketchRelayCanvas({
         <div className="flex items-center gap-1 rounded-xl border border-oat-300 bg-oat-100 p-1">
           <button
             type="button"
-            onClick={() => setShapeFilled(false)}
+            onClick={() => {
+              soundEngine.playBrushClick();
+              setShapeFilled(false);
+            }}
             aria-pressed={!shapeFilled}
             className={`flex-1 rounded-lg py-1 text-[11px] font-extrabold transition ${
               !shapeFilled ? "bg-espresso text-oat-50 shadow-sm" : "text-espresso-soft hover:bg-white"
@@ -1103,7 +1136,10 @@ export function SketchRelayCanvas({
           </button>
           <button
             type="button"
-            onClick={() => setShapeFilled(true)}
+            onClick={() => {
+              soundEngine.playBrushClick();
+              setShapeFilled(true);
+            }}
             aria-pressed={shapeFilled}
             className={`flex-1 rounded-lg py-1 text-[11px] font-extrabold transition ${
               shapeFilled ? "bg-espresso text-oat-50 shadow-sm" : "text-espresso-soft hover:bg-white"
@@ -1315,7 +1351,10 @@ export function SketchRelayCanvas({
                 type="button"
                 aria-label="Toggle Onion Skin (H)"
                 aria-pressed={onionSkinOn}
-                onClick={() => setOnionSkinOn((v) => !v)}
+                onClick={() => {
+                  soundEngine.playBrushClick();
+                  setOnionSkinOn((v) => !v);
+                }}
                 className={`rounded-xl border px-2 py-1.5 text-[11px] font-extrabold ${
                   onionSkinOn
                     ? "border-sage-500 bg-sage-100 text-sage-700"

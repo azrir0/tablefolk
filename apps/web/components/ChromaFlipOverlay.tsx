@@ -406,7 +406,7 @@ export function ChromaFlipOverlay({
   const [localChromaArmed, setLocalChromaArmed] = useState(false);
   const [hasPlayedACard, setHasPlayedACard] = useState(false);
   const [showVictoryModal, setShowVictoryModal] = useState(true);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(() => !soundEngine.isMuted());
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<GameChatEntry[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -418,6 +418,12 @@ export function ChromaFlipOverlay({
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatOpenRef = useRef(false);
   const prevPhaseRef = useRef<string>("");
+  const prevIsMyTurnRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    setSoundEnabled(!soundEngine.isMuted());
+    return soundEngine.subscribe(() => setSoundEnabled(!soundEngine.isMuted()));
+  }, []);
 
   useEffect(() => {
     chatOpenRef.current = chatOpen;
@@ -501,17 +507,36 @@ export function ChromaFlipOverlay({
             prevPhaseRef.current = payload.publicState.phase;
 
             // Tactile sound & visual flashes for events
+            let playedSpecial = false;
+            let playedEnd = false;
+            let playedRoundStart = false;
             for (const ev of payload.events ?? []) {
               if (ev.type === "CARD_PLAYED") {
                 if (ev.playerId === myUserId) setHasPlayedACard(true);
-                soundEngine.playCardWhoosh();
+                const isSpecial =
+                  ev.card.value === "skip" ||
+                  ev.card.value === "reverse" ||
+                  ev.card.value === "draw2" ||
+                  ev.card.value === "wild" ||
+                  ev.card.value === "wild4";
+                if (isSpecial) {
+                  soundEngine.playSpecialCard();
+                  playedSpecial = true;
+                } else {
+                  soundEngine.playCardWhoosh();
+                }
                 if (ev.pendingDrawCount >= 4) {
                   showFlash(`STACK +${ev.pendingDrawCount}!`, "alert");
                 }
               } else if (ev.type === "CARD_DRAWN") {
+                soundEngine.playCardDraw();
+              } else if (ev.type === "TURN_PASSED") {
                 soundEngine.playCardDiscard();
               } else if (ev.type === "DIRECTION_REVERSED") {
-                soundEngine.playTurnChime();
+                if (!playedSpecial) {
+                  soundEngine.playSpecialCard();
+                  playedSpecial = true;
+                }
                 showFlash(
                   ev.actedAsSkip
                     ? "2P REVERSE = SKIP!"
@@ -520,8 +545,18 @@ export function ChromaFlipOverlay({
                       : "DIRECTION ↺ COUNTER-CLOCKWISE!",
                   "gold"
                 );
+              } else if (ev.type === "PLAYER_SKIPPED") {
+                if (!playedSpecial) {
+                  soundEngine.playSpecialCard();
+                  playedSpecial = true;
+                }
+              } else if (ev.type === "PENALTY_DRAWN") {
+                if (ev.playerId === myUserId) soundEngine.playWrongBuzz();
+                else soundEngine.playCardDraw();
+              } else if (ev.type === "CHROMA_ARMED") {
+                if (ev.playerId === myUserId) soundEngine.playOrderClaim();
               } else if (ev.type === "CHROMA_CALLED") {
-                soundEngine.playRepair();
+                soundEngine.playUnoCall();
                 const name =
                   payload.publicState.players.find((p) => p.userId === ev.playerId)?.displayName ??
                   "Player";
@@ -533,8 +568,8 @@ export function ChromaFlipOverlay({
                   "Rival";
                 showFlash(`CAUGHT! ${target} drew +${ev.penaltyCards}!`, "alert");
               } else if (ev.type === "WILD4_CHALLENGED") {
-                if (ev.guilty) soundEngine.playRepair();
-                else soundEngine.playHazard();
+                if (ev.guilty) soundEngine.playScoreChime();
+                else soundEngine.playWrongBuzz();
                 const drawer =
                   payload.publicState.players.find((p) => p.userId === ev.penaltyDrawerId)
                     ?.displayName ?? "Player";
@@ -545,15 +580,38 @@ export function ChromaFlipOverlay({
                   ev.guilty ? "emerald" : "alert"
                 );
               } else if (ev.type === "HANDS_SWAPPED") {
-                soundEngine.playFieldPatch();
+                soundEngine.playSpecialCard();
                 showFlash("7-SWAP! Hands traded!", "gold");
               } else if (ev.type === "HANDS_ROTATED") {
-                soundEngine.playFieldPatch();
+                soundEngine.playSpecialCard();
                 showFlash("0-ROTATE! Every hand shifted!", "gold");
+              } else if (ev.type === "DECK_RESHUFFLED") {
+                soundEngine.playCardFlip();
+              } else if (ev.type === "ROUND_STARTED") {
+                playedRoundStart = true;
+                soundEngine.playCountdownGo();
               } else if (ev.type === "ROUND_WON" || ev.type === "GAME_FINISHED") {
-                soundEngine.playVictory();
+                if (!playedEnd) {
+                  playedEnd = true;
+                  if (payload.isSpectator || ev.winnerId === myUserId) {
+                    soundEngine.playVictory();
+                  } else {
+                    soundEngine.playDefeat();
+                  }
+                }
               }
             }
+
+            const isMyActiveTurn =
+              !payload.isSpectator &&
+              Boolean(payload.privateState?.isMyTurn) &&
+              (payload.publicState.phase === "PLAY_OR_DRAW" ||
+                payload.publicState.phase === "WILD4_CHALLENGE" ||
+                payload.publicState.phase === "CHOOSE_SWAP_TARGET");
+            if (isMyActiveTurn && !prevIsMyTurnRef.current && !playedEnd && !playedRoundStart) {
+              soundEngine.playTurnChime();
+            }
+            prevIsMyTurnRef.current = isMyActiveTurn;
           }
         );
 
@@ -571,6 +629,7 @@ export function ChromaFlipOverlay({
         );
 
         room.onMessage("game.error", (err: { message: string }) => {
+          soundEngine.playWrongBuzz();
           showNotice(err.message);
         });
 
@@ -750,6 +809,7 @@ export function ChromaFlipOverlay({
     if (publicState.phase === "DRAWN_CARD_DECISION") {
       if (privateState.drawnCard?.id === card.id) {
         if (card.color === "wild") {
+          soundEngine.playCardFlip();
           setPendingWildCard({ kind: "drawn", card });
         } else {
           sendAction({
@@ -765,6 +825,7 @@ export function ChromaFlipOverlay({
     if (!playableSet.has(card.id)) return;
 
     if (card.color === "wild") {
+      soundEngine.playCardFlip();
       setPendingWildCard({ kind: "hand", card });
       return;
     }
@@ -801,6 +862,7 @@ export function ChromaFlipOverlay({
   const handlePlayDrawnButton = () => {
     if (!privateState?.drawnCard) return;
     if (privateState.drawnCard.color === "wild") {
+      soundEngine.playCardFlip();
       setPendingWildCard({ kind: "drawn", card: privateState.drawnCard });
       return;
     }
@@ -815,6 +877,7 @@ export function ChromaFlipOverlay({
     if (!privateState) return;
     const w4 = privateState.hand.find((c) => c.value === "wild4");
     if (!w4) return;
+    soundEngine.playCardFlip();
     setPendingWildCard({ kind: "hand", card: w4 });
   };
 
@@ -1358,7 +1421,10 @@ export function ChromaFlipOverlay({
                 <button
                   type="button"
                   disabled={!privateState?.canArmChroma && !localChromaArmed}
-                  onClick={() => setLocalChromaArmed((v) => !v)}
+                  onClick={() => {
+                    soundEngine.playBrushClick();
+                    setLocalChromaArmed((v) => !v);
+                  }}
                   title="Pre-arm CHROMA! at 2 cards so playing down to 1 card shouts it automatically!"
                   className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 font-display text-xs font-extrabold transition short:py-1 short:text-[11px] ${
                     isArmed

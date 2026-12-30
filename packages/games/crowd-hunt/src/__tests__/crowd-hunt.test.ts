@@ -82,6 +82,153 @@ describe("CrowdHuntModule — Venues, Anti-Cheat, Strikes, Jail & 3-Round Rotati
     }
   });
 
+  it.each(CROWD_VENUE_LIST)("%s has connected two-tile lanes even during head start", (id) => {
+    const venue = getCrowdVenue(id);
+    const { cols, tiles } = venue;
+    const publicFloor = new Set(tiles.flatMap((tile, i) =>
+      tile === "floor" || tile === "patio" || tile === "carpet" ? [i] : []
+    ));
+
+    // Opposing walls in a one-tile aisle leave only 1 - 2 * 0.28 = 0.44
+    // between centres, below the 0.62 needed to pass a stationary guest.
+    // Flood connected 2x2 squares, requiring overlap along an entire edge.
+    const square = [0, 1, cols, cols + 1];
+    const origins = new Set([...publicFloor].filter(i => square.every(d => publicFloor.has(i + d))));
+    const queue = [...origins].slice(0, 1);
+    const covered = new Set<number>();
+    origins.delete(queue[0]!);
+    for (const i of queue) {
+      for (const d of square) covered.add(i + d);
+      for (const d of [-1, 1, -cols, cols]) if (origins.delete(i + d)) queue.push(i + d);
+    }
+    const narrow = [...publicFloor].filter(i => !covered.has(i));
+    expect(narrow.map(i => [i % cols, Math.floor(i / cols)])).toEqual([]);
+
+    // The closed post cannot double as a shortcut around a blocked corridor.
+    const guard = venue.guardSpawns[0]!;
+    const spot = venue.activitySpots[0]!;
+    expect(findVenuePath(venue, guard.x, guard.y, spot.x, spot.y, false)).toHaveLength(0);
+  });
+
+  it.each(CROWD_VENUE_LIST)("%s stays connected with every stop taken and one extra blocker", (id) => {
+    const venue = getCrowdVenue(id);
+    const { cols, tiles } = venue;
+    const stops = [...venue.activitySpots, ...venue.restSpots];
+    const taken = new Set(stops.map(p => Math.floor(p.y) * cols + Math.floor(p.x)));
+    expect(taken.size).toBe(stops.length);
+    expect(taken.size).toBeGreaterThan(venue.npcCount + 8 - computeSeekerCount(8));
+    const floor = tiles.flatMap((tile, i) =>
+      tile === "floor" || tile === "patio" || tile === "carpet" ? [i] : []
+    );
+    const free = floor.filter(i => !taken.has(i));
+    const steps = [-1, 1, -cols, cols];
+    for (const i of taken) {
+      expect(floor).toContain(i);
+      // Every activity still has an approach if another guest takes one side.
+      expect(steps.filter(d => free.includes(i + d)).length).toBeGreaterThanOrEqual(2);
+    }
+    for (const blocker of free) {
+      const remaining = new Set(free);
+      remaining.delete(blocker);
+      const start = free[0] === blocker ? free[1]! : free[0]!;
+      remaining.delete(start);
+      const queue = [start];
+      for (const i of queue) {
+        for (const d of steps) if (remaining.delete(i + d)) queue.push(i + d);
+      }
+      expect(remaining.size, `blocked by (${blocker % cols}, ${Math.floor(blocker / cols)})`).toBe(0);
+    }
+  });
+
+  it.each(CROWD_VENUE_LIST)("%s keeps guests circulating when all activity spots start occupied", (id) => {
+    const venue = getCrowdVenue(id);
+    let state = CrowdHuntModule.createInitialState(makePlayers(8), { venueOverride: id }, 1101);
+    const starts = state.npcs;
+    const moved = new Set<string>();
+    const guests = [...starts, ...state.players.filter(p => p.role === "hider")];
+    const tiles = new Set(guests.map(g => `${g.x},${g.y}`));
+    expect(tiles.size).toBe(guests.length);
+    for (const spot of venue.activitySpots) expect(tiles.has(`${spot.x},${spot.y}`)).toBe(true);
+
+    for (let tick = 0; tick < 350; tick++) {
+      state = CrowdHuntModule.applyAction(state, "system", { type: "TICK", dtMs: 100 }).state;
+      const destinations = new Set<number>();
+      for (const [i, npc] of state.npcs.entries()) {
+        const start = starts[i]!;
+        if (Math.hypot(start.x - npc.x, start.y - npc.y) > 0.5) moved.add(npc.actorId);
+        const end = npc.path.at(-1);
+        if (end) {
+          const key = Math.floor(end.y) * venue.cols + Math.floor(end.x);
+          if (destinations.has(key)) throw new Error(`Two guests heading for ${end.x},${end.y}`);
+          destinations.add(key);
+        }
+        if (!isWalkableCenter(venue, npc.x, npc.y, { allowGuardGate: false, insideJail: false })) {
+          throw new Error(`Guest entered a solid tile at ${npc.x},${npc.y}`);
+        }
+      }
+    }
+    expect(moved.size).toBe(venue.npcCount);
+  });
+
+  it.each([
+    ["grand-bistro", "gb_hall1", -1],
+    ["sunlit-library", "sl_st8", 1],
+    ["night-market", "nm_fp2", -1],
+    ["art-gallery", "ag_e1", -1],
+  ] as const)("lets a hider walk past a stationary guest in %s", (id, spotId, side) => {
+    const venue = getCrowdVenue(id);
+    const spot = venue.activitySpots.find(s => s.id === spotId)!;
+    let state = CrowdHuntModule.createInitialState(makePlayers(2), { venueOverride: id }, 623);
+    const hider = state.players.find(p => p.role === "hider")!;
+    const laneY = spot.y + side * 0.75;
+    state = {
+      ...state,
+      npcs: [{
+        ...state.npcs[0]!, x: spot.x, y: spot.y, activity: spot.activity,
+        state: "activity", stateTimerMs: 5000, activitySpotId: spot.id,
+      }],
+      players: state.players.map(p => p === hider
+        ? { ...p, x: spot.x - 2, y: laneY, activity: "none", activitySpotId: null }
+        : p),
+    };
+    state = CrowdHuntModule.applyAction(state, hider.userId, {
+      type: "MOVE_INPUT", dx: 1, dy: 0, sprint: false,
+    }).state;
+    for (let step = 0; step < 13; step++) {
+      state = CrowdHuntModule.applyAction(state, "system", { type: "TICK", dtMs: 100 }).state;
+      const player = state.players.find(p => p.userId === hider.userId)!;
+      expect(Math.hypot(player.x - spot.x, player.y - spot.y)).toBeGreaterThanOrEqual(CROWD_MIN_ACTOR_SEPARATION);
+      expect(isWalkableCenter(venue, player.x, player.y, { allowGuardGate: false, insideJail: false })).toBe(true);
+    }
+    expect(state.players.find(p => p.userId === hider.userId)!.x).toBeGreaterThan(spot.x + 2);
+    expect(state.npcs[0]).toMatchObject({ x: spot.x, y: spot.y, activitySpotId: spot.id });
+  });
+
+  it("reroutes a walking guest when a hider blocks an intermediate waypoint", () => {
+    let state = CrowdHuntModule.createInitialState(makePlayers(2), { venueOverride: "grand-bistro" }, 623);
+    const blocked = { x: 4.5, y: 6.5 };
+    state.players = state.players.map(p => p.role === "hider"
+      ? { ...p, ...blocked, activity: "wave", activitySpotId: null }
+      : p);
+    state.npcs = [{
+      ...state.npcs[0]!, x: 3.5, y: 6.5, state: "stroll", stateTimerMs: 0,
+      path: [blocked, { x: 5.5, y: 6.5 }], targetSpotId: null, activitySpotId: null, activity: "none",
+    }];
+
+    for (let tick = 0; tick < 15; tick++) {
+      state = CrowdHuntModule.applyAction(state, "system", { type: "TICK", dtMs: 100 }).state;
+      const npc = state.npcs[0]!;
+      expect(state.players.find(p => p.role === "hider")).toMatchObject(blocked);
+      expect(Math.hypot(npc.x - blocked.x, npc.y - blocked.y)).toBeGreaterThanOrEqual(CROWD_MIN_ACTOR_SEPARATION);
+      if (tick === 10) {
+        expect(npc.path.length).toBeGreaterThan(0);
+        expect(npc.path).not.toContainEqual(blocked);
+      }
+    }
+    const guest = state.npcs[0]!;
+    expect(Math.hypot(guest.x - blocked.x, guest.y - blocked.y)).toBeGreaterThan(1);
+  });
+
   it("never substitutes an innocent bystander when a tapped guest moves out of range", () => {
     const state = CrowdHuntModule.createInitialState(makePlayers(2), {}, 425);
     state.phase = "HUNTING";

@@ -127,7 +127,7 @@ export function LanternWatchOverlay({
   const [hideRole, setHideRole] = useState(false);
   const [showVictoryModal, setShowVictoryModal] = useState(true);
   const [showQuickTour, setShowQuickTour] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(() => !soundEngine.isMuted());
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<GameChatEntry[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -138,6 +138,13 @@ export function LanternWatchOverlay({
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatOpenRef = useRef(false);
   const prevPhaseKeyRef = useRef<string>("");
+  const roleRevealedRef = useRef<boolean>(false);
+  const prevActionPromptKeyRef = useRef<string>("");
+
+  useEffect(() => {
+    setSoundEnabled(!soundEngine.isMuted());
+    return soundEngine.subscribe(() => setSoundEnabled(!soundEngine.isMuted()));
+  }, []);
 
   useEffect(() => {
     chatOpenRef.current = chatOpen;
@@ -196,6 +203,8 @@ export function LanternWatchOverlay({
 
             if (payload.publicState.phase === "FINISHED") {
               if (!prevPhaseKeyRef.current.includes(":FINISHED:")) setShowVictoryModal(true);
+            } else if (prevPhaseKeyRef.current.includes(":FINISHED:")) {
+              roleRevealedRef.current = false;
             }
 
             const phaseKey = `${payload.publicState.missionIndex}:${payload.publicState.phase}:${payload.publicState.rejectTrack}`;
@@ -205,22 +214,65 @@ export function LanternWatchOverlay({
             }
             prevPhaseKeyRef.current = phaseKey;
 
+            // Role reveal sting once per match when secret role first arrives
+            if (
+              !payload.isSpectator &&
+              payload.privateState?.role &&
+              !roleRevealedRef.current &&
+              payload.publicState.phase !== "FINISHED"
+            ) {
+              roleRevealedRef.current = true;
+              soundEngine.playRoleReveal(payload.privateState.faction === "shadow");
+            }
+
             // Cozy tabletop audio feedback for state events
-            for (const ev of payload.events ?? []) {
+            const events = payload.events ?? [];
+            const hasGameFinished = events.some((e) => e.type === "GAME_FINISHED");
+            for (const ev of events) {
               if (ev.type === "TEAM_PROPOSED") {
                 soundEngine.playTurnChime();
+              } else if (ev.type === "VOTE_CAST") {
+                if (ev.playerId === myUserId) soundEngine.playVoteCast();
               } else if (ev.type === "VOTE_RESOLVED") {
-                if (ev.approved) soundEngine.playTurnChime();
-                else soundEngine.playHazard();
+                if (ev.approved) soundEngine.playOrderClaim();
+                else soundEngine.playWrongBuzz();
+              } else if (ev.type === "MISSION_CARD_PLAYED") {
+                if (ev.playerId === myUserId) soundEngine.playCardFlip();
               } else if (ev.type === "MISSION_RESOLVED") {
-                if (ev.outcome === "loyal") soundEngine.playRepair();
-                else soundEngine.playHazard();
+                if (!hasGameFinished) {
+                  if (ev.outcome === "loyal") soundEngine.playMissionSuccess();
+                  else soundEngine.playMissionSabotage();
+                }
               } else if (ev.type === "SPYGLASS_USED") {
                 soundEngine.playSpyglass();
+              } else if (ev.type === "ASSASSINATION_RESOLVED") {
+                if (!hasGameFinished) {
+                  if (ev.success) soundEngine.playMissionSabotage();
+                  else soundEngine.playMissionSuccess();
+                }
               } else if (ev.type === "GAME_FINISHED") {
-                soundEngine.playVictory();
+                const iWon =
+                  payload.isSpectator ||
+                  !payload.privateState ||
+                  payload.privateState.faction === ev.winner;
+                if (iWon) soundEngine.playVictory();
+                else soundEngine.playDefeat();
               }
             }
+
+            const actionPromptKey = `${payload.publicState.missionIndex}:${payload.publicState.phase}:${payload.publicState.rejectTrack}:${payload.privateState?.canPropose ? "P" : ""}${payload.privateState?.canUseSpyglass ? "S" : ""}${payload.privateState?.canAssassinate ? "A" : ""}`;
+            if (prevActionPromptKeyRef.current && prevActionPromptKeyRef.current !== actionPromptKey) {
+              if (payload.publicState.phase === "ASSASSINATE_ORACLE" && !hasGameFinished) {
+                soundEngine.playHazard();
+              } else if (
+                events.length === 0 &&
+                !payload.isSpectator &&
+                (payload.privateState?.canPropose || payload.privateState?.canUseSpyglass)
+              ) {
+                soundEngine.playTurnChime();
+              }
+            }
+            prevActionPromptKeyRef.current = actionPromptKey;
           }
         );
 
@@ -238,6 +290,7 @@ export function LanternWatchOverlay({
         );
 
         room.onMessage("game.error", (err: { message: string }) => {
+          soundEngine.playWrongBuzz();
           showNotice(err.message);
         });
 
@@ -391,9 +444,11 @@ export function LanternWatchOverlay({
   const toggleDraftMember = (uid: string) => {
     if (!privateState?.canPropose) return;
     if (draftTeamIds.length >= currentMission.teamSize && !draftTeamIds.includes(uid)) {
+      soundEngine.playWrongBuzz();
       showNotice("Team full. Deselect a courier before choosing another.");
       return;
     }
+    soundEngine.playBrushClick();
     setDraftTeamIds((prev) => {
       if (prev.includes(uid)) return prev.filter((id) => id !== uid);
       if (prev.length >= currentMission.teamSize) {
@@ -412,10 +467,12 @@ export function LanternWatchOverlay({
       privateState?.canUseSpyglass &&
       publicState.spyglassEligibleTargetIds.includes(uid)
     ) {
+      soundEngine.playBrushClick();
       setSelectedTargetId((cur) => (cur === uid ? null : uid));
       return;
     }
     if (privateState?.canAssassinate && !knownShadowIds.has(uid)) {
+      soundEngine.playBrushClick();
       setSelectedTargetId((cur) => (cur === uid ? null : uid));
     }
   };
@@ -543,7 +600,10 @@ export function LanternWatchOverlay({
           {privateState && !isSpectator && (
             <button
               type="button"
-              onClick={() => setHideRole((v) => !v)}
+              onClick={() => {
+                soundEngine.playCardFlip();
+                setHideRole((v) => !v);
+              }}
               aria-pressed={hideRole}
               aria-label={hideRole ? "Show private role" : "Hide private role"}
               title="Toggle role privacy"
@@ -927,7 +987,7 @@ export function LanternWatchOverlay({
             {hideRole && !isSpectator && (publicState.phase === "EXECUTE_MISSION" || publicState.phase === "ASSASSINATE_ORACLE") ? (
               <div className="sealed-choice">
                 <p>Private choices are hidden.</p>
-                <button type="button" onClick={() => setHideRole(false)}>Show private role</button>
+                <button type="button" onClick={() => { soundEngine.playCardFlip(); setHideRole(false); }}>Show private role</button>
               </div>
             ) : (
               <>
@@ -954,7 +1014,10 @@ export function LanternWatchOverlay({
                     {draftTeamIds.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setDraftTeamIds([])}
+                        onClick={() => {
+                          soundEngine.playCardDiscard();
+                          setDraftTeamIds([]);
+                        }}
                         className="rounded-xl bg-oat-200 px-3 py-2 text-xs font-bold text-espresso hover:bg-oat-300 short:py-1.5"
                       >
                         Clear
@@ -1321,7 +1384,10 @@ export function LanternWatchOverlay({
               {!isSpectator && (
                 <button
                   type="button"
-                  onClick={() => setHideRole((v) => !v)}
+                  onClick={() => {
+                    soundEngine.playCardFlip();
+                    setHideRole((v) => !v);
+                  }}
                   className="inline-flex items-center gap-1 rounded-lg bg-black/10 px-2 py-0.5 text-[10px] font-bold hover:bg-black/20"
                 >
                   {hideRole ? (

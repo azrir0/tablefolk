@@ -50,6 +50,7 @@ import {
   lookupPrivateCafeRoom,
 } from "../services/roomRegistry.js";
 import { cafeCapacityQueue } from "../services/capacityQueue.js";
+import { resolveVoiceIceServers } from "../services/voiceIce.js";
 import {
   SocialServiceError,
   acceptFriendRequest,
@@ -114,6 +115,12 @@ const tvSessionLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   maxRequests: 30,
   message: "Too many TV session requests recently. Please wait a moment.",
+});
+
+const voiceIceLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 120,
+  message: "Too many voice connection refreshes. Please wait a moment.",
 });
 
 const TV_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -984,41 +991,12 @@ export function createApiRouter(): Router {
     }
   });
 
-  // --- Built-In Table & Café Voice Chat ICE/STUN (+ Optional TURN) Config ---
+  // --- Built-In Table & Café Voice Chat ICE/STUN (+ Optional Cloudflare/Metered/Static TURN) Config ---
 
-  router.get("/voice/ice-servers", (_req, res) => {
-    const iceServers: Array<{
-      urls: string | string[];
-      username?: string;
-      credential?: string;
-    }> = [
-      {
-        urls: [
-          "stun:stun.l.google.com:19302",
-          "stun:stun1.l.google.com:19302",
-          "stun:stun.cloudflare.com:3478",
-        ],
-      },
-    ];
-
-    const turnUrlRaw = process.env.TURN_URL?.trim();
-    let hasTurn = false;
-    if (turnUrlRaw) {
-      const urls = turnUrlRaw
-        .split(",")
-        .map((u) => u.trim())
-        .filter(Boolean);
-      if (urls.length > 0) {
-        iceServers.push({
-          urls,
-          ...(process.env.TURN_USERNAME ? { username: process.env.TURN_USERNAME } : {}),
-          ...(process.env.TURN_CREDENTIAL ? { credential: process.env.TURN_CREDENTIAL } : {}),
-        });
-        hasTurn = true;
-      }
-    }
-
-    res.json({ iceServers, hasTurn });
+  router.get("/voice/ice-servers", voiceIceLimiter, async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const config = await resolveVoiceIceServers();
+    res.json(config);
   });
 
   // --- Social Moderation (MOD-01) ---

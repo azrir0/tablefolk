@@ -158,8 +158,12 @@ function collectActiveUnjailedActorRefs(
   return refs;
 }
 
+function tileIndex(venue: CrowdVenueMap, point: { x: number; y: number }): number {
+  return Math.floor(point.y) * venue.cols + Math.floor(point.x);
+}
+
 function isSpotOccupiedByOther(
-  spot: ActivitySpot,
+  spot: { x: number; y: number; id?: string },
   actors: readonly ActorPositionRef[],
   excludeActorId: string,
   radius = CROWD_SPOT_OCCUPANCY_RADIUS
@@ -576,19 +580,6 @@ function sweepMoveValidated(
   return { x: cx, y: cy, movedDist: Math.hypot(cx - startX, cy - startY) };
 }
 
-function collectCrowdFloorSpawns(venue: CrowdVenueMap): Array<{ x: number; y: number }> {
-  const out: Array<{ x: number; y: number }> = [];
-  for (let y = 1; y < venue.rows - 1; y++) {
-    for (let x = 1; x < venue.cols - 1; x++) {
-      const kind = getVenueTile(venue, x, y);
-      if (kind === "floor" || kind === "carpet" || kind === "patio") {
-        out.push({ x: x + 0.5, y: y + 0.5 });
-      }
-    }
-  }
-  return out;
-}
-
 function generateRoundGuestPool(rng: { rngState: number }): AvatarConfig[] {
   const pool: AvatarConfig[] = [];
   const usedKeys = new Set<string>();
@@ -669,7 +660,7 @@ function buildRoundState(
   );
   let nextGuestIdIdx = 0;
 
-  const floorSpawns = shuffleArray(collectCrowdFloorSpawns(venue), rng);
+  const floorSpawns = shuffleArray([...venue.restSpots], rng);
   const spotSpawns = shuffleArray([...venue.activitySpots], rng);
   const usedSpawnKeys = new Set<string>();
 
@@ -688,7 +679,7 @@ function buildRoundState(
         return { x: f.x, y: f.y, spot: null };
       }
     }
-    return { x: 6.5, y: 8.5, spot: null };
+    throw new Error(`Not enough guest stops in ${venue.id}`);
   };
 
   let guardSpawnIdx = 0;
@@ -841,7 +832,7 @@ function advanceNpc(
   dtMs: number,
   elapsedMs: number,
   rng: { rngState: number },
-  occupiedSpots: Set<string>,
+  reservedStops: Set<number>,
   actorRefs: readonly ActorPositionRef[]
 ): CrowdNpc {
   let speechBubble = npc.speechBubble;
@@ -851,27 +842,13 @@ function advanceNpc(
 
   const dtSec = dtMs / 1000;
 
-  if (npc.state === "stroll" && npc.path.length > 0) {
-    // Prevent NPC from walking onto a spot that became occupied by a Hider or another NPC!
-    if (npc.path.length === 1 && npc.targetSpotId) {
-      const targetSpot = venue.activitySpots.find((s) => s.id === npc.targetSpotId) ?? null;
-      if (targetSpot && isSpotOccupiedByOther(targetSpot, actorRefs, npc.actorId)) {
-        return {
-          ...npc,
-          vx: 0,
-          vy: 0,
-          isMoving: false,
-          activity: "none",
-          activitySpotId: null,
-          state: "pause",
-          stateTimerMs: 700 + randInt(rng, 1000),
-          path: [],
-          targetSpotId: null,
-          speechBubble,
-        };
-      }
-    }
-
+  // At walking speed a tile normally takes 320 ms. Reroute if another
+  // guest occupies the destination or blocks a waypoint for a full second.
+  const destination = npc.path[npc.path.length - 1];
+  const taken = destination && npc.path.length === 1 && isSpotOccupiedByOther(
+    { ...destination, id: npc.targetSpotId ?? undefined }, actorRefs, npc.actorId
+  );
+  if (npc.state === "stroll" && destination && !taken && npc.stateTimerMs < 1000) {
     const wp = npc.path[0]!;
     const dx = wp.x - npc.x;
     const dy = wp.y - npc.y;
@@ -886,8 +863,7 @@ function advanceNpc(
         const spot = npc.targetSpotId
           ? venue.activitySpots.find((s) => s.id === npc.targetSpotId) ?? null
           : null;
-        if (spot && !isSpotOccupiedByOther(spot, actorRefs, npc.actorId)) {
-          occupiedSpots.add(spot.id);
+        if (spot) {
           const icons = NPC_ACTIVITY_BUBBLES[spot.activity];
           return {
             ...npc,
@@ -914,8 +890,8 @@ function advanceNpc(
         }
         return {
           ...npc,
-          x: spot ? npc.x : wp.x,
-          y: spot ? npc.y : wp.y,
+          x: wp.x,
+          y: wp.y,
           vx: 0,
           vy: 0,
           facing,
@@ -923,7 +899,7 @@ function advanceNpc(
           activity: "none",
           activitySpotId: null,
           state: "pause",
-          stateTimerMs: spot ? 700 + randInt(rng, 1100) : 1400 + randInt(rng, 2800),
+          stateTimerMs: 1400 + randInt(rng, 2800),
           path: [],
           targetSpotId: null,
           speechBubble,
@@ -939,6 +915,7 @@ function advanceNpc(
         isMoving: true,
         activity: "none",
         activitySpotId: null,
+        stateTimerMs: 0,
         path: nextPath,
         speechBubble,
       };
@@ -954,6 +931,7 @@ function advanceNpc(
       ...npc,
       x: moved.x,
       y: moved.y,
+      stateTimerMs: npc.stateTimerMs + dtMs,
       vx: ux * CROWD_WALK_SPEED,
       vy: uy * CROWD_WALK_SPEED,
       facing: dirFromVector(ux, uy, npc.facing),
@@ -965,7 +943,7 @@ function advanceNpc(
   }
 
   // Waiting in activity or pause state
-  const remaining = npc.stateTimerMs - dtMs;
+  const remaining = npc.state === "stroll" ? 0 : npc.stateTimerMs - dtMs;
   if (remaining > 0) {
     return {
       ...npc,
@@ -977,32 +955,39 @@ function advanceNpc(
     };
   }
 
-  // Pick next destination (88% an open room activity spot, 12% a brief casual look/wave)
-  if (npc.activitySpotId) {
-    occupiedSpots.delete(npc.activitySpotId);
-  }
-
-  const openSpots = venue.activitySpots.filter(
-    (s) => !occupiedSpots.has(s.id) && !isSpotOccupiedByOther(s, actorRefs, npc.actorId)
-  );
-  if (openSpots.length > 0 && randFloat(rng) < 0.88) {
-    const target = openSpots[randInt(rng, openSpots.length)]!;
-    const path = findVenuePath(venue, npc.x, npc.y, target.x, target.y, false);
-    if (path.length > 0) {
-      occupiedSpots.add(target.id);
-      return {
-        ...npc,
-        vx: 0,
-        vy: 0,
-        isMoving: false,
-        activity: "none",
-        activitySpotId: null,
-        state: "stroll",
-        stateTimerMs: 0,
-        path,
-        targetSpotId: target.id,
-        speechBubble,
-      };
+  // Never choose the current seat again. Full lobbies initially occupy every
+  // activity, so guests also need places to walk to that aren't task targets.
+  const available = (spot: { x: number; y: number; id?: string }) =>
+    !reservedStops.has(tileIndex(venue, spot)) &&
+    Math.hypot(spot.x - npc.x, spot.y - npc.y) > 0.9 &&
+    !isSpotOccupiedByOther(spot, actorRefs, npc.actorId);
+  const openSpots = venue.activitySpots.filter(available);
+  const rerouting = npc.state === "stroll";
+  if (rerouting || randFloat(rng) < 0.88) {
+    const target = openSpots.length > 0
+      ? openSpots[randInt(rng, openSpots.length)]
+      : undefined;
+    const alternatives = target ? [] : venue.restSpots.filter(available);
+    const stop = target ?? (alternatives.length ? alternatives[randInt(rng, alternatives.length)] : undefined);
+    if (stop) {
+      const occupied = new Set(actorRefs.map(actor => tileIndex(venue, actor)));
+      const path = findVenuePath(venue, npc.x, npc.y, stop.x, stop.y, false, occupied);
+      if (path.length > 0) {
+        reservedStops.add(tileIndex(venue, stop));
+        return {
+          ...npc,
+          vx: 0,
+          vy: 0,
+          isMoving: false,
+          activity: "none",
+          activitySpotId: null,
+          state: "stroll",
+          stateTimerMs: 0,
+          path,
+          targetSpotId: target?.id ?? null,
+          speechBubble,
+        };
+      }
     }
   }
 
@@ -1017,7 +1002,7 @@ function advanceNpc(
     activity: randFloat(rng) < 0.35 ? "wave" : "none",
     activitySpotId: null,
     state: "pause",
-    stateTimerMs: 1800 + randInt(rng, 2600),
+    stateTimerMs: rerouting ? 250 : 1800 + randInt(rng, 2600),
     path: [],
     targetSpotId: null,
     speechBubble,
@@ -1923,13 +1908,10 @@ export const CrowdHuntModule: GameModule<
       });
 
       // Advance autonomous NPCs during HEAD_START and HUNTING with live spot exclusivity
-      const occupiedSpots = new Set<string>();
-      for (const p of nextPlayers) {
-        if (p.activitySpotId) occupiedSpots.add(p.activitySpotId);
-      }
+      const reservedStops = new Set<number>();
       for (const n of state.npcs) {
-        if (n.activitySpotId) occupiedSpots.add(n.activitySpotId);
-        if (n.targetSpotId) occupiedSpots.add(n.targetSpotId);
+        const destination = n.path[n.path.length - 1];
+        if (destination) reservedStops.add(tileIndex(venue, destination));
       }
 
       let resolvedNpcs: CrowdNpc[];
@@ -1941,7 +1923,7 @@ export const CrowdHuntModule: GameModule<
         for (const r of liveRefs) refById.set(r.actorId, r);
 
         resolvedNpcs = state.npcs.map((n) => {
-          const updated = advanceNpc(n, venue, dtMs, nextElapsed, rng, occupiedSpots, liveRefs);
+          const updated = advanceNpc(n, venue, dtMs, nextElapsed, rng, reservedStops, liveRefs);
           const ref = refById.get(updated.actorId);
           if (ref) {
             ref.x = updated.x;

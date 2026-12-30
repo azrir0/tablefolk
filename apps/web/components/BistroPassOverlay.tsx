@@ -54,6 +54,7 @@ import type { SupportedGameSlug } from "@/lib/gameTutorials";
 import { buildBistroPassGuide } from "@/lib/guides/bistro-pass";
 import { soundEngine } from "@/lib/sound";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
+import { getPrepGestureKind } from "./ChefPassPrepPad";
 import { ChefPassTabletop } from "./ChefPassTabletop";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
 
@@ -157,7 +158,7 @@ export function BistroPassOverlay({
     right: false,
   });
   const [showVictoryModal, setShowVictoryModal] = useState(true);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(() => !soundEngine.isMuted());
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<GameChatEntry[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -169,6 +170,16 @@ export function BistroPassOverlay({
   const pulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatOpenRef = useRef(false);
   const prevPhaseRef = useRef<string>("");
+  const controlModeRef = useRef<"table" | "tap">("table");
+
+  useEffect(() => {
+    setSoundEnabled(!soundEngine.isMuted());
+    return soundEngine.subscribe(() => setSoundEnabled(!soundEngine.isMuted()));
+  }, []);
+
+  useEffect(() => {
+    controlModeRef.current = controlMode;
+  }, [controlMode]);
 
   useEffect(() => {
     try {
@@ -272,25 +283,31 @@ export function BistroPassOverlay({
             // Cozy tabletop audio & lane cues for live kitchen events
             for (const ev of payload.events ?? []) {
               if (ev.type === "ITEM_PREPPED" && ev.playerId === myUserId) {
-                soundEngine.playTilePlace();
+                if (controlModeRef.current === "tap") {
+                  const gesture = getPrepGestureKind(ev.ingredientId);
+                  if (gesture === "chop") soundEngine.playKnifeChop(2);
+                  else if (gesture === "stir") soundEngine.playKitchenWhisk(0.8);
+                  else soundEngine.playPanSizzle(0.8);
+                  soundEngine.playOvenDing();
+                }
               } else if (ev.type === "ITEM_PLATED" && ev.playerId === myUserId) {
-                soundEngine.playFieldPatch();
+                soundEngine.playPlateSnap();
               } else if (ev.type === "DISH_COMPLETED") {
                 if (ev.playerId === myUserId) {
-                  soundEngine.playRepair();
+                  soundEngine.playOrderBell();
                   showNotice(
                     `${ev.recipeEmoji} ${ev.recipeName} served! +${ev.pointsAwarded} pts${ev.comboStreak >= 2 ? ` · ${ev.comboStreak}× Streak!` : ""}`,
                     "good"
                   );
                 } else {
-                  soundEngine.playTurnChime();
+                  soundEngine.playScoreChime();
                 }
               } else if (ev.type === "ITEM_PASSED") {
                 if (ev.fromPlayerId === myUserId) {
-                  soundEngine.playCardWhoosh();
+                  soundEngine.playItemThrow();
                   triggerLanePulse(ev.direction);
                 } else if (ev.toPlayerId === myUserId) {
-                  soundEngine.playEmotePop();
+                  soundEngine.playItemPickup();
                   // If someone passed Right to me, it arrived from my Left lane (and vice versa!)
                   const arrivedFrom: "left" | "right" =
                     ev.direction === "right" ? "left" : "right";
@@ -306,22 +323,24 @@ export function BistroPassOverlay({
                   });
                 }
               } else if (ev.type === "ITEM_TRASHED" && ev.playerId === myUserId) {
-                soundEngine.playCardDiscard();
+                soundEngine.playTrashDrop();
               } else if (ev.type === "CHEF_SHOUT") {
                 soundEngine.playShoutCue(
                   ev.shoutKey === "counter_full" || ev.shoutKey === "need_ingredient"
                 );
               } else if (ev.type === "ORDER_EXPIRED") {
-                soundEngine.playHazard();
+                soundEngine.playWrongBuzz();
                 showNotice(
                   `Order expired (${ev.recipeName})! ${ev.heartsRemaining} Hearts left!`,
                   "warn"
                 );
-              } else if (ev.type === "WAVE_COMPLETED" || ev.type === "WAVE_STARTED") {
-                soundEngine.playTurnChime();
+              } else if (ev.type === "WAVE_COMPLETED") {
+                soundEngine.playTaskComplete();
+              } else if (ev.type === "WAVE_STARTED") {
+                soundEngine.playCountdownGo();
               } else if (ev.type === "GAME_FINISHED") {
                 if (ev.outcome === "victory") soundEngine.playVictory();
-                else soundEngine.playHazard();
+                else soundEngine.playDefeat();
               }
             }
           }
@@ -341,6 +360,7 @@ export function BistroPassOverlay({
         );
 
         room.onMessage("game.error", (err: { message: string }) => {
+          soundEngine.playWrongBuzz();
           showNotice(err.message, "warn");
         });
 
@@ -766,6 +786,7 @@ export function BistroPassOverlay({
         key={item.id}
         onClick={() => {
           if (!canPlay) return;
+          soundEngine.playBrushClick();
           setSelectedItemId((cur) => (cur === item.id ? null : item.id));
         }}
         className={`relative flex min-h-[116px] flex-col justify-between rounded-2xl border-2 p-2 transition short:min-h-[82px] short:rounded-xl short:p-1.5 ${cardBorder} ${

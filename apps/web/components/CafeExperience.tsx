@@ -325,6 +325,8 @@ export function CafeExperience() {
           pttHeld: false,
           selfSpeaking: false,
           hasTurn: false,
+          turnProvider: "stun-only",
+          audioPlaybackBlocked: false,
           error: null,
           peers: [],
           localMutedUserIds: [],

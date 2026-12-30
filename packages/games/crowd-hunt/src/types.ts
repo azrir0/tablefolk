@@ -64,6 +64,8 @@ export interface CrowdVenueMap {
   tiles: CrowdTileKind[];
   rooms: RoomZoneLabel[];
   activitySpots: ActivitySpot[];
+  /** Non-task stops with room for other guests to pass. */
+  restSpots: Array<{ x: number; y: number }>;
   jailSpawns: Array<{ x: number; y: number }>;
   guardSpawns: Array<{ x: number; y: number }>;
   npcCount: number;

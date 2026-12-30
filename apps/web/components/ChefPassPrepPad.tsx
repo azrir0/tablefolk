@@ -172,7 +172,7 @@ export function ChefPassPrepPad({
     progressRef.current = 1;
     setProgress(1);
     setDone(true);
-    soundEngine.playFieldPatch();
+    soundEngine.playOvenDing();
     completionTimer.current = setTimeout(() => {
       onComplete(item.id);
     }, 210);
@@ -640,8 +640,13 @@ export function ChefPassPrepPad({
             chopCountRef.current = count;
             setChopCount(count);
             soundEngine.playKitchenChop(count);
-          } else if (kind === "stir") stirAccumRef.current = next * STIR_RADIANS_REQUIRED;
-          else scrubDistRef.current = next * SCRUB_PX_REQUIRED;
+          } else if (kind === "stir") {
+            stirAccumRef.current = next * STIR_RADIANS_REQUIRED;
+            soundEngine.playKitchenWhisk(next);
+          } else {
+            scrubDistRef.current = next * SCRUB_PX_REQUIRED;
+            soundEngine.playKitchenSizzle(next);
+          }
           progressRef.current = next;
           setProgress(next);
           if (count === steps) finishPrep();

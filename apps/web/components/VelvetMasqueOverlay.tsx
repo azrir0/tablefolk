@@ -407,8 +407,11 @@ export function VelvetMasqueOverlay({
         if (ev.type === "CURTAIN_CLOSED") {
           soundEngine.playCountdownGo();
           setActionBanner(describeEvent(ev, lookupName));
+        } else if (ev.type === "CLOAK_SWAP_STARTED") {
+          soundEngine.playCardWhoosh();
+          setActionBanner(describeEvent(ev, lookupName));
         } else if (ev.type === "CLOAK_SWAP_RESOLVED") {
-          soundEngine.playCardDiscard();
+          soundEngine.playCardWhoosh();
           const id = `clk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
           setCloakAnim({
             id,
@@ -421,17 +424,30 @@ export function VelvetMasqueOverlay({
           }, 2100);
           setActionBanner(describeEvent(ev, lookupName));
         } else if (ev.type === "MASK_ANNOUNCED") {
-          soundEngine.playEmotePop();
+          soundEngine.playSpecialCard();
+          setActionBanner(describeEvent(ev, lookupName));
+        } else if (ev.type === "CLAIM_UNCHALLENGED") {
+          soundEngine.playOrderClaim();
           setActionBanner(describeEvent(ev, lookupName));
         } else if (ev.type === "CHALLENGE_DECLARED") {
           soundEngine.playHazard();
           setActionBanner(describeEvent(ev, lookupName));
         } else if (ev.type === "SHOWDOWN_RESOLVED") {
-          if (ev.showdown.winnerId) soundEngine.playVictory();
+          if (ev.showdown.winnerId === myUserId) soundEngine.playScoreChime();
+          else if (ev.showdown.winnerId) soundEngine.playCardFlip();
           else soundEngine.playDecoyReveal();
           setActionBanner(describeEvent(ev, lookupName));
         } else if (ev.type === "COINS_CHANGED") {
           if (ev.deltas.length > 0) {
+            const myDelta = ev.deltas.find((d) => d.userId === myUserId)?.delta ?? 0;
+            if (myDelta > 0) {
+              soundEngine.playCoinClink();
+            } else if (myDelta < 0) {
+              if (ev.fineBoxDelta > 0) soundEngine.playWrongBuzz();
+              else soundEngine.playCoinClink();
+            } else if (ev.deltas.some((d) => d.delta !== 0)) {
+              soundEngine.playCoinClink();
+            }
             const batch = ev.deltas.map((d, i) => ({
               id: `cd_${Date.now()}_${i}_${d.userId}`,
               userId: d.userId,
@@ -444,15 +460,23 @@ export function VelvetMasqueOverlay({
             }, 2300);
           }
           setActionBanner(ev.reason);
-        } else if (ev.type === "PLAYER_PEEKED" || ev.type === "PATRON_PEEKED") {
-          soundEngine.playSpyglass();
+        } else if (ev.type === "PLAYER_PEEKED") {
+          if (ev.actorId !== myUserId) soundEngine.playSpyglass();
+          setActionBanner(describeEvent(ev, lookupName));
+        } else if (ev.type === "PATRON_PEEKED") {
+          if (ev.executorId !== myUserId) soundEngine.playSpyglass();
           setActionBanner(describeEvent(ev, lookupName));
         } else if (ev.type === "MATCH_ENDED") {
-          soundEngine.playVictory();
+          const spectating = !state.players.some((p) => p.userId === myUserId);
+          if (spectating || ev.winnerIds.includes(myUserId)) {
+            soundEngine.playVictory();
+          } else {
+            soundEngine.playDefeat();
+          }
         }
       }
     },
-    []
+    [myUserId]
   );
 
   useEffect(() => {
@@ -467,7 +491,7 @@ export function VelvetMasqueOverlay({
     if (!pk || pk.id === lastSeenPeekIdRef.current) return;
     lastSeenPeekIdRef.current = pk.id;
     setActivePeek(pk);
-    soundEngine.playSpyglass();
+    soundEngine.playCardFlip();
     const t = setTimeout(() => {
       setActivePeek((cur) => (cur?.id === pk.id ? null : cur));
     }, 4200);
@@ -673,6 +697,7 @@ export function VelvetMasqueOverlay({
         room.onMessage(
           "game.actionRejected",
           (err: { code: string; message: string }) => {
+            soundEngine.playWrongBuzz();
             setErrorToast(err.message);
             setTimeout(() => setErrorToast(null), 3400);
           }
@@ -935,8 +960,10 @@ export function VelvetMasqueOverlay({
         sendAction({ type: "RESOLVE_TAXMASTER_TARGET", targetUserId: slot.userId });
       } else if (pub.pendingPower.maskId === "jester") {
         if (!jesterFirstSlot) {
+          soundEngine.playBrushClick();
           setJesterFirstSlot(slot);
         } else if (slotsEqual(jesterFirstSlot, slot)) {
+          soundEngine.playBrushClick();
           setJesterFirstSlot(null);
         } else {
           sendAction({
@@ -1321,7 +1348,10 @@ export function VelvetMasqueOverlay({
                     <button
                       type="button"
                       disabled={pub.curtainReadyIds.includes(myUserId)}
-                      onClick={() => sendAction({ type: "CURTAIN_READY" })}
+                      onClick={() => {
+                        soundEngine.playOrderClaim();
+                        sendAction({ type: "CURTAIN_READY" });
+                      }}
                       className={`inline-flex items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-extrabold shadow-sm transition ${
                         pub.curtainReadyIds.includes(myUserId)
                           ? "bg-oat-200 text-espresso-muted"
@@ -1426,9 +1456,10 @@ export function VelvetMasqueOverlay({
                       <div className="mt-2.5 flex flex-wrap justify-center gap-2">
                         <button
                           type="button"
-                          onClick={() =>
-                            sendAction({ type: "RESPOND_CHALLENGE", decision: "PASS" })
-                          }
+                          onClick={() => {
+                            soundEngine.playVoteCast();
+                            sendAction({ type: "RESPOND_CHALLENGE", decision: "PASS" });
+                          }}
                           className="inline-flex items-center gap-1.5 rounded-xl bg-oat-200 px-4 py-2 font-display text-xs font-extrabold text-espresso shadow-sm transition hover:bg-oat-300 sm:text-sm"
                         >
                           <Check className="h-4 w-4 text-sage-700" /> Let It Slide
@@ -1839,7 +1870,10 @@ export function VelvetMasqueOverlay({
                       <button
                         type="button"
                         aria-pressed={actionMode === "announce"}
-                      onClick={() => setActionMode("announce")}
+                      onClick={() => {
+                        soundEngine.playBrushClick();
+                        setActionMode("announce");
+                      }}
                         className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition short:px-2 short:py-1 short:text-[11px] ${
                           actionMode === "announce"
                             ? "bg-espresso text-amberwarm-400 shadow-sm"
@@ -1852,7 +1886,10 @@ export function VelvetMasqueOverlay({
                     <button
                       type="button"
                       aria-pressed={actionMode === "swap"}
-                    onClick={() => setActionMode("swap")}
+                    onClick={() => {
+                      soundEngine.playBrushClick();
+                      setActionMode("swap");
+                    }}
                       className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition short:px-2 short:py-1 short:text-[11px] ${
                         isOpeningSwapOnly || actionMode === "swap"
                           ? "bg-amberwarm-400 text-espresso shadow-sm"
@@ -1900,7 +1937,10 @@ export function VelvetMasqueOverlay({
                           type="button"
                           title={def.fullPower}
                           aria-pressed={announcement === mId}
-                          onClick={() => setAnnouncement(old => old === mId ? null : mId)}
+                          onClick={() => {
+                            soundEngine.playCardFlip();
+                            setAnnouncement(old => old === mId ? null : mId);
+                          }}
                           className="flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-oat-300 bg-white px-2.5 py-1.5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-amberwarm-400 hover:bg-amberwarm-100/50 active:scale-95 short:w-full short:gap-1 short:px-1.5 short:py-1"
                         >
                           <GameIcon name={masqueToIconName(mId)} className="h-6 w-6 shrink-0 short:h-5 short:w-5" />

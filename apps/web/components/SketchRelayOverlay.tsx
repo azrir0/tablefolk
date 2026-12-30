@@ -174,7 +174,7 @@ export function SketchRelayOverlay({
   const [flipbookFrameIdx, setFlipbookFrameIdx] = useState(0);
 
   // Sound & Chat drawer
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(() => !soundEngine.isMuted());
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<GameChatEntry[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -188,6 +188,11 @@ export function SketchRelayOverlay({
   const wipDrawingRef = useRef<{ drawing: SketchDrawing; addedOps: number } | null>(null);
   const autoSubmittedRoundRef = useRef<string>("");
   const promptIdeaCursorRef = useRef<number>(Math.floor(Math.random() * SKETCH_PROMPT_BANK.length));
+
+  useEffect(() => {
+    setSoundEnabled(!soundEngine.isMuted());
+    return soundEngine.subscribe(() => setSoundEnabled(!soundEngine.isMuted()));
+  }, []);
 
   useEffect(() => {
     chatOpenRef.current = chatOpen;
@@ -272,14 +277,28 @@ export function SketchRelayOverlay({
             }
 
             // Cozy audio feedback for key studio beats
+            let turnedPage = false;
             for (const ev of payload.events ?? []) {
-              if (ev.type === "GAME_STARTED" || ev.type === "ROUND_ADVANCED") {
+              if (ev.type === "GAME_STARTED") {
+                soundEngine.playCountdownGo();
+              } else if (ev.type === "PLAYER_SUBMITTED") {
+                if (ev.playerId === myUserId) {
+                  soundEngine.playPageTurn();
+                  turnedPage = true;
+                }
+              } else if (ev.type === "ROUND_ADVANCED") {
+                if (!turnedPage) {
+                  soundEngine.playPageTurn();
+                  turnedPage = true;
+                }
                 soundEngine.playTurnChime();
               } else if (ev.type === "DYNAMIC_TIMER_TRIGGERED") {
                 soundEngine.playCountdownTick(2);
                 showNotice(`Majority done! Dynamic sprint: ${ev.sprintSec}s left!`);
               } else if (ev.type === "SHOWCASE_STARTED") {
-                soundEngine.playVictory();
+                soundEngine.playScoreChime();
+              } else if (ev.type === "SHOWCASE_NAVIGATED") {
+                soundEngine.playPageTurn();
               } else if (ev.type === "REACTION_TOGGLED" && ev.added) {
                 soundEngine.playEmotePop();
               } else if (ev.type === "GAME_FINISHED") {
@@ -303,6 +322,7 @@ export function SketchRelayOverlay({
         );
 
         room.onMessage("game.error", (err: { message: string }) => {
+          soundEngine.playWrongBuzz();
           showNotice(err.message);
         });
 
@@ -718,7 +738,10 @@ export function SketchRelayOverlay({
                         type="button"
                         disabled={!isHost}
                         aria-pressed={selected}
-                        onClick={() => sendAction({ type: "UPDATE_SETTINGS", mode: modeId })}
+                        onClick={() => {
+                          soundEngine.playBrushClick();
+                          sendAction({ type: "UPDATE_SETTINGS", mode: modeId });
+                        }}
                         className={`flex flex-col justify-between rounded-2xl border-2 p-3 text-left transition ${
                           selected
                             ? "border-espresso bg-amberwarm-100/90 shadow-sm ring-2 ring-amberwarm-400/60"
@@ -799,7 +822,10 @@ export function SketchRelayOverlay({
                               type="button"
                               disabled={!isHost}
                               aria-pressed={active}
-                              onClick={() => sendAction({ type: "UPDATE_SETTINGS", speed: spd })}
+                              onClick={() => {
+                                soundEngine.playBrushClick();
+                                sendAction({ type: "UPDATE_SETTINGS", speed: spd });
+                              }}
                               className={`rounded-xl border px-2 py-2 text-center transition ${
                                 active
                                   ? "border-espresso bg-espresso text-oat-50 shadow-sm"
@@ -829,12 +855,13 @@ export function SketchRelayOverlay({
                         type="button"
                         disabled={!isHost}
                         aria-pressed={publicState.dynamicTimer}
-                        onClick={() =>
+                        onClick={() => {
+                          soundEngine.playBrushClick();
                           sendAction({
                             type: "UPDATE_SETTINGS",
                             dynamicTimer: !publicState.dynamicTimer,
-                          })
-                        }
+                          });
+                        }}
                         className={`flex w-full items-center justify-between gap-2 rounded-xl border-2 px-3 py-2 text-left transition ${
                           publicState.dynamicTimer
                             ? "border-sage-500 bg-sage-100 text-sage-700"
@@ -1248,6 +1275,7 @@ export function SketchRelayOverlay({
                       disabled={!canJump}
                       onClick={() => {
                         if (isFinished) {
+                          if (idx !== activeBookIdx) soundEngine.playPageTurn();
                           setFinishedBookIndex(idx);
                         } else if (isHost) {
                           sendAction({ type: "SHOWCASE_SELECT_BOOK", bookIndex: idx });
@@ -1298,7 +1326,10 @@ export function SketchRelayOverlay({
                         {/* 1-Click Download Comic Strip PNG! */}
                         <button
                           type="button"
-                          onClick={() => exportBookToComicStripPng(activeBook, modeMeta.name)}
+                          onClick={() => {
+                            soundEngine.playOrderClaim();
+                            exportBookToComicStripPng(activeBook, modeMeta.name);
+                          }}
                           className="inline-flex items-center gap-1.5 rounded-xl border-2 border-sage-500 bg-sage-100 px-3 py-1.5 text-xs font-extrabold text-sage-700 transition hover:bg-sage-500 hover:text-white"
                         >
                           <Download className="h-3.5 w-3.5" />
@@ -1373,7 +1404,10 @@ export function SketchRelayOverlay({
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => setFlipbookPlaying((p) => !p)}
+                                onClick={() => {
+                                  soundEngine.playBrushClick();
+                                  setFlipbookPlaying((p) => !p);
+                                }}
                                 className="inline-flex items-center gap-1 rounded-xl bg-espresso px-3 py-1.5 text-xs font-extrabold text-[#FDE68A]"
                               >
                                 {flipbookPlaying ? (
@@ -1394,7 +1428,10 @@ export function SketchRelayOverlay({
                                     key={fps}
                                     type="button"
                                     aria-pressed={flipbookFps === fps}
-                                    onClick={() => setFlipbookFps(fps)}
+                                    onClick={() => {
+                                      soundEngine.playBrushClick();
+                                      setFlipbookFps(fps);
+                                    }}
                                     className={`rounded-lg px-2 py-1 text-[11px] font-extrabold ${
                                       flipbookFps === fps
                                         ? "bg-sage-500 text-white"
@@ -1422,6 +1459,7 @@ export function SketchRelayOverlay({
                                 key={entry.id}
                                 type="button"
                                 onClick={() => {
+                                  soundEngine.playPageTurn();
                                   setFlipbookPlaying(false);
                                   setFlipbookFrameIdx(fIdx);
                                 }}

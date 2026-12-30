@@ -480,6 +480,7 @@ export function TreasureTrailsOverlay({
   const manualReconnectRef = useRef<(() => void) | null>(null);
   const chatBubbleSeqRef = useRef(0);
   const chatBubbleTimersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const sfxTimersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
   const quickComboRef = useRef(new Map<string, { count: number; lastAt: number }>());
   const lastBubbleSoundAtRef = useRef(0);
 
@@ -501,12 +502,27 @@ export function TreasureTrailsOverlay({
 
   useEffect(() => {
     const timers = chatBubbleTimersRef.current;
+    const sfxTimers = sfxTimersRef.current;
     return () => {
       clearIntroTimers();
       for (const t of timers) clearTimeout(t);
       timers.clear();
+      for (const t of sfxTimers) clearTimeout(t);
+      sfxTimers.clear();
     };
   }, [clearIntroTimers]);
+
+  const scheduleSfx = useCallback((fn: () => void, delayMs: number) => {
+    if (delayMs <= 0) {
+      fn();
+      return;
+    }
+    const t = setTimeout(() => {
+      sfxTimersRef.current.delete(t);
+      fn();
+    }, delayMs);
+    sfxTimersRef.current.add(t);
+  }, []);
 
   const spawnChatBubble = useCallback((msg: GameChatEntry, localUserId: string) => {
     if (msg.senderUserId === "system") return;
@@ -893,7 +909,8 @@ export function TreasureTrailsOverlay({
           const hadTileFlight = events.some((e) => e.type === "TILE_PLACED");
           const delayMs = hadTileFlight ? 980 : 220;
           if (ev.vaultKind === "TRUE_RELIC") {
-            setTimeout(() => soundEngine.playVictory(), delayMs);
+            scheduleSfx(() => soundEngine.playGemClink(), delayMs);
+            scheduleSfx(() => soundEngine.playCoinClink(), delayMs + 95);
             spawnImpact(
               pt.x,
               pt.y,
@@ -902,7 +919,7 @@ export function TreasureTrailsOverlay({
               delayMs
             );
           } else {
-            setTimeout(() => soundEngine.playDecoyReveal(), delayMs);
+            scheduleSfx(() => soundEngine.playDecoyReveal(), delayMs);
             spawnImpact(
               pt.x,
               pt.y,
@@ -949,14 +966,28 @@ export function TreasureTrailsOverlay({
           const hadTrueRelicReveal = events.some(
             (e) => e.type === "VAULT_REVEALED" && e.vaultKind === "TRUE_RELIC"
           );
-          if (!hadTrueRelicReveal) {
-            // Exhaustion end: play chime right after final card animation finishes
-            setTimeout(() => soundEngine.playVictory(), 1100);
+          const myTeam = latestPrivRef.current?.role;
+          const isSpectatorNow = !state.players.some((p) => p.userId === myUserId);
+          const didIWin = isSpectatorNow || !myTeam || ev.summary.winningTeam === myTeam;
+          const outcomeDelay = hadTrueRelicReveal ? 1280 : 1100;
+          scheduleSfx(
+            () => (didIWin ? soundEngine.playVictory() : soundEngine.playDefeat()),
+            outcomeDelay
+          );
+        } else if (ev.type === "MATCH_ENDED") {
+          const hadRoundEnded = events.some((e) => e.type === "ROUND_ENDED");
+          if (!hadRoundEnded) {
+            const isSpectatorNow = !state.players.some((p) => p.userId === myUserId);
+            const isTopScorer = isSpectatorNow || ev.topScorerIds.includes(myUserId);
+            scheduleSfx(
+              () => (isTopScorer ? soundEngine.playVictory() : soundEngine.playDefeat()),
+              400
+            );
           }
         }
       }
     },
-    [getActorOrigin, getArcMidpoint, getCenterOf, myUserId, spawnFlying, spawnImpact]
+    [getActorOrigin, getArcMidpoint, getCenterOf, myUserId, scheduleSfx, spawnFlying, spawnImpact]
   );
 
   useEffect(() => {
@@ -1152,7 +1183,12 @@ export function TreasureTrailsOverlay({
             const revealed = p.scoutedVaults[key];
             if (revealed) {
               pendingSpyCoordRef.current = null;
-              setTimeout(() => {
+              scheduleSfx(() => {
+                if (revealed === "TRUE_RELIC") {
+                  soundEngine.playGemClink();
+                } else {
+                  soundEngine.playDecoyReveal();
+                }
                 setSpyglassVision({ coord: key, kind: revealed });
                 setTimeout(() => setSpyglassVision(null), 4600);
               }, 980);
@@ -1163,6 +1199,7 @@ export function TreasureTrailsOverlay({
         room.onMessage(
           "game.actionRejected",
           (err: { code: string; message: string }) => {
+            soundEngine.playWrongBuzz();
             setErrorToast(err.message);
             setTimeout(() => setErrorToast(null), 3500);
           }
@@ -1301,7 +1338,7 @@ export function TreasureTrailsOverlay({
       roomRef.current = null;
       void current?.leave();
     };
-  }, [gameRoomId, myUserId, animateEvents, spawnChatBubble]);
+  }, [gameRoomId, myUserId, animateEvents, scheduleSfx, spawnChatBubble]);
 
   const myPublic = useMemo(
     () => pub?.players.find((p) => p.userId === myUserId) ?? null,
@@ -1444,6 +1481,7 @@ export function TreasureTrailsOverlay({
 
   function handleCardSelect(card: TreasureTrailsCard) {
     if (fieldPatchMode) {
+      soundEngine.playBrushClick();
       setPatchCardIds((prev) => {
         if (prev.includes(card.id)) return prev.filter((id) => id !== card.id);
         if (prev.length >= 2) return [prev[1]!, card.id];
@@ -1451,6 +1489,7 @@ export function TreasureTrailsOverlay({
       });
       return;
     }
+    soundEngine.playCardFlip();
     setRotation(0);
     setDiscardId(null);
     setSelectedCardId((prev) => (prev === card.id ? null : card.id));
@@ -1628,7 +1667,10 @@ export function TreasureTrailsOverlay({
                 type="button"
                 aria-pressed={roleVisible}
                 aria-label={roleVisible ? "Hide role" : "Reveal role"}
-                onClick={() => setRoleVisible((v) => !v)}
+                onClick={() => {
+                  soundEngine.playCardFlip();
+                  setRoleVisible((v) => !v);
+                }}
                 className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1 text-[10px] font-extrabold shadow-sm transition sm:px-3 sm:py-1.5 sm:text-xs short:px-2 short:py-1 short:text-[11px] ${
                   !roleVisible
                     ? "bg-oat-200 text-espresso"
@@ -2203,7 +2245,11 @@ export function TreasureTrailsOverlay({
                 <button
                   type="button"
                   aria-pressed={rotation === 180}
-                  onClick={() => { setDiscardId(null); setRotation((r) => (r === 0 ? 180 : 0)); }}
+                  onClick={() => {
+                    soundEngine.playTileRotate();
+                    setDiscardId(null);
+                    setRotation((r) => (r === 0 ? 180 : 0));
+                  }}
                   className="inline-flex items-center gap-1 rounded-xl bg-amberwarm-400 px-3 py-1.5 text-[11px] font-bold text-espresso shadow-sm hover:bg-amberwarm-600 hover:text-white sm:text-xs short:px-2 short:py-1 short:text-[10px]"
                 >
                   <RotateCw className="h-3.5 w-3.5 short:h-3 short:w-3" /> Flip 180°

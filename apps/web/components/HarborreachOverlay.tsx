@@ -132,6 +132,16 @@ export function HarborreachOverlay({
   const roomRef = useRef<Room | null>(null);
   const autoTourCheckedRef = useRef(false);
   const prevTurnKeyRef = useRef<string | null>(null);
+  const showChatRef = useRef(false);
+  const sfxTimersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    showChatRef.current = showChat;
+  }, [showChat]);
+
+  useEffect(() => {
+    return soundEngine.subscribe(() => setMuted(soundEngine.isMuted()));
+  }, []);
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -202,38 +212,92 @@ export function HarborreachOverlay({
               setDiscardPool(createEmptyResources());
             }
 
-            for (const ev of payload.events ?? []) {
+            const scheduleSfx = (fn: () => void, delayMs: number) => {
+              if (delayMs <= 0) {
+                fn();
+                return;
+              }
+              const t = setTimeout(() => {
+                sfxTimersRef.current.delete(t);
+                if (!disposed) fn();
+              }, delayMs);
+              sfxTimersRef.current.add(t);
+            };
+
+            const evs = payload.events ?? [];
+            for (const ev of evs) {
               if (ev.type === "GAME_FINISHED") {
-                soundEngine.playVictory();
+                const winners = Array.isArray(ev.payload?.winnerIds)
+                  ? (ev.payload.winnerIds as string[])
+                  : payload.state.winnerIds;
+                const isWinner = winners.includes(myUserId) || Boolean(payload.isSpectator);
+                scheduleSfx(
+                  () => (isWinner ? soundEngine.playVictory() : soundEngine.playDefeat()),
+                  evs.length > 1 ? 220 : 0
+                );
                 flashBanner(ev.summary);
               } else if (ev.type === "AWARD_CLAIMED") {
-                soundEngine.playSpyglass();
+                soundEngine.playScoreChime();
                 flashBanner(`🏆 ${ev.summary}`);
               } else if (ev.type === "DICE_ROLLED") {
-                soundEngine.playEmotePop();
-              } else if (ev.type === "BUILT_COTTAGE" || ev.type === "UPGRADED_TOWN" || ev.type === "BUILT_ROAD") {
-                soundEngine.playTilePlace();
+                soundEngine.playDiceRoll();
+                const sum = typeof ev.payload?.sum === "number" ? ev.payload.sum : null;
+                const harvestTotal =
+                  typeof ev.payload?.harvestTotal === "number" ? ev.payload.harvestTotal : 0;
+                if (sum === 7) {
+                  scheduleSfx(() => soundEngine.playHazard(), 260);
+                } else if (harvestTotal > 0) {
+                  scheduleSfx(() => soundEngine.playScoreChime(), 260);
+                }
+              } else if (
+                ev.type === "SETUP_PLACED" ||
+                ev.type === "BUILT_COTTAGE" ||
+                ev.type === "UPGRADED_TOWN" ||
+                ev.type === "BUILT_ROAD"
+              ) {
+                soundEngine.playWoodBuild();
+                if (ev.type === "UPGRADED_TOWN") {
+                  scheduleSfx(() => soundEngine.playScoreChime(), 130);
+                }
               } else if (ev.type === "BANDIT_MOVED") {
                 soundEngine.playHazard();
                 flashBanner(`🦊 ${ev.summary}`);
+              } else if (ev.type === "RESOURCES_DISCARDED") {
+                soundEngine.playCardDiscard();
+              } else if (ev.type === "BOUGHT_SCROLL") {
+                soundEngine.playCardFlip();
+              } else if (ev.type === "PLAYED_SCROLL") {
+                soundEngine.playSpecialCard();
+              } else if (ev.type === "TRADE_OFFERED") {
+                soundEngine.playEmotePop();
               } else if (ev.type === "TRADE_COMPLETED") {
-                soundEngine.playRepair();
+                soundEngine.playCoinClink();
                 flashBanner(`🤝 ${ev.summary}`);
               } else if (ev.type === "COMPASS_REDEEMED") {
-                soundEngine.playFieldPatch();
+                soundEngine.playGemClink();
                 flashBanner(ev.summary);
               }
             }
 
-            const key = `${payload.state.turnNumber}:${payload.state.step}:${payload.state.activePlayerId}`;
+            const turnKey =
+              payload.state.roundNumber === 0
+                ? `setup:${Object.keys(payload.state.roads).length}:${payload.state.activePlayerId}`
+                : `turn:${payload.state.turnNumber}:${payload.state.activePlayerId}`;
+            const isStartOfMyTurn =
+              payload.state.roundNumber === 0
+                ? payload.state.step === "SETUP_SETTLE"
+                : true;
             if (
               payload.state.phase === "IN_PROGRESS" &&
+              !payload.isSpectator &&
               payload.state.activePlayerId === myUserId &&
-              prevTurnKeyRef.current !== key
+              isStartOfMyTurn &&
+              prevTurnKeyRef.current !== null &&
+              prevTurnKeyRef.current !== turnKey
             ) {
               soundEngine.playTurnChime();
             }
-            prevTurnKeyRef.current = key;
+            prevTurnKeyRef.current = turnKey;
           }
         );
 
@@ -242,17 +306,16 @@ export function HarborreachOverlay({
         });
 
         room.onMessage("game.actionRejected", (err: { message?: string }) => {
+          soundEngine.playWrongBuzz();
           flashNotice(err?.message || "Action could not be completed.");
         });
 
         room.onMessage("game.chatReceived", (entry: GameChatEntry) => {
           setChatLog((prev) => [...prev.slice(-39), entry]);
-          setShowChat((isOpen) => {
-            if (!isOpen && entry.senderUserId !== myUserId) {
-              setUnreadChat((u) => u + 1);
-            }
-            return isOpen;
-          });
+          if (!showChatRef.current && entry.senderUserId !== myUserId) {
+            setUnreadChat((u) => u + 1);
+            soundEngine.playEmotePop();
+          }
         });
 
         room.onLeave(() => {
@@ -279,6 +342,8 @@ export function HarborreachOverlay({
 
     return () => {
       disposed = true;
+      for (const t of sfxTimersRef.current) clearTimeout(t);
+      sfxTimersRef.current.clear();
       roomRef.current = null;
       if (joinedRoom) void joinedRoom.leave();
     };
@@ -887,7 +952,10 @@ export function HarborreachOverlay({
                 <button
                   type="button"
                   disabled={!canBuildRoad}
-                  onClick={() => setBuildMode((m) => (m === "road" ? "none" : "road"))}
+                  onClick={() => {
+                    soundEngine.playBrushClick();
+                    setBuildMode((m) => (m === "road" ? "none" : "road"));
+                  }}
                   className={`flex flex-col items-start rounded-xl border-2 px-2.5 py-1.5 text-left transition short:px-2 short:py-1 ${
                     buildMode === "road"
                       ? "border-emerald-600 bg-emerald-100 shadow-sm"
@@ -908,7 +976,10 @@ export function HarborreachOverlay({
                 <button
                   type="button"
                   disabled={!canBuildCottage}
-                  onClick={() => setBuildMode((m) => (m === "cottage" ? "none" : "cottage"))}
+                  onClick={() => {
+                    soundEngine.playBrushClick();
+                    setBuildMode((m) => (m === "cottage" ? "none" : "cottage"));
+                  }}
                   className={`flex flex-col items-start rounded-xl border-2 px-2.5 py-1.5 text-left transition short:px-2 short:py-1 ${
                     buildMode === "cottage"
                       ? "border-emerald-600 bg-emerald-100 shadow-sm"
@@ -929,7 +1000,10 @@ export function HarborreachOverlay({
                 <button
                   type="button"
                   disabled={!canUpgradeTown}
-                  onClick={() => setBuildMode((m) => (m === "town" ? "none" : "town"))}
+                  onClick={() => {
+                    soundEngine.playBrushClick();
+                    setBuildMode((m) => (m === "town" ? "none" : "town"));
+                  }}
                   className={`flex flex-col items-start rounded-xl border-2 px-2.5 py-1.5 text-left transition short:px-2 short:py-1 ${
                     buildMode === "town"
                       ? "border-amberwarm-600 bg-amberwarm-100 shadow-sm"

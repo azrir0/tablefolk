@@ -210,7 +210,7 @@ export function GildedDeedsOverlay({
   // UI chrome states
   const [showVictoryModal, setShowVictoryModal] = useState(true);
   const [showQuickTour, setShowQuickTour] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(() => !soundEngine.isMuted());
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<GameChatEntry[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -221,6 +221,13 @@ export function GildedDeedsOverlay({
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatOpenRef = useRef(false);
   const prevPhaseKeyRef = useRef<string>("");
+  const prevReactionPromptRef = useRef<boolean>(false);
+  const prevPaymentPromptRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    setSoundEnabled(!soundEngine.isMuted());
+    return soundEngine.subscribe(() => setSoundEnabled(!soundEngine.isMuted()));
+  }, []);
 
   const hasDedicatedQuickTour = useMemo(
     () => (getGameQuickTour("gilded-deeds").slug as string) === "gilded-deeds",
@@ -312,22 +319,72 @@ export function GildedDeedsOverlay({
             prevPhaseKeyRef.current = phaseKey;
 
             // Cozy tabletop audio feedback
+            let playedActionCue = false;
+            let playedFinish = false;
             for (const ev of payload.events ?? []) {
               if (ev.type === "GAME_FINISHED") {
-                soundEngine.playVictory();
-              } else if (ev.type === "NO_DEAL_PLAYED") {
-                soundEngine.playHazard();
-              } else if (ev.type === "PROPERTY_PLACED") {
-                if (ev.completedSet) soundEngine.playRepair();
-                else soundEngine.playTilePlace();
+                playedFinish = true;
+                if (payload.isSpectator || ev.winnerId === myUserId) {
+                  soundEngine.playVictory();
+                } else {
+                  soundEngine.playDefeat();
+                }
+              } else if (ev.type === "CARDS_DRAWN") {
+                soundEngine.playCardDraw();
               } else if (ev.type === "CARD_BANKED" || ev.type === "DEBT_PAID") {
-                soundEngine.playCardWhoosh();
+                soundEngine.playCoinClink();
+              } else if (ev.type === "PROPERTY_PLACED") {
+                if (ev.completedSet) soundEngine.playScoreChime();
+                else soundEngine.playTilePlace();
+              } else if (ev.type === "BUILDING_PLACED") {
+                soundEngine.playWoodBuild();
+              } else if (ev.type === "WILD_MOVED") {
+                soundEngine.playCardFlip();
+              } else if (ev.type === "ACTION_PLAYED") {
+                playedActionCue = true;
+                if (ev.kind === "PASS_GO") {
+                  soundEngine.playCardWhoosh();
+                } else if (ev.kind === "DEAL_BREAKER") {
+                  soundEngine.playHazard();
+                } else {
+                  soundEngine.playSpecialCard();
+                }
+              } else if (ev.type === "NO_DEAL_PLAYED") {
+                playedActionCue = true;
+                soundEngine.playSpecialCard();
+              } else if (ev.type === "ACTION_BLOCKED") {
+                soundEngine.playDecoyReveal();
               } else if (ev.type === "PROPERTY_STOLEN") {
-                soundEngine.playHazard();
-              } else if (ev.type === "TURN_STARTED" && ev.playerId === myUserId) {
+                if (ev.kind === "DEAL_BREAKER" || ev.victimId === myUserId) {
+                  soundEngine.playHazard();
+                } else {
+                  soundEngine.playSpecialCard();
+                }
+              } else if (ev.type === "CARDS_DISCARDED") {
+                soundEngine.playCardDiscard();
+              } else if (ev.type === "TURN_STARTED" && ev.playerId === myUserId && !playedFinish) {
                 soundEngine.playTurnChime();
               }
             }
+
+            const isMyReact =
+              !payload.isSpectator &&
+              payload.publicState.phase === "AWAITING_REACTION" &&
+              Boolean(payload.privateState?.isMyReaction);
+            const isMyPay =
+              !payload.isSpectator &&
+              payload.publicState.phase === "AWAITING_PAYMENT" &&
+              Boolean(payload.privateState?.isMyPayment);
+            if (
+              !playedActionCue &&
+              !playedFinish &&
+              ((isMyReact && !prevReactionPromptRef.current) ||
+                (isMyPay && !prevPaymentPromptRef.current))
+            ) {
+              soundEngine.playPingBeacon(true);
+            }
+            prevReactionPromptRef.current = isMyReact;
+            prevPaymentPromptRef.current = isMyPay;
           }
         );
 
@@ -345,6 +402,7 @@ export function GildedDeedsOverlay({
         );
 
         room.onMessage("game.error", (err: { message: string }) => {
+          soundEngine.playWrongBuzz();
           showNotice(err.message);
         });
 
@@ -575,11 +633,16 @@ export function GildedDeedsOverlay({
 
     if (publicState.phase === "DISCARD_EXCESS" && privateState && privateState.mustDiscardCount > 0) {
       setDiscardIds((prev) => {
-        if (prev.includes(card.id)) return prev.filter((id) => id !== card.id);
+        if (prev.includes(card.id)) {
+          soundEngine.playBrushClick();
+          return prev.filter((id) => id !== card.id);
+        }
         if (prev.length >= privateState.mustDiscardCount) {
+          soundEngine.playWrongBuzz();
           showNotice(`Select exactly ${privateState.mustDiscardCount} card(s) to discard.`);
           return prev;
         }
+        soundEngine.playBrushClick();
         return [...prev, card.id];
       });
       return;
@@ -588,10 +651,12 @@ export function GildedDeedsOverlay({
     if (!privateState?.canPlayCards) return;
 
     if (selectedHandCardId === card.id) {
+      soundEngine.playBrushClick();
       setSelectedHandCardId(null);
       return;
     }
 
+    soundEngine.playCardFlip();
     setSelectedHandCardId(card.id);
     setSelectedDoubleIds([]);
     setForcedMyPick(null);
@@ -612,11 +677,16 @@ export function GildedDeedsOverlay({
   const toggleDoubleRent = (id: string) => {
     if (!publicState) return;
     setSelectedDoubleIds((prev) => {
-      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.includes(id)) {
+        soundEngine.playBrushClick();
+        return prev.filter((x) => x !== id);
+      }
       if (1 + prev.length + 1 > publicState.playsRemaining) {
+        soundEngine.playWrongBuzz();
         showNotice(`Not enough plays left (${publicState.playsRemaining} remaining) to add another Double.`);
         return prev;
       }
+      soundEngine.playBrushClick();
       return [...prev, id];
     });
   };
@@ -1158,7 +1228,10 @@ export function GildedDeedsOverlay({
                         <button
                           key={c}
                           type="button"
-                          onClick={() => setRentColorChoice(c)}
+                          onClick={() => {
+                            soundEngine.playBrushClick();
+                            setRentColorChoice(c);
+                          }}
                           style={{ backgroundColor: m.hex, color: m.textHex }}
                           className={`rounded-lg px-2 py-1 text-[10.5px] font-extrabold ${
                             chosenColor === c ? "ring-2 ring-espresso" : "opacity-75"
@@ -1177,7 +1250,10 @@ export function GildedDeedsOverlay({
                         <button
                           key={r.userId}
                           type="button"
-                          onClick={() => setRentTargetChoice(r.userId)}
+                          onClick={() => {
+                            soundEngine.playBrushClick();
+                            setRentTargetChoice(r.userId);
+                          }}
                           className={`rounded-lg px-2 py-1 text-[10.5px] font-extrabold ${
                             rentTargetChoice === r.userId
                               ? "bg-espresso text-amberwarm-400"
@@ -1322,9 +1398,10 @@ export function GildedDeedsOverlay({
                       <button
                         key={mc.id}
                         type="button"
-                        onClick={() =>
-                          setForcedMyPick({ cardId: mc.id, color, name: mc.name })
-                        }
+                        onClick={() => {
+                          soundEngine.playBrushClick();
+                          setForcedMyPick({ cardId: mc.id, color, name: mc.name });
+                        }}
                         style={{ borderColor: m.hex }}
                         className="rounded-xl border-2 bg-white px-2.5 py-1 text-[10.5px] font-extrabold text-espresso hover:bg-sage-100"
                       >
@@ -2131,6 +2208,7 @@ export function GildedDeedsOverlay({
                     <button
                       type="button"
                       onClick={() => {
+                        soundEngine.playBrushClick();
                         setPayBankIds(privateState.suggestedPayment!.bankCardIds);
                         setPayTableIds(privateState.suggestedPayment!.tableCardIds);
                       }}
@@ -2157,13 +2235,14 @@ export function GildedDeedsOverlay({
                           <button
                             key={c.id}
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              soundEngine.playBrushClick();
                               setPayBankIds((prev) =>
                                 prev.includes(c.id)
                                   ? prev.filter((id) => id !== c.id)
                                   : [...prev, c.id]
-                              )
-                            }
+                              );
+                            }}
                             className={`inline-flex items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition ${
                               checked
                                 ? "border-sage-500 bg-sage-500 text-white shadow-sm"
@@ -2225,13 +2304,14 @@ export function GildedDeedsOverlay({
                                     key={c.id}
                                     type="button"
                                     disabled={unpayable}
-                                    onClick={() =>
+                                    onClick={() => {
+                                      soundEngine.playBrushClick();
                                       setPayTableIds((prev) =>
                                         prev.includes(c.id)
                                           ? prev.filter((id) => id !== c.id)
                                           : [...prev, c.id]
-                                      )
-                                    }
+                                      );
+                                    }}
                                     className={`inline-flex items-center gap-1 rounded-lg border-2 px-2.5 py-1 text-[11px] font-bold transition ${
                                       unpayable
                                         ? "cursor-not-allowed border-oat-200 bg-oat-100 text-espresso-muted line-through"

@@ -113,7 +113,7 @@ export function GrandPromenadeOverlay({
   const [hasDoneTrade, setHasDoneTrade] = useState(false);
 
   const [showVictoryModal, setShowVictoryModal] = useState(true);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(() => !soundEngine.isMuted());
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<GameChatEntry[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -122,9 +122,15 @@ export function GrandPromenadeOverlay({
   const roomRef = useRef<Room | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sfxTimersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
   const chatOpenRef = useRef(false);
   const prevAuctionTileRef = useRef<number | null>(null);
   const prevPhaseRef = useRef<string>("");
+  const prevTurnKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return soundEngine.subscribe(() => setSoundEnabled(!soundEngine.isMuted()));
+  }, []);
 
   useEffect(() => {
     chatOpenRef.current = chatOpen;
@@ -210,25 +216,107 @@ export function GrandPromenadeOverlay({
               setSelectedTileId(payload.publicState.landingTileId);
             }
 
-            // Audio cues
-            for (const ev of payload.events ?? []) {
+            // Audio cues (stagger secondary landing outcomes after a dice rattle so cues never clash)
+            const scheduleSfx = (fn: () => void, delayMs: number) => {
+              if (delayMs <= 0) {
+                fn();
+                return;
+              }
+              const t = setTimeout(() => {
+                sfxTimersRef.current.delete(t);
+                if (active) fn();
+              }, delayMs);
+              sfxTimersRef.current.add(t);
+            };
+
+            const evs = payload.events ?? [];
+            const hadDiceRoll = evs.some((e) => e.type === "DICE_ROLLED");
+            const hasGameFinished = evs.some((e) => e.type === "GAME_FINISHED");
+            const hasLoudEventOutcome = evs.some(
+              (e) =>
+                e.type === "RENT_PAID" ||
+                e.type === "DEBT_TRIGGERED" ||
+                e.type === "JAIL_UPDATE" ||
+                e.type === "AUCTION_STARTED" ||
+                e.type === "PLAYER_BANKRUPT"
+            );
+            const secondaryDelay = hadDiceRoll ? 240 : 0;
+
+            for (const ev of evs) {
               if (ev.type === "DICE_ROLLED") {
-                soundEngine.playTilePlace();
-              } else if (ev.type === "PROPERTY_BOUGHT" || ev.type === "BUILDING_CHANGED") {
-                soundEngine.playRepair();
-              } else if (ev.type === "AUCTION_STARTED" || ev.type === "AUCTION_RESOLVED") {
-                soundEngine.playTurnChime();
-              } else if (ev.type === "RENT_PAID" || ev.type === "DEBT_TRIGGERED") {
-                soundEngine.playHazard();
+                soundEngine.playDiceRoll();
+                if (ev.passedStart || ev.landedStart) {
+                  scheduleSfx(() => soundEngine.playCoinClink(), 260);
+                }
+              } else if (ev.type === "PROPERTY_BOUGHT" || ev.type === "MORTGAGE_CHANGED") {
+                soundEngine.playCoinClink();
+              } else if (ev.type === "BUILDING_CHANGED") {
+                if (ev.delta > 0) {
+                  soundEngine.playWoodBuild();
+                } else {
+                  soundEngine.playCoinClink();
+                }
+              } else if (ev.type === "PLAZA_STIPEND") {
+                scheduleSfx(() => soundEngine.playCoinClink(), secondaryDelay);
+              } else if (ev.type === "AUCTION_STARTED") {
+                scheduleSfx(() => soundEngine.playGavel(), secondaryDelay);
+              } else if (ev.type === "AUCTION_RESOLVED") {
+                soundEngine.playGavel();
+                if (ev.winnerId) {
+                  scheduleSfx(() => soundEngine.playCoinClink(), 200);
+                }
+              } else if (ev.type === "RENT_PAID") {
+                scheduleSfx(() => soundEngine.playCoinClink(), secondaryDelay);
+              } else if (ev.type === "JAIL_UPDATE") {
+                scheduleSfx(
+                  () => (ev.entered ? soundEngine.playWrongBuzz() : soundEngine.playScoreChime()),
+                  secondaryDelay
+                );
+              } else if (ev.type === "DEBT_TRIGGERED") {
+                scheduleSfx(() => soundEngine.playWrongBuzz(), hadDiceRoll ? 320 : 0);
+              } else if (ev.type === "PLAYER_BANKRUPT") {
+                if (!hasGameFinished) {
+                  if (ev.playerId === myUserId) {
+                    soundEngine.playDefeat();
+                  } else {
+                    soundEngine.playWrongBuzz();
+                  }
+                }
               } else if (ev.type === "EVENT_DRAWN") {
-                soundEngine.playSpyglass();
-              } else if (ev.type === "TRADE_PROPOSED" || ev.type === "TRADE_RESOLVED") {
+                scheduleSfx(() => soundEngine.playCardFlip(), secondaryDelay);
+              } else if (ev.type === "EVENT_RESOLVED") {
+                if (!hasLoudEventOutcome) {
+                  soundEngine.playCardWhoosh();
+                }
+              } else if (ev.type === "TRADE_PROPOSED") {
                 soundEngine.playEmotePop();
-                if (ev.type === "TRADE_RESOLVED" && ev.accepted) setHasDoneTrade(true);
+              } else if (ev.type === "TRADE_RESOLVED") {
+                if (ev.accepted) {
+                  setHasDoneTrade(true);
+                  soundEngine.playCoinClink();
+                } else {
+                  soundEngine.playCardDiscard();
+                }
               } else if (ev.type === "GAME_FINISHED") {
-                soundEngine.playVictory();
+                const isWinner = ev.winnerId === myUserId || Boolean(payload.isSpectator);
+                scheduleSfx(
+                  () => (isWinner ? soundEngine.playVictory() : soundEngine.playDefeat()),
+                  hadDiceRoll ? 320 : evs.length > 1 ? 180 : 0
+                );
               }
             }
+
+            const turnKey = `${payload.publicState.turnNumber}:${payload.publicState.activePlayerId}`;
+            if (
+              payload.publicState.phase !== "FINISHED" &&
+              !payload.isSpectator &&
+              payload.publicState.activePlayerId === myUserId &&
+              prevTurnKeyRef.current !== null &&
+              prevTurnKeyRef.current !== turnKey
+            ) {
+              soundEngine.playTurnChime();
+            }
+            prevTurnKeyRef.current = turnKey;
           }
         );
 
@@ -246,6 +334,7 @@ export function GrandPromenadeOverlay({
         );
 
         room.onMessage("game.error", (err: { message: string }) => {
+          soundEngine.playWrongBuzz();
           showNotice(err.message);
         });
 
@@ -277,6 +366,8 @@ export function GrandPromenadeOverlay({
     return () => {
       active = false;
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      for (const t of sfxTimersRef.current) clearTimeout(t);
+      sfxTimersRef.current.clear();
       void roomRef.current?.leave();
       roomRef.current = null;
     };
@@ -889,9 +980,10 @@ export function GrandPromenadeOverlay({
               selectedTileId={selectedTileId}
               buildableTileIds={buildableSet}
               myUserId={myUserId}
-              onSelectTile={(tid) =>
-                setSelectedTileId((prev) => (prev === tid ? null : tid))
-              }
+              onSelectTile={(tid) => {
+                soundEngine.playBrushClick();
+                setSelectedTileId((prev) => (prev === tid ? null : tid));
+              }}
             />
           </div>
           <p className="text-xs font-semibold text-espresso-soft lg:hidden short:hidden">Tap any space to see its details.</p>

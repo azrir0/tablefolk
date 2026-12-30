@@ -1409,6 +1409,10 @@ export class CafeRoom extends Room<CafeRoomState> {
       const existing = this.voicePeers.get(client.sessionId);
       if (existing && existing.channelId === channelId) {
         existing.muted = muted;
+        client.send("voice.channelPeers", {
+          channelId,
+          peers: this.getVoicePeersInChannel(channelId),
+        });
         this.broadcastVoiceRoster(channelId);
         return;
       }

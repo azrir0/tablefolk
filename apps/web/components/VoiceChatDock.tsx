@@ -101,7 +101,9 @@ function VoicePanel({ session, close }: { session: VoiceSession; close: () => vo
         <header>
           <div className="voice-symbol"><Headphones /></div>
           <div>
-            <small>Voice chat</small>
+            <small>
+              Voice chat{s.joined ? (s.hasTurn ? " · Relay ready" : " · Direct P2P") : ""}
+            </small>
             <h2>{channelLabel}</h2>
           </div>
           <button type="button" aria-label="Close voice controls" onClick={cancel}><X /></button>
@@ -136,10 +138,20 @@ function VoicePanel({ session, close }: { session: VoiceSession; close: () => vo
                 : s.deafened ? <p>Deafened · Microphone and incoming voices are off.</p>
                 : s.muted ? <p>Muted · You can still hear others.</p>
                 : s.pushToTalk ? <TalkButton session={session} /> : null}
+              {s.audioPlaybackBlocked && (
+                <div className="voice-warn" role="alert">
+                  <p>Your browser paused incoming voices. Tap below to enable audio.</p>
+                  <button type="button" onClick={() => engine.unlockAudio()}>Tap to hear voices</button>
+                </div>
+              )}
               {failed && (
                 <div className="voice-error" role="status">
-                  <p>Some voices couldn’t connect. You can still use chat.</p>
-                  <button type="button" onClick={() => engine.retryAudio()}>Retry audio</button>
+                  <p>
+                    {s.hasTurn
+                      ? "Some voices couldn’t connect. Tap Retry audio to reconnect."
+                      : "Some voices couldn’t connect — mobile data or strict Wi-Fi often blocks direct audio until a TURN relay is configured."}
+                  </p>
+                  <button type="button" onClick={() => void engine.retryAudio()}>Retry audio</button>
                 </div>
               )}
               <h3>In voice ({s.peers.length})</h3>
@@ -208,7 +220,7 @@ export function VoiceChatDock({ variant = "match" }: { variant?: "cafe" | "match
   const status = !s.joined ? (s.connecting ? "Joining" : s.error ? "Retry" : count ? `Voice · ${count}` : "Voice")
     : s.reconnecting ? "Reconnecting" : s.deafened ? "Deafened" : s.muted ? "Muted" : s.selfSpeaking ? "Speaking" : team || "Mic on";
   const action = s.reconnecting ? "Reconnecting · Microphone paused" : s.deafened ? "Undeafen" : s.muted ? "Unmute microphone" : "Mute microphone";
-  const failed = s.peers.some(p => p.connectionState === "failed");
+  const failed = s.peers.some(p => p.connectionState === "failed") || s.audioPlaybackBlocked;
   const description = `${channelLabel} · ${status}`;
   return (
     <div className={`voice-dock voice-${variant}`} data-team={team}

@@ -44,8 +44,9 @@ import {
 } from "@tablefolk/game-skillet-rush";
 import { WS_BASE_URL, getStoredToken } from "@/lib/api";
 import { buildSkilletRushGuide } from "@/lib/guides/skillet-rush";
-import { soundEngine } from "@/lib/sound";
+import { soundEngine, type SfxKey } from "@/lib/sound";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
+import { MatchCountdownOverlay } from "./MatchCountdownOverlay";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
 import {
   MobileGamePad,
@@ -93,6 +94,29 @@ const SHORT_SHOUTS: Record<SkilletShoutKey, string> = {
   need_plate: "Plate", fire_help: "Fire!", toss_here: "Toss",
   wash_up: "Wash", order_up: "Ready", behind: "Behind",
 };
+
+const SKILLET_SFX_PRELOAD: readonly SfxKey[] = [
+  "countdownTick",
+  "countdownGo",
+  "knifeChop",
+  "panSizzle",
+  "potBubble",
+  "dishWash",
+  "ovenDing",
+  "orderBell",
+  "fireCrackle",
+  "extinguisherSpray",
+  "wrongBuzz",
+  "itemPickup",
+  "itemDrop",
+  "itemThrow",
+  "dashWhoosh",
+  "trashDrop",
+  "plateSnap",
+  "gavel",
+  "victory",
+  "defeat",
+];
 
 function OrderTicketCard({
   order,
@@ -176,6 +200,7 @@ export function SkilletRushOverlay({
   const [disconnected, setDisconnected] = useState(false);
   const [reconnectSeq, setReconnectSeq] = useState(0);
   const [muted, setMuted] = useState(() => soundEngine.isMuted());
+  const [matchSeq, setMatchSeq] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [rematchStatus, setRematchStatus] = useState<{ votes: string[]; needed: number }>({
     votes: [],
@@ -224,7 +249,28 @@ export function SkilletRushOverlay({
   const inputThrottleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const forceFlushInputRef = useRef<(() => void) | null>(null);
   const prevPhaseRef = useRef<string | null>(null);
+  const myUserIdRef = useRef(myUserId);
+  myUserIdRef.current = myUserId;
+  const latestStateRef = useRef<{
+    pub: SkilletPublicState | null;
+    priv: SkilletPrivateState | null;
+    isSpectator: boolean;
+  }>({ pub: null, priv: null, isSpectator: false });
+  const preloadedSfxRef = useRef(false);
+  const lastWorkSfxAtRef = useRef<{ chop: number; wash: number; spray: number }>({
+    chop: 0,
+    wash: 0,
+    spray: 0,
+  });
+  const chopBeatRef = useRef(0);
+  const prevDishesWashedRef = useRef<number | null>(null);
+  const prevTileCookSnapRef = useRef<
+    Map<string, { cookProgress: number; baked: boolean; contentsLen: number }>
+  >(new Map());
+  const hasTileSnapRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  useEffect(() => soundEngine.subscribe(() => setMuted(soundEngine.isMuted())), []);
+
   useEffect(() => {
     if (chatOpen) chatEndRef.current?.scrollIntoView({ block: "nearest" });
   }, [chatOpen, chatMessages.length]);
@@ -240,6 +286,129 @@ export function SkilletRushOverlay({
   }, []);
 
   const sendAction = useCallback((action: SkilletClientAction) => {
+    if (!preloadedSfxRef.current) {
+      preloadedSfxRef.current = true;
+      soundEngine.preload(SKILLET_SFX_PRELOAD);
+    }
+
+    const { pub: curPub, priv: curPriv, isSpectator: curSpec } = latestStateRef.current;
+    if (!curSpec && curPub?.phase === "SHIFT") {
+      const curChef = curPub.chefs.find((c) => c.userId === myUserIdRef.current) ?? null;
+      const curTarget =
+        curPriv?.targetTile
+          ? curPub.tiles[curPriv.targetTile.y * curPub.width + curPriv.targetTile.x] ?? null
+          : null;
+
+      if (curChef && action.type === "DASH" && curChef.dashCooldownMs <= 0) {
+        soundEngine.playDashWhoosh();
+      } else if (curChef && action.type === "ACTION_TAP") {
+        const curHeld = curChef.held;
+        const willThrow =
+          curHeld?.kind === "ingredient" &&
+          (curHeld.state === "raw" || curHeld.state === "chopped");
+        if (!willThrow && curTarget) {
+          const now = performance.now();
+          if (curHeld?.kind === "extinguisher" && curTarget.onFire) {
+            lastWorkSfxAtRef.current.spray = now;
+            soundEngine.playExtinguisherSpray();
+          } else if (
+            !curHeld &&
+            curTarget.kind === "chop_board" &&
+            curTarget.item?.kind === "ingredient" &&
+            curTarget.item.state === "raw" &&
+            SKILLET_INGREDIENTS[curTarget.item.ingredientId].needsChop
+          ) {
+            lastWorkSfxAtRef.current.chop = now;
+            chopBeatRef.current = (chopBeatRef.current % 3) + 1;
+            soundEngine.playKnifeChop(chopBeatRef.current);
+          } else if (
+            !curHeld &&
+            curTarget.kind === "sink" &&
+            (curTarget.dirtyPlatesQueued ?? 0) > 0
+          ) {
+            lastWorkSfxAtRef.current.wash = now;
+            soundEngine.playDishWash();
+          }
+        }
+      } else if (curChef && action.type === "INTERACT" && curTarget) {
+        const curHeld = curChef.held;
+        if (curTarget.kind === "serve") {
+          // Served / wrong dish events provide exact audio cues.
+        } else if (curTarget.kind === "trash") {
+          const canDump =
+            curHeld?.kind === "ingredient" ||
+            (curHeld?.kind === "plate" &&
+              curHeld.clean &&
+              (curHeld.ingredients.length > 0 || curHeld.burned || curHeld.baked)) ||
+            (curHeld?.kind === "cookware" && (curHeld.contents.length > 0 || curHeld.burned));
+          if (canDump) {
+            soundEngine.playTrashDrop();
+          }
+        } else if (curTarget.kind === "plate_return") {
+          if (!curHeld && (curTarget.dirtyPlatesQueued ?? 0) > 0) {
+            soundEngine.playPlateSnap();
+          }
+        } else if (curTarget.kind === "sink") {
+          if (curHeld?.kind === "plate" && !curHeld.clean) {
+            soundEngine.playItemDrop();
+          } else if (!curHeld && (curTarget.cleanPlatesQueued ?? 0) > 0) {
+            soundEngine.playPlateSnap();
+          }
+        } else if (curTarget.kind === "crate" && curTarget.crateIngredient) {
+          if (!curHeld) {
+            soundEngine.playItemPickup();
+          } else if (
+            curHeld.kind === "plate" &&
+            curHeld.clean &&
+            !SKILLET_INGREDIENTS[curTarget.crateIngredient].needsChop &&
+            !SKILLET_INGREDIENTS[curTarget.crateIngredient].cookTool
+          ) {
+            soundEngine.playPlateSnap();
+          }
+        } else if (curTarget.kind === "oven") {
+          if (!curTarget.onFire) {
+            if (
+              curHeld?.kind === "plate" &&
+              !curTarget.item &&
+              curHeld.clean &&
+              !curHeld.baked &&
+              !curHeld.burned &&
+              curHeld.ingredients.length > 0
+            ) {
+              soundEngine.playItemDrop();
+            } else if (!curHeld && curTarget.item) {
+              soundEngine.playItemPickup();
+            }
+          }
+        } else if (!curTarget.onFire) {
+          if (curHeld && curTarget.item) {
+            if (curHeld.kind === "plate" || curTarget.item.kind === "plate") {
+              soundEngine.playPlateSnap();
+            } else if (
+              (curHeld.kind === "ingredient" && curTarget.item.kind === "cookware") ||
+              (curHeld.kind === "cookware" && curTarget.item.kind === "ingredient")
+            ) {
+              soundEngine.playItemDrop();
+            } else if (
+              !(curTarget.kind === "stove" && curHeld.kind !== "cookware") &&
+              !(curTarget.kind === "extinguisher_stand" && curHeld.kind !== "extinguisher")
+            ) {
+              soundEngine.playItemPickup();
+            }
+          } else if (!curHeld && curTarget.item) {
+            soundEngine.playItemPickup();
+          } else if (
+            curHeld &&
+            !curTarget.item &&
+            !(curTarget.kind === "stove" && curHeld.kind !== "cookware") &&
+            !(curTarget.kind === "extinguisher_stand" && curHeld.kind !== "extinguisher")
+          ) {
+            soundEngine.playItemDrop();
+          }
+        }
+      }
+    }
+
     if (
       action.type === "INTERACT" ||
       action.type === "ACTION_TAP" ||
@@ -254,6 +423,10 @@ export function SkilletRushOverlay({
   // Connect to SkilletRushRoom
   useEffect(() => {
     let disposed = false;
+    prevTileCookSnapRef.current.clear();
+    hasTileSnapRef.current = false;
+    prevDishesWashedRef.current = null;
+    chopBeatRef.current = 0;
     const token = getStoredToken();
     if (!token) {
       setDisconnected(true);
@@ -281,6 +454,7 @@ export function SkilletRushOverlay({
             events?: SkilletEvent[];
           }) => {
             if (prevPhaseRef.current === "FINISHED" && payload.publicState.phase !== "FINISHED") {
+              setMatchSeq((n) => n + 1);
               setRematchStatus({ votes: [], needed: 1 });
               inputSeqRef.current = 0;
               localPoseRef.current = { x: null, y: null, latestSentSeq: 0 };
@@ -291,8 +465,17 @@ export function SkilletRushOverlay({
                 x: null,
                 y: null,
               };
+              prevTileCookSnapRef.current.clear();
+              hasTileSnapRef.current = false;
+              prevDishesWashedRef.current = null;
+              chopBeatRef.current = 0;
             }
             prevPhaseRef.current = payload.publicState.phase;
+            latestStateRef.current = {
+              pub: payload.publicState,
+              priv: payload.privateState,
+              isSpectator: Boolean(payload.isSpectator),
+            };
 
             setPub(payload.publicState);
             setPriv(payload.privateState);
@@ -303,19 +486,150 @@ export function SkilletRushOverlay({
               setChoosingRole(false);
               setShoutPickerOpen(false);
             }
+
+            const localChef =
+              payload.publicState.chefs.find((c) => c.userId === myUserIdRef.current) ?? null;
+            const audioTeam =
+              payload.privateState?.team ??
+              localChef?.team ??
+              (payload.publicState.config.mode === "versus" ? "red" : "coop");
+
+            // Throttled continuous station work SFX for local chef (chop / wash / extinguisher spray)
+            if (!payload.isSpectator && payload.publicState.phase === "SHIFT" && localChef) {
+              if (localChef.workingTileKey) {
+                const [wxStr, wyStr] = localChef.workingTileKey.split(",");
+                const wx = Number(wxStr);
+                const wy = Number(wyStr);
+                const workTile =
+                  Number.isInteger(wx) && Number.isInteger(wy)
+                    ? payload.publicState.tiles[wy * payload.publicState.width + wx] ?? null
+                    : null;
+                const now = performance.now();
+                if (workTile?.onFire || localChef.held?.kind === "extinguisher") {
+                  if (now - lastWorkSfxAtRef.current.spray >= 290) {
+                    lastWorkSfxAtRef.current.spray = now;
+                    soundEngine.playExtinguisherSpray();
+                  }
+                } else if (workTile?.kind === "chop_board") {
+                  if (now - lastWorkSfxAtRef.current.chop >= 260) {
+                    lastWorkSfxAtRef.current.chop = now;
+                    chopBeatRef.current = (chopBeatRef.current % 3) + 1;
+                    soundEngine.playKnifeChop(chopBeatRef.current);
+                  }
+                } else if (workTile?.kind === "sink") {
+                  if (now - lastWorkSfxAtRef.current.wash >= 360) {
+                    lastWorkSfxAtRef.current.wash = now;
+                    soundEngine.playDishWash();
+                  }
+                }
+              } else {
+                chopBeatRef.current = 0;
+              }
+
+              if (
+                prevDishesWashedRef.current !== null &&
+                localChef.dishesWashed > prevDishesWashedRef.current
+              ) {
+                soundEngine.playPlateSnap();
+              }
+              prevDishesWashedRef.current = localChef.dishesWashed;
+            } else {
+              chopBeatRef.current = 0;
+              prevDishesWashedRef.current = localChef?.dishesWashed ?? null;
+            }
+
+            // State-diff cooking & baking transitions (ready dings + start/midpoint sizzle/bubble)
+            const nextCookSnap = new Map<
+              string,
+              { cookProgress: number; baked: boolean; contentsLen: number }
+            >();
+            const canDiffCook =
+              hasTileSnapRef.current && payload.publicState.phase === "SHIFT";
+            for (const tile of payload.publicState.tiles) {
+              if (payload.publicState.config.mode === "versus" && tile.team !== audioTeam) {
+                continue;
+              }
+              if (
+                tile.kind === "stove" &&
+                tile.item?.kind === "cookware" &&
+                tile.item.contents.length > 0 &&
+                !tile.onFire &&
+                !tile.item.burned
+              ) {
+                const key = `${tile.x},${tile.y}`;
+                const prev = prevTileCookSnapRef.current.get(key);
+                const currProg = tile.item.cookProgress;
+                const currLen = tile.item.contents.length;
+                if (canDiffCook) {
+                  if (prev && prev.cookProgress < 1 && currProg >= 1) {
+                    soundEngine.playOvenDing();
+                  } else if (
+                    currProg < 1 &&
+                    (!prev ||
+                      prev.contentsLen < currLen ||
+                      (prev.cookProgress < 0.5 && currProg >= 0.5))
+                  ) {
+                    if (tile.item.tool === "pot") {
+                      soundEngine.playPotBubble();
+                    } else {
+                      soundEngine.playPanSizzle(currProg);
+                    }
+                  }
+                }
+                nextCookSnap.set(key, {
+                  cookProgress: currProg,
+                  baked: false,
+                  contentsLen: currLen,
+                });
+              } else if (
+                tile.kind === "oven" &&
+                tile.item?.kind === "plate" &&
+                !tile.onFire &&
+                !tile.item.burned
+              ) {
+                const key = `${tile.x},${tile.y}`;
+                const prev = prevTileCookSnapRef.current.get(key);
+                const currProg = tile.item.cookProgress ?? 0;
+                const currBaked = Boolean(tile.item.baked);
+                if (
+                  canDiffCook &&
+                  prev &&
+                  ((!prev.baked && currBaked) || (prev.cookProgress < 1 && currProg >= 1))
+                ) {
+                  soundEngine.playOvenDing();
+                }
+                nextCookSnap.set(key, {
+                  cookProgress: currProg,
+                  baked: currBaked,
+                  contentsLen: tile.item.ingredients.length,
+                });
+              }
+            }
+            prevTileCookSnapRef.current = nextCookSnap;
+            hasTileSnapRef.current = true;
+
             for (const ev of payload.events ?? []) {
               if ("team" in ev && payload.publicState.config.mode === "versus" && ev.team !== payload.privateState?.team) continue;
               if (ev.type === "SHIFT_STARTED") {
-                soundEngine.playCountdownGo();
+                // MatchCountdownOverlay fires playCountdownGo() + flashes "COOK!" once on PREVIEW -> SHIFT.
               } else if (ev.type === "ORDER_SERVED") {
-                soundEngine.playTurnChime();
+                soundEngine.playOrderBell();
                 showToast(`Served ${ev.recipeName} (+$${ev.tips} · ×${ev.streak} Streak!)`);
               } else if (ev.type === "TWIST_ACTIVATED") {
-                soundEngine.playCountdownTick(1);
+                soundEngine.playGavel();
                 showToast(`${ev.label} ${ev.description}`);
               } else if (ev.type === "FIRE_STARTED") {
-                soundEngine.playPingBeacon(true);
+                soundEngine.playFireCrackle();
                 showToast("Fire! Grab the extinguisher and hold Spray or E.");
+              } else if (ev.type === "FIRE_EXTINGUISHED") {
+                soundEngine.playFireExtinguish();
+              } else if (ev.type === "ITEM_THROWN") {
+                const throwerTeam = payload.publicState.chefs.find(
+                  (c) => c.userId === ev.actorId
+                )?.team;
+                if (payload.publicState.config.mode !== "versus" || throwerTeam === audioTeam) {
+                  soundEngine.playItemThrow();
+                }
               } else if (ev.type === "TILE_PINGED") {
                 soundEngine.playPingBeacon(ev.urgent);
               } else if (ev.type === "CHEF_SHOUT") {
@@ -323,9 +637,22 @@ export function SkilletRushOverlay({
               } else if (ev.type === "ORDER_CLAIMED") {
                 soundEngine.playOrderClaim();
               } else if (ev.type === "ORDER_WRONG") {
+                soundEngine.playWrongBuzz();
                 showToast("Wrong dish served (-$10 & streak reset)");
+              } else if (ev.type === "ORDER_EXPIRED") {
+                soundEngine.playWrongBuzz();
+                showToast(`Expired: ${ev.recipeName} (-$${ev.penalty})`);
               } else if (ev.type === "MATCH_FINISHED") {
-                soundEngine.playVictory();
+                const wonMatch =
+                  payload.isSpectator ||
+                  (payload.publicState.config.mode === "coop"
+                    ? ev.coopStars >= 1
+                    : ev.winnerTeam === "tie" || ev.winnerTeam === audioTeam);
+                if (wonMatch) {
+                  soundEngine.playVictory();
+                } else {
+                  soundEngine.playDefeat();
+                }
               }
             }
           }
@@ -1028,6 +1355,22 @@ export function SkilletRushOverlay({
                     sendAction({ type: "PING_TILE", x, y });
                   }
             }
+          />
+
+          <MatchCountdownOverlay
+            isCountingDown={pub.phase === "PREVIEW"}
+            remainingMs={pub.previewRemainingMs}
+            isActivePlay={pub.phase === "SHIFT"}
+            sessionKey={`${matchSeq}-${pub.metrics.seedCode}`}
+            badge={
+              pub.config.mode === "versus"
+                ? `${myTeamKey === "red" ? "Red" : "Blue"} Kitchen`
+                : "Cook Rush"
+            }
+            subtitle="Get ready!"
+            goLabel="COOK!"
+            goSubtitle="Service is live!"
+            tone="kitchen"
           />
 
           {/* Mobile Quick Shout Picker Popover */}

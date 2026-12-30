@@ -107,6 +107,8 @@ export function DawnspireOverlay({
 }: DawnspireOverlayProps) {
   const roomRef = useRef<Room | null>(null);
   const autoTourCheckedRef = useRef(false);
+  const showChatRef = useRef(false);
+  const sfxTimersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
 
   const [disconnected, setDisconnected] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
@@ -132,6 +134,14 @@ export function DawnspireOverlay({
   const [muted, setMuted] = useState(() => soundEngine.isMuted());
   const [notice, setNotice] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    showChatRef.current = showChat;
+  }, [showChat]);
+
+  useEffect(() => {
+    return soundEngine.subscribe(() => setMuted(soundEngine.isMuted()));
+  }, []);
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -185,20 +195,81 @@ export function DawnspireOverlay({
             setResults(payload.results ?? null);
 
             if (payload.events && payload.events.length > 0) {
+              const scheduleSfx = (fn: () => void, delayMs: number) => {
+                if (delayMs <= 0) {
+                  fn();
+                  return;
+                }
+                const t = setTimeout(() => {
+                  sfxTimersRef.current.delete(t);
+                  if (!disposed) fn();
+                }, delayMs);
+                sfxTimersRef.current.add(t);
+              };
+
+              const turnEvt = payload.events.find((e) => e.type === "TURN_RESOLVED");
               const eraEvt = payload.events.find((e) => e.type === "ERA_STARTED");
               const clashEvt = payload.events.find((e) => e.type === "MILITARY_CLASH");
               const finEvt = payload.events.find((e) => e.type === "GAME_FINISHED");
+
+              if (turnEvt) {
+                const myReveal =
+                  payload.publicState.lastReveals.find((r) => r.playerId === myUserId) ??
+                  payload.publicState.lastReveals[0];
+                if (myReveal?.actionType === "wonder") {
+                  soundEngine.playWoodBuild();
+                  scheduleSfx(() => soundEngine.playScoreChime(), 160);
+                } else if (myReveal?.actionType === "sell") {
+                  soundEngine.playCoinClink();
+                } else {
+                  soundEngine.playWoodBuild();
+                  if (
+                    (myReveal?.tradePaidLeft ?? 0) > 0 ||
+                    (myReveal?.tradePaidRight ?? 0) > 0
+                  ) {
+                    scheduleSfx(() => soundEngine.playCoinClink(), 150);
+                  }
+                }
+                if (!clashEvt && !eraEvt && !finEvt) {
+                  scheduleSfx(() => soundEngine.playCardWhoosh(), 260);
+                }
+              }
+
+              if (clashEvt) {
+                const clashEra = eraEvt
+                  ? Math.max(1, payload.publicState.era - 1)
+                  : payload.publicState.era;
+                const myClashes = payload.publicState.militaryHistory.filter(
+                  (m) => m.era === clashEra && m.playerId === myUserId
+                );
+                const lostAny = myClashes.some((m) => m.outcome === "loss");
+                const wonAny = myClashes.some((m) => m.outcome === "win");
+                scheduleSfx(
+                  () =>
+                    lostAny && !wonAny
+                      ? soundEngine.playHazard()
+                      : soundEngine.playSpecialCard(),
+                  turnEvt ? 260 : 0
+                );
+              }
+
               if (finEvt) {
-                soundEngine.playVictory();
+                const isWinner =
+                  payload.publicState.winnerIds.includes(myUserId) ||
+                  Boolean(payload.isSpectator);
+                scheduleSfx(
+                  () => (isWinner ? soundEngine.playVictory() : soundEngine.playDefeat()),
+                  clashEvt ? 680 : turnEvt ? 280 : 0
+                );
                 flashBanner(finEvt.summary);
               } else if (eraEvt) {
-                soundEngine.playTurnChime();
+                scheduleSfx(
+                  () => soundEngine.playScoreChime(),
+                  clashEvt ? 620 : turnEvt ? 260 : 0
+                );
                 flashBanner(eraEvt.summary);
               } else if (clashEvt) {
-                soundEngine.playRepair();
                 flashBanner(clashEvt.summary);
-              } else if (payload.events.some((e) => e.type === "TURN_RESOLVED")) {
-                soundEngine.playTilePlace();
               }
             }
           }
@@ -209,18 +280,16 @@ export function DawnspireOverlay({
         });
 
         room.onMessage("game.error", (p: { message: string }) => {
-          soundEngine.playDecoyReveal();
+          soundEngine.playWrongBuzz();
           flashNotice(p.message);
         });
 
         room.onMessage("game.chat", (entry: GameChatEntry) => {
           setChatLog((prev) => [...prev.slice(-45), entry]);
-          setShowChat((open) => {
-            if (!open && entry.senderUserId !== myUserId) {
-              setUnreadChat((c) => c + 1);
-            }
-            return open;
-          });
+          if (!showChatRef.current && entry.senderUserId !== myUserId) {
+            setUnreadChat((c) => c + 1);
+            soundEngine.playEmotePop();
+          }
         });
 
         room.onMessage(
@@ -246,6 +315,8 @@ export function DawnspireOverlay({
 
     return () => {
       disposed = true;
+      for (const t of sfxTimersRef.current) clearTimeout(t);
+      sfxTimersRef.current.clear();
       roomRef.current = null;
       if (joinedRoom) void joinedRoom.leave();
     };
@@ -297,7 +368,11 @@ export function DawnspireOverlay({
   }, [handKey, privateState?.pendingAction, privateState?.hand]);
 
   const sendAction = useCallback((action: DawnspireAction) => {
-    soundEngine.playEmotePop();
+    if (action.type === "SELL_CARD") {
+      soundEngine.playCardDiscard();
+    } else {
+      soundEngine.playCardWhoosh();
+    }
     roomRef.current?.send("game.action", action);
   }, []);
 
@@ -542,7 +617,12 @@ export function DawnspireOverlay({
                       lockedActionType={
                         isLockedCard ? privateState.pendingAction!.type : null
                       }
-                      onSelect={() => setSelectedCardId(ev.card.id)}
+                      onSelect={() => {
+                        if (selectedCardId !== ev.card.id) {
+                          soundEngine.playCardFlip();
+                        }
+                        setSelectedCardId(ev.card.id);
+                      }}
                     />
                   );
                 })}

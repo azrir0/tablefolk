@@ -433,11 +433,14 @@ export function HearthvaleOverlay({
       const lookupName = (uid: string) =>
         state.players.find((p) => p.userId === uid)?.displayName ?? "Architect";
 
+      const hasMatchEnded = events.some((e) => e.type === "MATCH_ENDED");
+      let playedScoreChime = false;
+
       for (const ev of events) {
         if (ev.type === "TILE_PLACED") {
           const key = tileKey(ev.x, ev.y);
           setLastPlacedCoord(key);
-          soundEngine.playTilePlace();
+          soundEngine.playWoodBuild();
 
           const from =
             ev.actorId === myUserId && handRef.current
@@ -470,10 +473,13 @@ export function HearthvaleOverlay({
           }, 1260);
           setActionBanner(describeEvent(ev, lookupName));
         } else if (ev.type === "FOLK_PLACED") {
-          soundEngine.playEmotePop();
+          soundEngine.playMeeplePlace();
           setActionBanner(describeEvent(ev, lookupName));
         } else if (ev.type === "FEATURE_SCORED") {
-          soundEngine.playVictory();
+          if (!ev.isEndGame && !hasMatchEnded && !playedScoreChime) {
+            playedScoreChime = true;
+            soundEngine.playScoreChime();
+          }
           const coordSet = new Set(ev.coords.map((c) => tileKey(c.x, c.y)));
           setScoringFlashCoords(coordSet);
           setTimeout(() => setScoringFlashCoords(new Set()), 1700);
@@ -489,8 +495,16 @@ export function HearthvaleOverlay({
             setScorePopup((curr) => (curr?.id === popId ? null : curr));
           }, 2400);
           setActionBanner(describeEvent(ev, lookupName));
+        } else if (ev.type === "TILE_REDRAWN") {
+          soundEngine.playCardWhoosh();
         } else if (ev.type === "MATCH_ENDED") {
-          soundEngine.playVictory();
+          const isSpectatorNow = !state.players.some((p) => p.userId === myUserId);
+          const isWinner = ev.winners.includes(myUserId) || isSpectatorNow;
+          if (isWinner) {
+            soundEngine.playVictory();
+          } else {
+            soundEngine.playDefeat();
+          }
         }
       }
     },
@@ -650,6 +664,7 @@ export function HearthvaleOverlay({
         room.onMessage(
           "game.actionRejected",
           (err: { code: string; message: string }) => {
+            soundEngine.playWrongBuzz();
             setErrorToast(err.message);
             setTimeout(() => setErrorToast(null), 3500);
           }
@@ -911,10 +926,14 @@ export function HearthvaleOverlay({
 
     // Tapping the same preview spot cycles smoothly through its valid rotations!
     if (previewSpot && previewSpot.x === x && previewSpot.y === y) {
+      if (validRots.length > 1) {
+        soundEngine.playTileRotate();
+      }
       const idx = validRots.indexOf(previewSpot.rotation);
       const nextRot = validRots[(idx + 1) % validRots.length]!;
       setPreviewSpot({ x, y, rotation: nextRot });
     } else {
+      soundEngine.playBrushClick();
       setPreviewSpot({ x, y, rotation: validRots[0]! });
     }
   }
@@ -923,6 +942,7 @@ export function HearthvaleOverlay({
     if (!previewSpot) return;
     const validRots = validPlacementsMap.get(tileKey(previewSpot.x, previewSpot.y));
     if (!validRots || validRots.length <= 1) return;
+    soundEngine.playTileRotate();
     const idx = validRots.indexOf(previewSpot.rotation);
     setPreviewSpot({
       ...previewSpot,
@@ -1546,7 +1566,10 @@ export function HearthvaleOverlay({
                     type="button"
                     disabled={myPublic.villagersLeft <= 0}
                     aria-pressed={selectedFolkKind === "VILLAGER"}
-                    onClick={() => setSelectedFolkKind("VILLAGER")}
+                    onClick={() => {
+                      soundEngine.playBrushClick();
+                      setSelectedFolkKind("VILLAGER");
+                    }}
                     className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold shadow-sm transition disabled:opacity-40 sm:text-xs short:px-2 short:py-1 short:text-[10px] ${
                       selectedFolkKind === "VILLAGER"
                         ? "bg-sage-500 text-white"
@@ -1559,7 +1582,10 @@ export function HearthvaleOverlay({
                     type="button"
                     disabled={myPublic.mayorsLeft <= 0}
                     aria-pressed={selectedFolkKind === "MAYOR"}
-                    onClick={() => setSelectedFolkKind("MAYOR")}
+                    onClick={() => {
+                      soundEngine.playBrushClick();
+                      setSelectedFolkKind("MAYOR");
+                    }}
                     className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold shadow-sm transition disabled:opacity-40 sm:text-xs short:px-2 short:py-1 short:text-[10px] ${
                       selectedFolkKind === "MAYOR"
                         ? "bg-amberwarm-400 text-espresso ring-2 ring-amberwarm-600"
@@ -1614,6 +1640,9 @@ export function HearthvaleOverlay({
                     aria-pressed={isSelected}
                     type="button"
                     onClick={() => {
+                      if (selectedTileId !== tile.id) {
+                        soundEngine.playCardFlip();
+                      }
                       setSelectedTileId(tile.id);
                       setPreviewSpot(null);
                     }}

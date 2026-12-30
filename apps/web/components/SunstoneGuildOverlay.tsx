@@ -120,6 +120,16 @@ export function SunstoneGuildOverlay({
   const roomRef = useRef<Room | null>(null);
   const autoTourCheckedRef = useRef(false);
   const prevActiveTurnRef = useRef<string | null>(null);
+  const showChatRef = useRef(false);
+  const sfxTimersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    showChatRef.current = showChat;
+  }, [showChat]);
+
+  useEffect(() => {
+    return soundEngine.subscribe(() => setMuted(soundEngine.isMuted()));
+  }, []);
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -186,37 +196,59 @@ export function SunstoneGuildOverlay({
 
 
             // Audio & headline cues
+            const scheduleSfx = (fn: () => void, delayMs: number) => {
+              if (delayMs <= 0) {
+                fn();
+                return;
+              }
+              const t = setTimeout(() => {
+                sfxTimersRef.current.delete(t);
+                if (!disposed) fn();
+              }, delayMs);
+              sfxTimersRef.current.add(t);
+            };
+
             const evs = payload.events ?? [];
             for (const ev of evs) {
               if (ev.type === "GAME_FINISHED") {
-                soundEngine.playVictory();
+                const isWinner =
+                  payload.state.winnerIds.includes(myUserId) || Boolean(payload.isSpectator);
+                scheduleSfx(
+                  () => (isWinner ? soundEngine.playVictory() : soundEngine.playDefeat()),
+                  evs.length > 1 ? 220 : 0
+                );
                 flashBanner(ev.summary);
               } else if (ev.type === "PATRON_CLAIMED") {
-                soundEngine.playSpyglass();
+                soundEngine.playScoreChime();
                 flashBanner(`👑 ${ev.summary}`);
               } else if (ev.type === "CATALYST_TRIGGERED") {
-                soundEngine.playRepair();
+                soundEngine.playGemClink();
                 flashBanner(ev.summary);
               } else if (ev.type === "FINAL_ROUND_TRIGGERED") {
                 soundEngine.playCountdownGo();
                 flashBanner(`🔥 ${ev.summary}`);
               } else if (ev.type === "CARD_CRAFTED") {
-                soundEngine.playTilePlace();
+                soundEngine.playCoinClink();
               } else if (ev.type === "CARD_RESERVED") {
                 soundEngine.playCardWhoosh();
               } else if (ev.type === "GEMS_TAKEN") {
-                soundEngine.playEmotePop();
+                soundEngine.playGemClink();
+              } else if (ev.type === "GEMS_DISCARDED") {
+                soundEngine.playCardDiscard();
               }
             }
 
+            const turnKey = `${payload.state.turnNumber}:${payload.state.activePlayerId}`;
             if (
               payload.state.phase === "IN_PROGRESS" &&
+              !payload.isSpectator &&
               payload.state.activePlayerId === myUserId &&
-              prevActiveTurnRef.current !== `${payload.state.turnNumber}:${payload.state.step}`
+              prevActiveTurnRef.current !== null &&
+              prevActiveTurnRef.current !== turnKey
             ) {
               soundEngine.playTurnChime();
             }
-            prevActiveTurnRef.current = `${payload.state.turnNumber}:${payload.state.step}`;
+            prevActiveTurnRef.current = turnKey;
           }
         );
 
@@ -225,17 +257,16 @@ export function SunstoneGuildOverlay({
         });
 
         room.onMessage("game.actionRejected", (err: { message?: string }) => {
+          soundEngine.playWrongBuzz();
           flashNotice(err?.message || "Action could not be completed.");
         });
 
         room.onMessage("game.chatReceived", (entry: GameChatEntry) => {
           setChatLog((prev) => [...prev.slice(-39), entry]);
-          setShowChat((isOpen) => {
-            if (!isOpen && entry.senderUserId !== myUserId) {
-              setUnreadChat((u) => u + 1);
-            }
-            return isOpen;
-          });
+          if (!showChatRef.current && entry.senderUserId !== myUserId) {
+            setUnreadChat((u) => u + 1);
+            soundEngine.playEmotePop();
+          }
         });
 
         room.onLeave(() => {
@@ -262,6 +293,8 @@ export function SunstoneGuildOverlay({
 
     return () => {
       disposed = true;
+      for (const t of sfxTimersRef.current) clearTimeout(t);
+      sfxTimersRef.current.clear();
       roomRef.current = null;
       if (joinedRoom) {
         void joinedRoom.leave();
@@ -328,6 +361,7 @@ export function SunstoneGuildOverlay({
       const bankCount = publicState.bank[color];
       if (bankCount <= 0) return;
 
+      soundEngine.playGemClink();
       setSelectedCard(null);
       setStagedGems((prev) => {
         const countOfColor = prev.filter((c) => c === color).length;
@@ -386,6 +420,7 @@ export function SunstoneGuildOverlay({
 
   const handleToggleDiscardToken = (color: TokenColor) => {
     if (!me || excessToDiscard <= 0) return;
+    soundEngine.playBrushClick();
     setDiscardSelection((prev) => {
       const alreadySelected = prev.filter((c) => c === color).length;
       if (prev.length >= excessToDiscard) {
@@ -706,6 +741,7 @@ export function SunstoneGuildOverlay({
                         isSelected={isSel}
                         isInteractive={isMyTurn && step === "MAIN_ACTION"}
                         onClick={() => {
+                          soundEngine.playCardFlip();
                           setStagedGems([]);
                           setSelectedCard((prev) =>
                             prev?.card.id === card.id && prev.source === "market"
@@ -973,6 +1009,7 @@ export function SunstoneGuildOverlay({
                           isSelected={isSel}
                           isInteractive={isMyTurn && step === "MAIN_ACTION"}
                           onClick={() => {
+                            soundEngine.playCardFlip();
                             setStagedGems([]);
                             setSelectedCard((prev) =>
                               prev?.source === "reserved" && prev.card.id === slot.card.id

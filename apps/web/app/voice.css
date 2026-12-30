@@ -91,6 +91,8 @@
 .voice-body > * + * { margin-top: 12px; }
 .voice-body p { color: #594136; font-size: 14px; font-weight: 550; line-height: 1.45; }
 .voice-body .voice-error { background: #ffeae1; color: #8d302b; border-radius: 12px; padding: 10px; }
+.voice-body .voice-warn { background: #fff3d6; color: #6a3e0a; border-radius: 12px; padding: 10px; }
+.voice-body .voice-warn button { margin-top: 6px; background: white; color: #4d2c07; }
 .voice-mode, .voice-switches { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .voice-mode { padding: 4px; border-radius: 15px; background: #efe4d4; }
 .voice-panel button {

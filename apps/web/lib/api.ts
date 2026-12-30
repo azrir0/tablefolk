@@ -524,9 +524,12 @@ export async function fetchMyActiveGame(): Promise<ActiveGameRef | null> {
   return res.activeGame ?? null;
 }
 
+export type VoiceTurnProvider = "cloudflare" | "metered" | "static" | "stun-only";
+
 export interface VoiceIceConfigDTO {
   iceServers: RTCIceServer[];
   hasTurn: boolean;
+  provider?: VoiceTurnProvider;
 }
 
 const DEFAULT_PUBLIC_STUN: RTCIceServer[] = [
@@ -541,14 +544,16 @@ const DEFAULT_PUBLIC_STUN: RTCIceServer[] = [
 
 export async function fetchVoiceIceServers(): Promise<VoiceIceConfigDTO> {
   try {
-    const res = await apiFetch<VoiceIceConfigDTO>("/api/voice/ice-servers");
+    const res = await apiFetch<VoiceIceConfigDTO>("/api/voice/ice-servers", {
+      cache: "no-store",
+    });
     if (Array.isArray(res.iceServers) && res.iceServers.length > 0) {
       return res;
     }
   } catch {
     // Fall back gracefully to free public STUN servers
   }
-  return { iceServers: DEFAULT_PUBLIC_STUN, hasTurn: false };
+  return { iceServers: DEFAULT_PUBLIC_STUN, hasTurn: false, provider: "stun-only" };
 }
 
 export async function enterCafeQueue(): Promise<CafeQueueStatusDTO> {

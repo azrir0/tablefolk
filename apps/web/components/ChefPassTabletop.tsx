@@ -336,7 +336,7 @@ export function ChefPassTabletop({
         const lane = zone === "left" ? leftLane : rightLane;
         if (!lane) return;
         if (lane.isCounterFull) {
-          soundEngine.playCardDiscard();
+          soundEngine.playWrongBuzz();
           onNotice(
             `${firstName(lane.displayName)}'s table is FULL (6/6)! Wait or shout to clear!`,
             "warn"
@@ -350,16 +350,16 @@ export function ChefPassTabletop({
 
       if (zone === "plate") {
         if (selfStatus === "plate_ready") {
-          soundEngine.playPlateSnap();
           spawnGhost(item, pose.xPct, pose.yPct, "plate");
           onAction({ type: "PLATE_INGREDIENT", itemId: item.id });
           return;
         }
         if (selfStatus === "needs_prep") {
+          soundEngine.playItemDrop();
           setPrepItemId(item.id);
           return;
         }
-        soundEngine.playCardDiscard();
+        soundEngine.playWrongBuzz();
         onNotice(
           `${meta.name} isn't on your dish — flick ← or → to pass!`,
           "info"
@@ -369,9 +369,11 @@ export function ChefPassTabletop({
 
       if (zone === "prep") {
         if (item.prepped) {
+          soundEngine.playWrongBuzz();
           onNotice(`${meta.name} is already ${meta.preppedLabel}!`, "info");
           return;
         }
+        soundEngine.playItemDrop();
         setPrepItemId(item.id);
         return;
       }
@@ -393,6 +395,7 @@ export function ChefPassTabletop({
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    soundEngine.playItemPickup();
 
     const now = performance.now();
     dragSamplesRef.current = [{ x: e.clientX, y: e.clientY, t: now }];
@@ -453,8 +456,13 @@ export function ChefPassTabletop({
     const pose = poses[item.id] ?? { xPct: 50, yPct: 62, rotDeg: 0 };
     const selfStatus = privateState?.selfItemStatus[item.id] ?? "other";
     if (!currentDrag.moved) {
-      if (!item.prepped && selfStatus === "needs_prep") setPrepItemId(item.id);
-      else setMenuId(item.id);
+      if (!item.prepped && selfStatus === "needs_prep") {
+        soundEngine.playItemDrop();
+        setPrepItemId(item.id);
+      } else {
+        soundEngine.playBrushClick();
+        setMenuId(item.id);
+      }
       return;
     }
 
@@ -522,6 +530,7 @@ export function ChefPassTabletop({
       next[item.id] = { ...pose, xPct: dest.x, yPct: dest.y };
       return next;
     });
+    soundEngine.playItemDrop();
   };
 
   const handlePlateSlotTap = (
@@ -539,6 +548,7 @@ export function ChefPassTabletop({
     }
     const raw = myPlayer.counter.find(c => c.ingredientId === ingredientId && !c.prepped);
     if (raw) {
+      soundEngine.playItemDrop();
       setPrepItemId(raw.id);
       return;
     }
