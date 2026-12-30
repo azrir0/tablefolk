@@ -275,6 +275,9 @@ export interface SkilletChef {
   dishesWashed: number;
   firesExtinguished: number;
   throwsMade: number;
+  lastMoveSeq?: number;
+  clientPosTickSynced?: boolean;
+  moveBudgetTiles?: number;
 }
 
 export interface LayoutMetrics {
@@ -337,6 +340,7 @@ export interface SkilletPrivateState {
   userId: string;
   team: SkilletTeam;
   targetTile: { x: number; y: number } | null;
+  lastAckSeq?: number;
 }
 
 export type SkilletEvent =
@@ -360,6 +364,9 @@ export const SkilletClientActionSchema = z.discriminatedUnion("type", [
     moveX: z.number().finite().min(-1).max(1),
     moveY: z.number().finite().min(-1).max(1),
     holdingAction: z.boolean().optional(),
+    x: z.number().finite().min(0).max(32).optional(),
+    y: z.number().finite().min(0).max(24).optional(),
+    seq: z.number().int().min(0).max(1_000_000_000).optional(),
   }),
   z.object({
     type: z.literal("INTERACT"),

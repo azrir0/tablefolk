@@ -198,6 +198,42 @@ function canMoveChefTo(
   return true;
 }
 
+function sweepChefValidated(
+  state: SkilletState,
+  chef: SkilletChef,
+  targetX: number,
+  targetY: number,
+  maxDist: number
+): number {
+  const rawDx = targetX - chef.x;
+  const rawDy = targetY - chef.y;
+  const rawDist = Math.hypot(rawDx, rawDy);
+  if (rawDist < 1e-4 || maxDist <= 1e-4) return 0;
+  const allowed = Math.min(rawDist, maxDist);
+  const scale = allowed / rawDist;
+  const steps = Math.max(1, Math.ceil(allowed / 0.18));
+  const stepDx = (rawDx * scale) / steps;
+  const stepDy = (rawDy * scale) / steps;
+  const startX = chef.x;
+  const startY = chef.y;
+
+  for (let i = 0; i < steps; i++) {
+    let movedStep = false;
+    const tryX = chef.x + stepDx;
+    if (Math.abs(stepDx) > 1e-5 && canMoveChefTo(state, chef.team, tryX, chef.y)) {
+      chef.x = tryX;
+      movedStep = true;
+    }
+    const tryY = chef.y + stepDy;
+    if (Math.abs(stepDy) > 1e-5 && canMoveChefTo(state, chef.team, chef.x, tryY)) {
+      chef.y = tryY;
+      movedStep = true;
+    }
+    if (!movedStep) break;
+  }
+  return Math.hypot(chef.x - startX, chef.y - startY);
+}
+
 function moveChefWithSliding(state: SkilletState, chef: SkilletChef, dtSec: number) {
   const mag = Math.hypot(chef.moveX, chef.moveY);
   let dx = 0;
@@ -207,7 +243,7 @@ function moveChefWithSliding(state: SkilletState, chef: SkilletChef, dtSec: numb
     const speed = CHEF_SPEED_TILES_PER_SEC * CHEF_DASH_MULTIPLIER;
     dx = chef.facingX * speed * dtSec;
     dy = chef.facingY * speed * dtSec;
-  } else if (mag > 0.05) {
+  } else if (mag > 0.02) {
     const nx = chef.moveX / Math.max(1, mag);
     const ny = chef.moveY / Math.max(1, mag);
     // Snap facing cleanly toward dominant movement direction for forgiving station targeting
@@ -1020,6 +1056,7 @@ function stepSimulation(state: SkilletState, dtMs: number, events: SkilletEvent[
 
   // 3. Chef movement, dash timers, continuous hold-action (chop/wash/extinguish)
   for (const chef of state.chefs) {
+    const wasDashing = chef.dashRemainingMs > 0;
     if (chef.dashRemainingMs > 0) {
       chef.dashRemainingMs = Math.max(0, chef.dashRemainingMs - clampedDt);
     }
@@ -1027,7 +1064,36 @@ function stepSimulation(state: SkilletState, dtMs: number, events: SkilletEvent[
       chef.dashCooldownMs = Math.max(0, chef.dashCooldownMs - clampedDt);
     }
 
-    moveChefWithSliding(state, chef, dtSec);
+    const tickSpeed = wasDashing
+      ? CHEF_SPEED_TILES_PER_SEC * CHEF_DASH_MULTIPLIER
+      : CHEF_SPEED_TILES_PER_SEC;
+    const maxBudget = tickSpeed * 0.7;
+    chef.moveBudgetTiles = Math.min(
+      maxBudget,
+      (chef.moveBudgetTiles ?? CHEF_SPEED_TILES_PER_SEC * 0.45) + tickSpeed * dtSec * 1.18
+    );
+
+    if (chef.clientPosTickSynced && !wasDashing && chef.dashRemainingMs <= 0) {
+      chef.clientPosTickSynced = false;
+      const mag = Math.hypot(chef.moveX, chef.moveY);
+      if (mag > 0.02) {
+        const nx = chef.moveX / Math.max(1, mag);
+        const ny = chef.moveY / Math.max(1, mag);
+        const speed = CHEF_SPEED_TILES_PER_SEC * Math.min(1, mag);
+        chef.vx = nx * speed;
+        chef.vy = ny * speed;
+      } else {
+        chef.vx = 0;
+        chef.vy = 0;
+      }
+    } else {
+      const prevX = chef.x;
+      const prevY = chef.y;
+      moveChefWithSliding(state, chef, dtSec);
+      const movedDist = Math.hypot(chef.x - prevX, chef.y - prevY);
+      chef.moveBudgetTiles = Math.max(0, chef.moveBudgetTiles - movedDist);
+      chef.clientPosTickSynced = false;
+    }
 
     chef.workingTileKey = null;
     if (chef.holdingAction) {
@@ -1174,6 +1240,9 @@ export const SkilletRushModule: GameModule<
         dishesWashed: 0,
         firesExtinguished: 0,
         throwsMade: 0,
+        lastMoveSeq: 0,
+        clientPosTickSynced: false,
+        moveBudgetTiles: CHEF_SPEED_TILES_PER_SEC * 0.45,
       };
     });
 
@@ -1274,6 +1343,44 @@ export const SkilletRushModule: GameModule<
         chef.moveY = Math.max(-1, Math.min(1, action.moveY));
         if (typeof action.holdingAction === "boolean") {
           chef.holdingAction = action.holdingAction;
+        }
+        if (typeof action.seq === "number" && action.seq > (chef.lastMoveSeq ?? 0)) {
+          chef.lastMoveSeq = action.seq;
+        }
+
+        const mag = Math.hypot(chef.moveX, chef.moveY);
+        if (mag > 0.02) {
+          const nx = chef.moveX / Math.max(1, mag);
+          const ny = chef.moveY / Math.max(1, mag);
+          if (Math.abs(nx) >= Math.abs(ny)) {
+            chef.facingX = nx >= 0 ? 1 : -1;
+            chef.facingY = 0;
+          } else {
+            chef.facingX = 0;
+            chef.facingY = ny >= 0 ? 1 : -1;
+          }
+        }
+
+        if (
+          state.phase === "SHIFT" &&
+          chef.dashRemainingMs <= 0 &&
+          typeof action.x === "number" &&
+          typeof action.y === "number"
+        ) {
+          const budget = chef.moveBudgetTiles ?? CHEF_SPEED_TILES_PER_SEC * 0.45;
+          const movedDist = sweepChefValidated(state, chef, action.x, action.y, Math.max(0, budget));
+          chef.moveBudgetTiles = Math.max(0, budget - movedDist);
+          chef.clientPosTickSynced = true;
+          if (mag > 0.02) {
+            const nx = chef.moveX / Math.max(1, mag);
+            const ny = chef.moveY / Math.max(1, mag);
+            const speed = CHEF_SPEED_TILES_PER_SEC * Math.min(1, mag);
+            chef.vx = nx * speed;
+            chef.vy = ny * speed;
+          } else {
+            chef.vx = 0;
+            chef.vy = 0;
+          }
         }
         break;
       }
@@ -1458,6 +1565,7 @@ export const SkilletRushModule: GameModule<
       userId: playerId,
       team: chef.team,
       targetTile: getChefTargetTileCoord(state, chef),
+      lastAckSeq: chef.lastMoveSeq ?? 0,
     };
   },
 

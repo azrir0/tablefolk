@@ -133,6 +133,9 @@ export interface CrowdPlayer {
   currentRoomName: string;
   timeSinceTaskOrRoomMs: number;
   antiCampNextBubbleMs: number;
+  lastMoveSeq?: number;
+  clientPosTickSynced?: boolean;
+  moveBudgetTiles?: number;
   stats: CrowdPlayerStats;
 }
 
@@ -263,6 +266,7 @@ export interface CrowdPrivateState {
   fellowHiderActorIds: string[];
   myTasks: CrowdHiderTask[];
   activeTaskId: string | null;
+  lastAckSeq?: number;
 }
 
 export const CrowdClientActionSchema = z.discriminatedUnion("type", [
@@ -271,6 +275,9 @@ export const CrowdClientActionSchema = z.discriminatedUnion("type", [
     dx: z.number().min(-1).max(1),
     dy: z.number().min(-1).max(1),
     sprint: z.boolean().optional(),
+    x: z.number().finite().min(0).max(40).optional(),
+    y: z.number().finite().min(0).max(40).optional(),
+    seq: z.number().int().min(0).max(1_000_000_000).optional(),
   }),
   z.object({
     type: z.literal("BLEND_ACTION"),

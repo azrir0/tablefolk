@@ -543,6 +543,39 @@ function moveWithSlide(
   return { x, y };
 }
 
+function sweepMoveValidated(
+  venue: CrowdVenueMap,
+  startX: number,
+  startY: number,
+  targetX: number,
+  targetY: number,
+  maxDist: number,
+  options: { allowGuardGate: boolean; insideJail: boolean }
+): { x: number; y: number; movedDist: number } {
+  const rawDx = targetX - startX;
+  const rawDy = targetY - startY;
+  const rawDist = Math.hypot(rawDx, rawDy);
+  if (rawDist < 1e-4 || maxDist <= 1e-4) {
+    return { x: startX, y: startY, movedDist: 0 };
+  }
+  const allowed = Math.min(rawDist, maxDist);
+  const scale = allowed / rawDist;
+  const totalDx = rawDx * scale;
+  const totalDy = rawDy * scale;
+  const steps = Math.max(1, Math.ceil(allowed / 0.18));
+  const stepDx = totalDx / steps;
+  const stepDy = totalDy / steps;
+  let cx = startX;
+  let cy = startY;
+  for (let i = 0; i < steps; i++) {
+    const next = moveWithSlide(venue, cx, cy, stepDx, stepDy, options);
+    if (next.x === cx && next.y === cy) break;
+    cx = next.x;
+    cy = next.y;
+  }
+  return { x: cx, y: cy, movedDist: Math.hypot(cx - startX, cy - startY) };
+}
+
 function collectCrowdFloorSpawns(venue: CrowdVenueMap): Array<{ x: number; y: number }> {
   const out: Array<{ x: number; y: number }> = [];
   for (let y = 1; y < venue.rows - 1; y++) {
@@ -699,6 +732,8 @@ function buildRoundState(
         currentRoomName: "",
         timeSinceTaskOrRoomMs: 0,
         antiCampNextBubbleMs: CROWD_ANTI_CAMP_THRESHOLD_MS,
+        clientPosTickSynced: false,
+        moveBudgetTiles: CROWD_SEEKER_SPRINT_SPEED * 0.45,
         stats: {
           ...p.stats,
           roundsAsSeeker: p.stats.roundsAsSeeker + 1,
@@ -747,6 +782,8 @@ function buildRoundState(
       currentRoomName: spawnRoomName,
       timeSinceTaskOrRoomMs: 0,
       antiCampNextBubbleMs: CROWD_ANTI_CAMP_THRESHOLD_MS,
+      clientPosTickSynced: false,
+      moveBudgetTiles: CROWD_HIDER_SPRINT_SPEED * 0.45,
       stats: {
         ...p.stats,
         roundsAsHider: p.stats.roundsAsHider + 1,
@@ -1166,6 +1203,8 @@ export const CrowdHuntModule: GameModule<
         currentRoomName: "",
         timeSinceTaskOrRoomMs: 0,
         antiCampNextBubbleMs: CROWD_ANTI_CAMP_THRESHOLD_MS,
+        clientPosTickSynced: false,
+        moveBudgetTiles: CROWD_SEEKER_SPRINT_SPEED * 0.45,
         stats: {
           score: 0,
           captures: 0,
@@ -1284,15 +1323,83 @@ export const CrowdHuntModule: GameModule<
       const mag = Math.hypot(action.dx, action.dy);
       const nx = mag > 1 ? action.dx / mag : action.dx;
       const ny = mag > 1 ? action.dy / mag : action.dy;
-      const movingNow = mag > 0.08;
+      const movingNow = mag > 0.02;
+      const allowGuardGate = state.phase === "HUNTING";
+      const activePhase = state.phase === "HEAD_START" || state.phase === "HUNTING";
 
       const nextPlayers = state.players.map((p) => {
         if (p.userId !== playerId) return p;
+        const nextSeq =
+          typeof action.seq === "number"
+            ? Math.max(p.lastMoveSeq ?? 0, action.seq)
+            : p.lastMoveSeq ?? 0;
+        const wantSprint = Boolean(action.sprint) && movingNow && !p.jailed;
+        const canSprint =
+          wantSprint &&
+          state.elapsedMs >= p.sprintLockedUntilMs &&
+          p.sprintEnergy > 4;
+        const speed = p.jailed
+          ? CROWD_WALK_SPEED * 0.85
+          : p.role === "seeker"
+            ? canSprint
+              ? CROWD_SEEKER_SPRINT_SPEED
+              : CROWD_SEEKER_WALK_SPEED
+            : canSprint
+              ? CROWD_HIDER_SPRINT_SPEED
+              : CROWD_WALK_SPEED;
+
+        let x = p.x;
+        let y = p.y;
+        let moveBudgetTiles = p.moveBudgetTiles ?? speed * 0.45;
+        let clientPosTickSynced = p.clientPosTickSynced ?? false;
+        let vx = p.vx;
+        let vy = p.vy;
+        let isMoving = p.isMoving;
+        let sprinting = p.sprinting;
+        const facing = movingNow ? dirFromVector(nx, ny, p.facing) : p.facing;
+
+        if (
+          activePhase &&
+          typeof action.x === "number" &&
+          typeof action.y === "number"
+        ) {
+          const swept = sweepMoveValidated(
+            venue,
+            p.x,
+            p.y,
+            action.x,
+            action.y,
+            Math.max(0, moveBudgetTiles),
+            {
+              allowGuardGate: p.role === "seeker" ? allowGuardGate : false,
+              insideJail: p.jailed,
+            }
+          );
+          x = swept.x;
+          y = swept.y;
+          moveBudgetTiles = Math.max(0, moveBudgetTiles - swept.movedDist);
+          clientPosTickSynced = true;
+          vx = movingNow ? nx * speed : 0;
+          vy = movingNow ? ny * speed : 0;
+          isMoving = movingNow;
+          sprinting = canSprint && movingNow;
+        }
+
         return {
           ...p,
+          x,
+          y,
+          vx,
+          vy,
+          facing,
+          isMoving,
+          sprinting,
           inputDx: movingNow ? nx : 0,
           inputDy: movingNow ? ny : 0,
-          wantSprint: Boolean(action.sprint) && movingNow && !p.jailed,
+          wantSprint,
+          lastMoveSeq: nextSeq,
+          clientPosTickSynced,
+          moveBudgetTiles,
           // Moving immediately exits a sitting/sipping blend pose just like real NPCs
           activity: movingNow ? "none" : p.activity,
           activitySpotId: movingNow ? null : p.activitySpotId,
@@ -1546,6 +1653,8 @@ export const CrowdHuntModule: GameModule<
               activity: "none" as BlendActivity,
               activitySpotId: null,
               activeTaskId: null,
+              clientPosTickSynced: false,
+              moveBudgetTiles: 0,
               facing: "south" as Direction,
               speechBubble: { text: "Busted!", expiresAtMs: state.elapsedMs + 3000 },
               stats: {
@@ -1761,20 +1870,34 @@ export const CrowdHuntModule: GameModule<
               ? CROWD_HIDER_SPRINT_SPEED
               : CROWD_WALK_SPEED;
 
-        const moving = Math.hypot(p.inputDx, p.inputDy) > 0.06;
+        const moving = Math.hypot(p.inputDx, p.inputDy) > 0.02;
+        const maxBudget = speed * 0.7;
+        let moveBudgetTiles = Math.min(
+          maxBudget,
+          (p.moveBudgetTiles ?? speed * 0.45) + speed * dtSec * 1.18
+        );
         let x = p.x;
         let y = p.y;
         let vx = 0;
         let vy = 0;
         let facing = p.facing;
 
-        if (moving) {
+        if (p.clientPosTickSynced) {
+          // Position already moved cleanly via server-validated MOVE_INPUT sweep this tick
+          if (moving) {
+            vx = p.inputDx * speed;
+            vy = p.inputDy * speed;
+            facing = dirFromVector(p.inputDx, p.inputDy, facing);
+          }
+        } else if (moving) {
           vx = p.inputDx * speed;
           vy = p.inputDy * speed;
           const moved = moveWithSlide(venue, x, y, vx * dtSec, vy * dtSec, {
             allowGuardGate: p.role === "seeker" ? allowGuardGate : false,
             insideJail: p.jailed,
           });
+          const movedDist = Math.hypot(moved.x - x, moved.y - y);
+          moveBudgetTiles = Math.max(0, moveBudgetTiles - movedDist);
           x = moved.x;
           y = moved.y;
           facing = dirFromVector(p.inputDx, p.inputDy, facing);
@@ -1793,6 +1916,8 @@ export const CrowdHuntModule: GameModule<
           sprintLockedUntilMs,
           captureCooldownMs,
           speechBubble,
+          clientPosTickSynced: false,
+          moveBudgetTiles,
           stats: { ...p.stats, survivalMs, score },
         };
       });
@@ -2244,6 +2369,7 @@ export const CrowdHuntModule: GameModule<
       fellowHiderActorIds,
       myTasks: player.role === "hider" ? player.tasks.map((t) => ({ ...t })) : [],
       activeTaskId: player.role === "hider" && !player.jailed ? player.activeTaskId : null,
+      lastAckSeq: player.lastMoveSeq ?? 0,
     };
   },
 

@@ -81,6 +81,7 @@ export class CrowdHuntRoom extends Room {
   private emptyHumansTimer: ReturnType<typeof setTimeout> | null = null;
   private completedIdleTimer: ReturnType<typeof setTimeout> | null = null;
   private tickCounter = 0;
+  private lastTickAt = 0;
   private persistedFinish = false;
   private aborted = false;
 
@@ -157,15 +158,22 @@ export class CrowdHuntRoom extends Room {
     void this.persistInitialSession();
     this.scheduleEmptyHumansAbort(25_000);
 
-    // 12.5Hz real-time crowd & pursuit simulation
+    // 12.5Hz real-time crowd & pursuit simulation (wall-clock dt prevents Render CPU jitter drift)
+    this.lastTickAt = Date.now();
     this.setSimulationInterval(() => {
+      const nowMs = Date.now();
+      const dtMs = this.lastTickAt > 0
+        ? Math.max(16, Math.min(200, nowMs - this.lastTickAt))
+        : TICK_INTERVAL_MS;
+      this.lastTickAt = nowMs;
+
       if (this.aborted || this.gameState.phase === "FINISHED") return;
       if (this.userIdToClient.size === 0) return;
 
       this.tickCounter += 1;
       const res = CrowdHuntModule.applyAction(this.gameState, "system", {
         type: "TICK",
-        dtMs: TICK_INTERVAL_MS,
+        dtMs,
       });
       this.gameState = res.state;
 

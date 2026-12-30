@@ -13,6 +13,7 @@ import {
 import {
   CROWD_CAPTURE_RANGE,
   CROWD_HIDER_SPRINT_SPEED,
+  CROWD_MIN_ACTOR_SEPARATION,
   CROWD_SEEKER_SPRINT_SPEED,
   CROWD_SEEKER_WALK_SPEED,
   CROWD_WALK_SPEED,
@@ -32,6 +33,12 @@ export interface CrowdLocalInput {
   sprint: boolean;
 }
 
+export interface CrowdLocalPose {
+  x: number | null;
+  y: number | null;
+  latestSentSeq: number;
+}
+
 export interface CrowdBurstFx {
   id: number;
   x: number;
@@ -47,6 +54,8 @@ interface CrowdHuntCanvasProps {
   cameraMode: "self" | "seeker" | "overview";
   bursts: readonly CrowdBurstFx[];
   localInputRef?: React.RefObject<CrowdLocalInput>;
+  localPoseRef?: React.RefObject<CrowdLocalPose>;
+  onRequestPoseSync?: () => void;
   onOutOfRange?: () => void;
   onClickCaptureTarget?: (actorId: string) => void;
 }
@@ -100,6 +109,7 @@ interface InterpActorState {
   lastSnapAt: number;
   wasLocalMoving: boolean;
   stopGraceUntilMs: number;
+  resetKey: string;
   facing: Direction;
   isMoving: boolean;
   sprinting: boolean;
@@ -585,6 +595,8 @@ export function CrowdHuntCanvas({
   cameraMode,
   bursts,
   localInputRef,
+  localPoseRef,
+  onRequestPoseSync,
   onClickCaptureTarget,
   onOutOfRange,
 }: CrowdHuntCanvasProps) {
@@ -595,6 +607,8 @@ export function CrowdHuntCanvas({
   const cameraModeRef = useRef(cameraMode);
   const isSpectatorRef = useRef(isSpectator);
   const localInputHolderRef = useRef(localInputRef);
+  const localPoseHolderRef = useRef(localPoseRef);
+  const requestPoseSyncRef = useRef(onRequestPoseSync);
 
   stateRef.current = publicState;
   privateRef.current = privateState;
@@ -602,6 +616,8 @@ export function CrowdHuntCanvas({
   cameraModeRef.current = cameraMode;
   isSpectatorRef.current = isSpectator;
   localInputHolderRef.current = localInputRef;
+  localPoseHolderRef.current = localPoseRef;
+  requestPoseSyncRef.current = onRequestPoseSync;
 
   // Smooth 60 FPS client-side prediction + velocity interpolation & camera transform refs
   const interpRef = useRef<Map<string, InterpActorState>>(new Map());
@@ -627,6 +643,7 @@ export function CrowdHuntCanvas({
     let water: number[] = [];
     let lastTs = performance.now();
     let prevPub: CrowdPublicState | null = null;
+    let lastPoseSyncEmitAt = 0;
     let minFrameMs = fpsToMinFrameMs(fpsStore.getTargetFps());
     const unsubFps = fpsStore.subscribe(() => {
       minFrameMs = fpsToMinFrameMs(fpsStore.getTargetFps());
@@ -666,11 +683,12 @@ export function CrowdHuntCanvas({
             const snapChanged = pub !== prevPub;
             if (snapChanged) prevPub = pub;
 
-            // 1. Predict local player at 60 FPS + velocity dead-reckoning for NPCs & remote players
+            // 1. Predict local player at native FPS + velocity dead-reckoning for NPCs & remote players
             const activeIds = new Set<string>();
             const remoteAlpha = 1 - Math.exp(-16 * dt);
-            const stopAlpha = 1 - Math.exp(-13 * dt);
+            const stopAlpha = 1 - Math.exp(-10 * dt);
             const localInput = localInputHolderRef.current?.current;
+            const localPose = localPoseHolderRef.current?.current;
 
             for (const actor of pub.actors) {
               activeIds.add(actor.actorId);
@@ -686,6 +704,7 @@ export function CrowdHuntCanvas({
                   lastSnapAt: now,
                   wasLocalMoving: false,
                   stopGraceUntilMs: 0,
+                  resetKey: `${pub.roundNumber}:${priv?.myJailed ? 1 : 0}`,
                   facing: actor.facing,
                   isMoving: actor.isMoving,
                   sprinting: actor.sprinting,
@@ -712,9 +731,14 @@ export function CrowdHuntCanvas({
                   allowGuardGate: priv.myRole === "seeker" && pub.phase === "HUNTING",
                   insideJail,
                 };
+                const resetKey = `${pub.roundNumber}:${insideJail ? 1 : 0}`;
                 const errFromServer = Math.hypot(cur.serverX - cur.x, cur.serverY - cur.y);
-                if (errFromServer > 3.5) {
+                const ackSeq = priv.lastAckSeq;
+                const latestSentSeq = localPose?.latestSentSeq ?? 0;
+
+                if (cur.resetKey !== resetKey || errFromServer > 3.5) {
                   // Teleport / jail transfer / round reset
+                  cur.resetKey = resetKey;
                   cur.x = cur.serverX;
                   cur.y = cur.serverY;
                   cur.wasLocalMoving = false;
@@ -747,6 +771,33 @@ export function CrowdHuntCanvas({
                     );
                     cur.x = moved.x;
                     cur.y = moved.y;
+
+                    // Mirror server non-overlapping actor separation locally so brushing past NPCs glides smoothly!
+                    const minSep = insideJail ? 0.56 : CROWD_MIN_ACTOR_SEPARATION;
+                    for (const other of pub.actors) {
+                      if (other.actorId === actor.actorId) continue;
+                      const otherJailed = other.kind === "jailed";
+                      if (otherJailed !== insideJail) continue;
+                      const oPos = interpRef.current.get(other.actorId) ?? other;
+                      const sdx = cur.x - oPos.x;
+                      const sdy = cur.y - oPos.y;
+                      if (Math.abs(sdx) >= minSep || Math.abs(sdy) >= minSep) continue;
+                      const d = Math.hypot(sdx, sdy);
+                      if (d < minSep && d > 0.001) {
+                        const push = (minSep - d) * 0.55;
+                        const sep = moveCrowdActorWithSlide(
+                          venue,
+                          cur.x,
+                          cur.y,
+                          (sdx / d) * push,
+                          (sdy / d) * push,
+                          moveOpts
+                        );
+                        cur.x = sep.x;
+                        cur.y = sep.y;
+                      }
+                    }
+
                     cur.wasLocalMoving = true;
                     cur.stopGraceUntilMs = 0;
                     cur.facing =
@@ -760,57 +811,58 @@ export function CrowdHuntCanvas({
                     cur.isMoving = true;
                     cur.sprinting = canSprint;
 
-                    // RTT-aware directional reconciliation:
-                    // Never tug backward within normal RTT forward lead (up to ~1.85 tiles);
-                    // only softly trim perpendicular bump error (>0.45) or excessive longitudinal lag (>1.85).
-                    const leadSec = Math.min(0.11, Math.max(0, (now - cur.lastSnapAt) / 1000));
-                    const srvLeadX = cur.serverX + cur.vx * leadSec;
-                    const srvLeadY = cur.serverY + cur.vy * leadSec;
-                    const ex = srvLeadX - cur.x;
-                    const ey = srvLeadY - cur.y;
-                    const dirX = localInput.dx / inputMag;
-                    const dirY = localInput.dy / inputMag;
-                    const parallel = ex * dirX + ey * dirY; // negative = server trails behind us (normal RTT!)
-                    const perpX = ex - parallel * dirX;
-                    const perpY = ey - parallel * dirY;
-                    const perpDist = Math.hypot(perpX, perpY);
-
-                    let corrX = 0;
-                    let corrY = 0;
-                    if (perpDist > 0.45) {
-                      const pAlpha = 1 - Math.exp(-3.5 * dt);
-                      corrX += perpX * pAlpha;
-                      corrY += perpY * pAlpha;
-                    }
-                    if (parallel < -1.85 || parallel > 0.65) {
-                      const lAlpha = 1 - Math.exp(-2.8 * dt);
-                      corrX += parallel * dirX * lAlpha;
-                      corrY += parallel * dirY * lAlpha;
-                    }
-                    if (corrX !== 0 || corrY !== 0) {
-                      const nextX = cur.x + corrX;
-                      const nextY = cur.y + corrY;
+                    // Only softly reconcile while moving if server has already acked our latest packet
+                    // and still disagrees (e.g. an NPC pushed us aside), or on extreme drift (>2.4 tiles).
+                    const caughtUp = ackSeq !== undefined && ackSeq >= latestSentSeq;
+                    const liveErr = Math.hypot(cur.serverX - cur.x, cur.serverY - cur.y);
+                    if ((caughtUp && liveErr > 0.35) || liveErr > 2.4) {
+                      const pullAlpha = 1 - Math.exp(-4.5 * dt);
+                      const nextX = cur.x + (cur.serverX - cur.x) * pullAlpha;
+                      const nextY = cur.y + (cur.serverY - cur.y) * pullAlpha;
                       if (canCrowdActorOccupy(venue, nextX, nextY, moveOpts)) {
                         cur.x = nextX;
                         cur.y = nextY;
                       }
                     }
+
+                    if (localPose) {
+                      localPose.x = cur.x;
+                      localPose.y = cur.y;
+                    }
+                    if (now - lastPoseSyncEmitAt >= 55) {
+                      lastPoseSyncEmitAt = now;
+                      requestPoseSyncRef.current?.();
+                    }
                   } else {
-                    // Just stopped: hold a brief 320ms grace window so in-flight packets finish on the server
-                    // without yanking the character backwards and then sliding forward!
+                    // Stopped: NEVER pull back while our stop packet is still in flight!
                     if (cur.wasLocalMoving) {
                       cur.wasLocalMoving = false;
-                      cur.stopGraceUntilMs = now + 280;
+                      cur.stopGraceUntilMs = now + 550;
                     }
-                    const inStopGrace = now < cur.stopGraceUntilMs && actor.activity === "none";
-                    if (!inStopGrace) {
-                      cur.x += (cur.serverX - cur.x) * stopAlpha;
-                      cur.y += (cur.serverY - cur.y) * stopAlpha;
+                    const serverCaughtUp =
+                      ackSeq !== undefined
+                        ? ackSeq >= latestSentSeq
+                        : now >= cur.stopGraceUntilMs && actor.activity === "none";
+
+                    if (serverCaughtUp) {
+                      const stopErr = Math.hypot(cur.serverX - cur.x, cur.serverY - cur.y);
+                      if (stopErr > 0.04) {
+                        cur.x += (cur.serverX - cur.x) * stopAlpha;
+                        cur.y += (cur.serverY - cur.y) * stopAlpha;
+                      } else {
+                        cur.x = cur.serverX;
+                        cur.y = cur.serverY;
+                      }
+                      cur.facing = actor.facing;
                     }
-                    cur.facing = inStopGrace ? cur.facing : actor.facing;
                     cur.isMoving = false;
                     cur.sprinting = false;
                   }
+                }
+
+                if (localPose) {
+                  localPose.x = cur.x;
+                  localPose.y = cur.y;
                 }
               } else {
                 // NPCs & remote players: velocity-guided dead-reckoning between 80ms server ticks

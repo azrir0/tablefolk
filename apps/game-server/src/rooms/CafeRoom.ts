@@ -453,15 +453,15 @@ export class CafeRoom extends Room<CafeRoomState> {
       const now = Date.now();
       const prevTime = this.lastMoveAt.get(client.sessionId) ?? now - 100;
       const dtSec = Math.max((now - prevTime) / 1000, 0.016);
-      this.lastMoveAt.set(client.sessionId, now);
 
       const { x, y, facing, isMoving } = parsed.data;
       const dist = Math.hypot(x - player.x, y - player.y);
-      const maxAllowedDist = Math.max(280 * dtSec + 42, 72);
+      const maxAllowedDist = Math.max(300 * dtSec + 64, 96);
 
       if (dist <= maxAllowedDist && isWalkableWorldPos(x, y, 10)) {
         player.x = x;
         player.y = y;
+        this.lastMoveAt.set(client.sessionId, now);
       }
       player.facing = facing;
       player.isMoving = isMoving;

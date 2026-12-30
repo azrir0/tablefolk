@@ -32,13 +32,22 @@ export interface SkilletLocalInput {
   moveY: number;
 }
 
+export interface SkilletLocalPose {
+  x: number | null;
+  y: number | null;
+  latestSentSeq: number;
+}
+
 interface SkilletRushCanvasProps {
   state: SkilletPublicState;
   myUserId: string;
   showBothKitchens?: boolean;
   landscapePad?: boolean;
   targetTile: { x: number; y: number } | null;
+  ackSeq?: number;
   localInputRef?: React.RefObject<SkilletLocalInput>;
+  localPoseRef?: React.RefObject<SkilletLocalPose>;
+  onRequestPoseSync?: () => void;
   onPingTile?: (x: number, y: number) => void;
   speakingUserIds?: ReadonlySet<string>;
 }
@@ -421,7 +430,10 @@ export function SkilletRushCanvas({
   showBothKitchens,
   landscapePad,
   targetTile,
+  ackSeq,
   localInputRef,
+  localPoseRef,
+  onRequestPoseSync,
   onPingTile,
   speakingUserIds,
 }: SkilletRushCanvasProps) {
@@ -429,15 +441,21 @@ export function SkilletRushCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef(state);
   const targetRef = useRef(targetTile);
+  const ackSeqRef = useRef(ackSeq);
   const speakingRef = useRef(speakingUserIds);
   const localInputHolderRef = useRef(localInputRef);
+  const localPoseHolderRef = useRef(localPoseRef);
+  const requestPoseSyncRef = useRef(onRequestPoseSync);
   const layoutRef = useRef({ ts: 48, ox: 0, oy: 0, left: 0, right: 0 });
   const interpPosRef = useRef<Map<string, InterpChefState>>(new Map());
 
   stateRef.current = state;
   targetRef.current = targetTile;
+  ackSeqRef.current = ackSeq;
   speakingRef.current = speakingUserIds;
   localInputHolderRef.current = localInputRef;
+  localPoseHolderRef.current = localPoseRef;
+  requestPoseSyncRef.current = onRequestPoseSync;
 
   useEffect(() => {
     let rafId = 0;
@@ -452,6 +470,7 @@ export function SkilletRushCanvas({
     const maxDpr = isCoarse ? 1.5 : 2;
     let lastTs = performance.now();
     let prevSt: SkilletPublicState | null = null;
+    let lastPoseSyncEmitAt = 0;
     let minFrameMs = fpsToMinFrameMs(fpsStore.getTargetFps());
     const unsubFps = fpsStore.subscribe(() => {
       minFrameMs = fpsToMinFrameMs(fpsStore.getTargetFps());
@@ -493,8 +512,10 @@ export function SkilletRushCanvas({
             prevSt = st;
           }
           const remoteAlpha = 1 - Math.exp(-15 * dt);
-          const stopAlpha = 1 - Math.exp(-13 * dt);
+          const stopAlpha = 1 - Math.exp(-10 * dt);
           const localInput = localInputHolderRef.current?.current;
+          const localPose = localPoseHolderRef.current?.current;
+          const currentAckSeq = ackSeqRef.current;
           const activeChefIds = new Set<string>();
 
           for (const chef of st.chefs) {
@@ -528,7 +549,9 @@ export function SkilletRushCanvas({
               chef.userId === myUserId && st.phase === "SHIFT" && canPing && Boolean(localInput);
 
             if (isLocalControlled && localInput) {
-              if (Math.hypot(pos.serverX - pos.x, pos.serverY - pos.y) > 3.2) {
+              const latestSentSeq = localPose?.latestSentSeq ?? 0;
+              const errFromServer = Math.hypot(pos.serverX - pos.x, pos.serverY - pos.y);
+              if (errFromServer > 3.5) {
                 pos.x = pos.serverX;
                 pos.y = pos.serverY;
                 pos.wasLocalMoving = false;
@@ -536,28 +559,27 @@ export function SkilletRushCanvas({
                 pos.facingX = chef.facingX;
                 pos.facingY = chef.facingY;
                 pos.isMoving = Math.hypot(chef.vx, chef.vy) > 0.22 || chef.dashRemainingMs > 0;
+              } else if (chef.dashRemainingMs > 0) {
+                // Server owns the 180ms dash burst — glide smoothly along server dash velocity
+                const leadSec = Math.min(0.08, Math.max(0, (time - pos.lastSnapAt) / 1000));
+                let goalX = pos.serverX + pos.vx * leadSec;
+                let goalY = pos.serverY + pos.vy * leadSec;
+                if (!canChefOccupy(st, chef.team, goalX, goalY)) {
+                  goalX = pos.serverX;
+                  goalY = pos.serverY;
+                }
+                const dashAlpha = 1 - Math.exp(-20 * dt);
+                pos.x += (goalX - pos.x) * dashAlpha;
+                pos.y += (goalY - pos.y) * dashAlpha;
+                pos.facingX = chef.facingX;
+                pos.facingY = chef.facingY;
+                pos.isMoving = true;
+                pos.wasLocalMoving = false;
               } else {
                 const mag = Math.hypot(localInput.moveX, localInput.moveY);
-                let dx = 0;
-                let dy = 0;
-                let dirX = 0;
-                let dirY = 0;
-                let movingNow = false;
-
-                if (chef.dashRemainingMs > 0) {
-                  const dashSpeed = CHEF_SPEED_TILES_PER_SEC * CHEF_DASH_MULTIPLIER;
-                  const dfx = pos.facingX === 0 && pos.facingY === 0 ? chef.facingX : pos.facingX;
-                  const dfy = pos.facingX === 0 && pos.facingY === 0 ? chef.facingY : pos.facingY;
-                  dirX = dfx;
-                  dirY = dfy;
-                  dx = dfx * dashSpeed * dt;
-                  dy = dfy * dashSpeed * dt;
-                  movingNow = true;
-                } else if (mag > 0.02) {
+                if (mag > 0.02) {
                   const nx = localInput.moveX / Math.max(1, mag);
                   const ny = localInput.moveY / Math.max(1, mag);
-                  dirX = localInput.moveX / mag;
-                  dirY = localInput.moveY / mag;
                   if (Math.abs(nx) >= Math.abs(ny)) {
                     pos.facingX = nx >= 0 ? 1 : -1;
                     pos.facingY = 0;
@@ -566,12 +588,9 @@ export function SkilletRushCanvas({
                     pos.facingY = ny >= 0 ? 1 : -1;
                   }
                   const speed = CHEF_SPEED_TILES_PER_SEC * Math.min(1, mag);
-                  dx = nx * speed * dt;
-                  dy = ny * speed * dt;
-                  movingNow = true;
-                }
+                  const dx = nx * speed * dt;
+                  const dy = ny * speed * dt;
 
-                if (movingNow) {
                   const tryX = pos.x + dx;
                   if (canChefOccupy(st, chef.team, tryX, pos.y)) {
                     pos.x = tryX;
@@ -580,60 +599,80 @@ export function SkilletRushCanvas({
                   if (canChefOccupy(st, chef.team, pos.x, tryY)) {
                     pos.y = tryY;
                   }
+
+                  // Gently slide around same-team chefs locally to match server bump separation
+                  for (const mate of st.chefs) {
+                    if (mate.userId === chef.userId || mate.team !== chef.team) continue;
+                    const mPos = interpPosRef.current.get(mate.userId) ?? mate;
+                    const sdx = pos.x - mPos.x;
+                    const sdy = pos.y - mPos.y;
+                    const d = Math.hypot(sdx, sdy);
+                    if (d < 0.62 && d > 0.001) {
+                      const push = (0.62 - d) * Math.min(1, dt * 8) * 0.5;
+                      const px = pos.x + (sdx / d) * push;
+                      const py = pos.y + (sdy / d) * push;
+                      if (canChefOccupy(st, chef.team, px, py)) {
+                        pos.x = px;
+                        pos.y = py;
+                      }
+                    }
+                  }
+
                   pos.wasLocalMoving = true;
                   pos.stopGraceUntilMs = 0;
                   pos.isMoving = true;
 
-                  // RTT-aware directional reconciliation:
-                  // Never tug backward within normal RTT lead (up to ~1.9 tiles at Cook Rush speed);
-                  // only softly trim perpendicular teammate bumps (>0.45) or excessive longitudinal lag (>1.9).
-                  const leadSec = Math.min(0.11, Math.max(0, (time - pos.lastSnapAt) / 1000));
-                  const srvLeadX = pos.serverX + pos.vx * leadSec;
-                  const srvLeadY = pos.serverY + pos.vy * leadSec;
-                  const ex = srvLeadX - pos.x;
-                  const ey = srvLeadY - pos.y;
-                  const dLen = Math.hypot(dirX, dirY);
-                  const ux = dLen > 0.01 ? dirX / dLen : 1;
-                  const uy = dLen > 0.01 ? dirY / dLen : 0;
-                  const parallel = ex * ux + ey * uy;
-                  const perpX = ex - parallel * ux;
-                  const perpY = ey - parallel * uy;
-                  const perpDist = Math.hypot(perpX, perpY);
-
-                  let corrX = 0;
-                  let corrY = 0;
-                  if (perpDist > 0.45) {
-                    const pAlpha = 1 - Math.exp(-3.5 * dt);
-                    corrX += perpX * pAlpha;
-                    corrY += perpY * pAlpha;
-                  }
-                  if (parallel < -1.9 || parallel > 0.65) {
-                    const lAlpha = 1 - Math.exp(-2.8 * dt);
-                    corrX += parallel * ux * lAlpha;
-                    corrY += parallel * uy * lAlpha;
-                  }
-                  if (corrX !== 0 || corrY !== 0) {
-                    const nextX = pos.x + corrX;
-                    const nextY = pos.y + corrY;
+                  // Only softly reconcile while moving if server has already acked our latest packet
+                  // and still disagrees (e.g. a sliding counter closed), or on extreme drift (>2.4 tiles).
+                  const caughtUp = currentAckSeq !== undefined && currentAckSeq >= latestSentSeq;
+                  const liveErr = Math.hypot(pos.serverX - pos.x, pos.serverY - pos.y);
+                  if ((caughtUp && liveErr > 0.35) || liveErr > 2.4) {
+                    const pullAlpha = 1 - Math.exp(-4.5 * dt);
+                    const nextX = pos.x + (pos.serverX - pos.x) * pullAlpha;
+                    const nextY = pos.y + (pos.serverY - pos.y) * pullAlpha;
                     if (canChefOccupy(st, chef.team, nextX, nextY)) {
                       pos.x = nextX;
                       pos.y = nextY;
                     }
                   }
+
+                  if (localPose) {
+                    localPose.x = pos.x;
+                    localPose.y = pos.y;
+                  }
+                  if (time - lastPoseSyncEmitAt >= 55) {
+                    lastPoseSyncEmitAt = time;
+                    requestPoseSyncRef.current?.();
+                  }
                 } else {
+                  // Stopped: NEVER pull back while our stop packet is still in flight!
                   if (pos.wasLocalMoving) {
                     pos.wasLocalMoving = false;
-                    pos.stopGraceUntilMs = time + 280;
+                    pos.stopGraceUntilMs = time + 550;
                   }
-                  const inStopGrace = time < pos.stopGraceUntilMs;
-                  if (!inStopGrace) {
-                    pos.x += (pos.serverX - pos.x) * stopAlpha;
-                    pos.y += (pos.serverY - pos.y) * stopAlpha;
+                  const serverCaughtUp =
+                    currentAckSeq !== undefined
+                      ? currentAckSeq >= latestSentSeq
+                      : time >= pos.stopGraceUntilMs;
+                  if (serverCaughtUp) {
+                    const stopErr = Math.hypot(pos.serverX - pos.x, pos.serverY - pos.y);
+                    if (stopErr > 0.04) {
+                      pos.x += (pos.serverX - pos.x) * stopAlpha;
+                      pos.y += (pos.serverY - pos.y) * stopAlpha;
+                    } else {
+                      pos.x = pos.serverX;
+                      pos.y = pos.serverY;
+                    }
                     pos.facingX = chef.facingX;
                     pos.facingY = chef.facingY;
                   }
                   pos.isMoving = false;
                 }
+              }
+
+              if (localPose) {
+                localPose.x = pos.x;
+                localPose.y = pos.y;
               }
             } else {
               // Remote chefs: velocity-guided dead-reckoning between 100ms server ticks

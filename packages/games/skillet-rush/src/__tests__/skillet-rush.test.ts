@@ -398,4 +398,64 @@ describe("Skillet Rush — Automated AI Sous-Chef Bot Full Matches", () => {
     expect(state.chefs[1]!.avatarConfig?.skinTone).toMatch(/^#[0-9A-Fa-f]{6}$/);
     expect(state.chefs[1]!.avatarConfig?.hairStyle).toBeTruthy();
   });
+
+  it("validates client-predicted (x, y, seq) movement without dropping short taps or allowing counter/speed cheats", () => {
+    let state = advanceMs(
+      SkilletRushModule.createInitialState(
+        makePlayers(2),
+        { mode: "coop", shiftSeconds: 180 },
+        31415
+      ),
+      PREVIEW_DURATION_MS + 200
+    );
+    const chef = state.chefs[0]!;
+    // Find two horizontally adjacent floor tiles so a 0.45-tile tap is guaranteed clear
+    const floorTile = state.tiles.find(
+      (t) =>
+        t.kind === "floor" &&
+        state.tiles.some((n) => n.kind === "floor" && n.x === t.x + 1 && n.y === t.y)
+    )!;
+    chef.x = floorTile.x + 0.5;
+    chef.y = floorTile.y + 0.5;
+    chef.moveBudgetTiles = 1.5;
+
+    // Move +0.42 tiles and stop immediately before any TICK fires
+    const targetX = chef.x + 0.42;
+    state = SkilletRushModule.applyAction(state, chef.userId, {
+      type: "INPUT",
+      moveX: 1,
+      moveY: 0,
+      holdingAction: false,
+      x: targetX,
+      y: chef.y,
+      seq: 1,
+    }).state;
+    state = SkilletRushModule.applyAction(state, chef.userId, {
+      type: "INPUT",
+      moveX: 0,
+      moveY: 0,
+      holdingAction: false,
+      x: targetX,
+      y: chef.y,
+      seq: 2,
+    }).state;
+
+    const updated = state.chefs.find((c) => c.userId === chef.userId)!;
+    expect(updated.x).toBeCloseTo(targetX, 2);
+    expect(updated.facingX).toBe(1);
+    expect(SkilletRushModule.getPrivateState(state, chef.userId).lastAckSeq).toBe(2);
+
+    // Speedhack / wall-jump attempt (+15 tiles) must be clamped by budget & counters
+    state = SkilletRushModule.applyAction(state, chef.userId, {
+      type: "INPUT",
+      moveX: 1,
+      moveY: 0,
+      holdingAction: false,
+      x: targetX + 15,
+      y: chef.y,
+      seq: 3,
+    }).state;
+    const afterCheat = state.chefs.find((c) => c.userId === chef.userId)!;
+    expect(afterCheat.x - updated.x).toBeLessThanOrEqual(1.15);
+  });
 });

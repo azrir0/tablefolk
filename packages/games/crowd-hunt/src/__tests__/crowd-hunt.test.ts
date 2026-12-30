@@ -771,4 +771,86 @@ describe("CrowdHuntModule — Venues, Anti-Cheat, Strikes, Jail & 3-Round Rotati
     expect(state.lastRoundSummary?.winner).toBe("hiders");
     expect(state.lastRoundSummary?.reason).toBe("tasks_completed");
   });
+
+  it("validates client-predicted (x, y, seq) movement without dropping short taps or allowing wall/jail/speed cheats", () => {
+    let state = advanceToHunting(
+      CrowdHuntModule.createInitialState(
+        makePlayers(3),
+        { totalRounds: 1, venueOverride: "grand-bistro" },
+        9090
+      )
+    );
+    const hider = state.players.find((p) => p.role === "hider")!;
+    // Place Hider on clear open floor in Main Dining Hall (far from walls and NPCs)
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.userId === hider.userId
+          ? { ...p, x: 6.5, y: 8.5, moveBudgetTiles: 1.5, lastMoveSeq: 0 }
+          : p
+      ),
+      npcs: state.npcs.map((n) => ({ ...n, x: 2.5, y: 15.5 })),
+    };
+
+    // Short 100ms tap right (+0.31 tiles) followed immediately by stop (0,0) before any TICK runs!
+    state = CrowdHuntModule.applyAction(state, hider.userId, {
+      type: "MOVE_INPUT",
+      dx: 1,
+      dy: 0,
+      sprint: false,
+      x: 6.81,
+      y: 8.5,
+      seq: 1,
+    }).state;
+    state = CrowdHuntModule.applyAction(state, hider.userId, {
+      type: "MOVE_INPUT",
+      dx: 0,
+      dy: 0,
+      sprint: false,
+      x: 6.81,
+      y: 8.5,
+      seq: 2,
+    }).state;
+
+    const afterStop = state.players.find((p) => p.userId === hider.userId)!;
+    expect(afterStop.x).toBeCloseTo(6.81, 2);
+    expect(afterStop.y).toBeCloseTo(8.5, 2);
+    expect(CrowdHuntModule.getPrivateState(state, hider.userId).lastAckSeq).toBe(2);
+
+    // Speedhack / teleport attempt (+20 tiles in one packet) must be clamped by budget & walls
+    state = CrowdHuntModule.applyAction(state, hider.userId, {
+      type: "MOVE_INPUT",
+      dx: 1,
+      dy: 0,
+      sprint: false,
+      x: 26.5,
+      y: 8.5,
+      seq: 3,
+    }).state;
+    const afterCheat = state.players.find((p) => p.userId === hider.userId)!;
+    expect(afterCheat.x - afterStop.x).toBeLessThanOrEqual(1.25);
+
+    // Jailed Hider cannot escape jail cell via spoofed client coordinates
+    const jailSpot = getCrowdVenue("grand-bistro").jailSpawns[0]!;
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.userId === hider.userId
+          ? { ...p, jailed: true, x: jailSpot.x, y: jailSpot.y, moveBudgetTiles: 2 }
+          : p
+      ),
+    };
+    state = CrowdHuntModule.applyAction(state, hider.userId, {
+      type: "MOVE_INPUT",
+      dx: -1,
+      dy: 0,
+      sprint: false,
+      x: 6.5,
+      y: 8.5,
+      seq: 4,
+    }).state;
+    const afterJailEscape = state.players.find((p) => p.userId === hider.userId)!;
+    expect(afterJailEscape.x).toBeGreaterThanOrEqual(22);
+    expect(afterJailEscape.y).toBeLessThanOrEqual(4);
+  });
 });

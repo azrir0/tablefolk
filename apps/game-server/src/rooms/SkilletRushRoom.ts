@@ -64,7 +64,7 @@ const ChatPayloadSchema = z.object({
   isQuickChat: z.boolean().optional(),
 });
 
-const TICK_INTERVAL_MS = 100;
+const TICK_INTERVAL_MS = 80;
 const BOT_INTERVAL_MS = 220;
 
 export class SkilletRushRoom extends Room {
@@ -87,6 +87,7 @@ export class SkilletRushRoom extends Room {
   private emptyHumansTimer: ReturnType<typeof setTimeout> | null = null;
   private completedIdleTimer: ReturnType<typeof setTimeout> | null = null;
   private tickCounter = 0;
+  private lastTickAt = 0;
   private persistedFinish = false;
   private aborted = false;
 
@@ -173,15 +174,22 @@ export class SkilletRushRoom extends Room {
     void this.persistInitialSession();
     this.scheduleEmptyHumansAbort(25_000);
 
-    // 10Hz real-time kitchen physics & timer simulation
+    // 12.5Hz real-time kitchen physics & timer simulation (wall-clock dt prevents Render CPU jitter drift)
+    this.lastTickAt = Date.now();
     this.setSimulationInterval(() => {
+      const nowMs = Date.now();
+      const dtMs = this.lastTickAt > 0
+        ? Math.max(16, Math.min(200, nowMs - this.lastTickAt))
+        : TICK_INTERVAL_MS;
+      this.lastTickAt = nowMs;
+
       if (this.aborted || this.gameState.phase === "FINISHED") return;
       if (this.userIdToClient.size === 0) return;
 
       this.tickCounter += 1;
       const res = SkilletRushModule.applyAction(this.gameState, "system", {
         type: "TICK",
-        dtMs: TICK_INTERVAL_MS,
+        dtMs,
       });
       this.gameState = res.state;
 

@@ -36,7 +36,7 @@ import {
 import { WS_BASE_URL, getStoredToken } from "@/lib/api";
 import { buildCrowdHuntGuide } from "@/lib/guides/crowd-hunt";
 import { soundEngine } from "@/lib/sound";
-import { CrowdHuntCanvas, type CrowdBurstFx } from "./CrowdHuntCanvas";
+import { CrowdHuntCanvas, type CrowdBurstFx, type CrowdLocalPose } from "./CrowdHuntCanvas";
 import { FpsQuickButton } from "./FpsControls";
 import { GameStamp } from "./GameStamp";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
@@ -171,13 +171,18 @@ export function CrowdHuntOverlay({
     dy: 0,
     sprint: false,
   });
-  const lastSentMoveRef = useRef<{ dx: number; dy: number; sprint: boolean }>({
+  const localPoseRef = useRef<CrowdLocalPose>({ x: null, y: null, latestSentSeq: 0 });
+  const moveSeqRef = useRef(0);
+  const lastSentMoveRef = useRef<{ dx: number; dy: number; sprint: boolean; x: number | null; y: number | null }>({
     dx: 0,
     dy: 0,
     sprint: false,
+    x: null,
+    y: null,
   });
   const lastMoveSendAtRef = useRef(0);
   const moveThrottleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const forceFlushMoveRef = useRef<(() => void) | null>(null);
 
   const roomRef = useRef<Room | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -210,6 +215,10 @@ export function CrowdHuntOverlay({
   );
 
   const sendAction = useCallback((action: CrowdClientAction) => {
+    if (action.type === "CAPTURE" || action.type === "BLEND_ACTION") {
+      // Flush latest client-predicted coordinates right before Capture / Blend so server agrees on position!
+      forceFlushMoveRef.current?.();
+    }
     roomRef.current?.send("game.action", action);
   }, []);
 
@@ -242,6 +251,11 @@ export function CrowdHuntOverlay({
             results?: GameResultSummary | null;
             events?: CrowdEvent[];
           }) => {
+            if (prevPhaseRef.current === "FINISHED" && payload.publicState.phase !== "FINISHED") {
+              moveSeqRef.current = 0;
+              localPoseRef.current = { x: null, y: null, latestSentSeq: 0 };
+              lastSentMoveRef.current = { dx: 0, dy: 0, sprint: false, x: null, y: null };
+            }
             finished = payload.publicState.phase === "FINISHED";
             setPublicState(payload.publicState);
             setPrivateState(payload.privateState);
@@ -367,7 +381,7 @@ export function CrowdHuntOverlay({
     }
   }, [canCapture, canControl, privateState?.myRole, privateState?.myJailed, privateState?.myActivity, readyTask, blending, sendAction]);
 
-  const flushMovement = useCallback(() => {
+  const flushMovement = useCallback((forcePoseSync = false) => {
     const keys = keysRef.current;
     let dx = joyVecRef.current.dx;
     let dy = joyVecRef.current.dy;
@@ -389,37 +403,56 @@ export function CrowdHuntOverlay({
     const sprint =
       sprintTouchRef.current || keys.has("ShiftLeft") || keys.has("ShiftRight");
 
-    // Feed 60 FPS local canvas prediction immediately (frame-0 responsiveness!)
+    // Feed native-FPS local canvas prediction immediately (frame-0 responsiveness!)
     localInputRef.current = { dx, dy, sprint };
 
     if (isSpectator || !roomRef.current) return;
 
-    const sendNow = () => {
+    const sendNow = (allowPoseOnly = false) => {
       if (moveThrottleTimerRef.current) {
         clearTimeout(moveThrottleTimerRef.current);
         moveThrottleTimerRef.current = null;
       }
       const cur = localInputRef.current;
       const prev = lastSentMoveRef.current;
+      const pose = localPoseRef.current;
+      const rx = pose.x !== null ? Math.round(pose.x * 1000) / 1000 : null;
+      const ry = pose.y !== null ? Math.round(pose.y * 1000) / 1000 : null;
+      const poseMoved =
+        rx !== null &&
+        ry !== null &&
+        (prev.x === null ||
+          prev.y === null ||
+          Math.hypot(rx - prev.x, ry - prev.y) > 0.015);
       const isStopTransition =
         cur.dx === 0 && cur.dy === 0 && (prev.dx !== 0 || prev.dy !== 0);
       if (
         !isStopTransition &&
+        !(allowPoseOnly && poseMoved) &&
         Math.abs(prev.dx - cur.dx) <= 0.025 &&
         Math.abs(prev.dy - cur.dy) <= 0.025 &&
         prev.sprint === cur.sprint
       ) {
         return;
       }
-      lastSentMoveRef.current = { dx: cur.dx, dy: cur.dy, sprint: cur.sprint };
+      const seq = ++moveSeqRef.current;
+      localPoseRef.current.latestSentSeq = seq;
+      lastSentMoveRef.current = { dx: cur.dx, dy: cur.dy, sprint: cur.sprint, x: rx, y: ry };
       lastMoveSendAtRef.current = performance.now();
       roomRef.current?.send("game.action", {
         type: "MOVE_INPUT",
         dx: Math.round(cur.dx * 100) / 100,
         dy: Math.round(cur.dy * 100) / 100,
         sprint: cur.sprint,
+        ...(rx !== null && ry !== null ? { x: rx, y: ry } : {}),
+        seq,
       });
     };
+
+    if (forcePoseSync) {
+      sendNow(true);
+      return;
+    }
 
     const prev = lastSentMoveRef.current;
     const prevMag = Math.hypot(prev.dx, prev.dy);
@@ -440,11 +473,16 @@ export function CrowdHuntOverlay({
 
     const elapsed = performance.now() - lastMoveSendAtRef.current;
     if (urgent || elapsed >= 50) {
-      sendNow();
+      sendNow(true);
     } else if (!moveThrottleTimerRef.current) {
-      moveThrottleTimerRef.current = setTimeout(sendNow, Math.max(8, 50 - elapsed));
+      moveThrottleTimerRef.current = setTimeout(() => sendNow(true), Math.max(8, 50 - elapsed));
     }
   }, [isSpectator]);
+
+  forceFlushMoveRef.current = () => flushMovement(true);
+  const handleRequestPoseSync = useCallback(() => {
+    flushMovement(true);
+  }, [flushMovement]);
 
   // MobileGamePad (Game Boy portrait / MLBB landscape) joystick output
   const handlePadMove = useCallback(
@@ -954,6 +992,8 @@ export function CrowdHuntOverlay({
             cameraMode={cameraMode}
             bursts={bursts}
             localInputRef={localInputRef}
+            localPoseRef={localPoseRef}
+            onRequestPoseSync={handleRequestPoseSync}
             onClickCaptureTarget={canCapture ? actorId => sendAction({ type: "CAPTURE", targetActorId: actorId }) : undefined}
             onOutOfRange={() => showNotice("Move closer to that guest.", "info")}
           />
