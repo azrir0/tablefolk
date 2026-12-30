@@ -53,6 +53,24 @@ describe("Cozy Café Map & Shared Contracts", () => {
       grid
     );
     expect(pathToBoard.length).toBeGreaterThan(2);
+
+    // Grand Party Banquet (16 seats) has all 16 seats walkable and reachable from entrance
+    const partyTable = COZY_CAFE_MAP.tables.find((t) => t.id === "table_party_16")!;
+    expect(partyTable).toBeDefined();
+    expect(partyTable.capacity).toBe(16);
+    expect(partyTable.seats).toHaveLength(16);
+    for (const seat of partyTable.seats) {
+      expect(isWalkableWorldPos(seat.x, seat.y, 10, COZY_CAFE_MAP, grid)).toBe(true);
+      const path = findGridPath(
+        COZY_CAFE_MAP.spawnPoint.x,
+        COZY_CAFE_MAP.spawnPoint.y,
+        seat.x,
+        seat.y,
+        COZY_CAFE_MAP,
+        grid
+      );
+      expect(path.length).toBeGreaterThan(2);
+    }
   });
 
   it("generates schema-valid random procedural avatars that vary across default calls", () => {

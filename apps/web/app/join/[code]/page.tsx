@@ -40,7 +40,7 @@ function PhoneJoinInner() {
   const rawCode = String(params?.code || "")
     .replace(/[^A-Za-z0-9]/g, "")
     .toUpperCase();
-  const tableId = searchParams.get("table")?.trim() || "table_large_1";
+  const tableId = searchParams.get("table")?.trim() || "table_party_16";
 
   const [checkingExisting, setCheckingExisting] = useState(true);
   const [nickname, setNickname] = useState("");

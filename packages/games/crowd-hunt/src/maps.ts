@@ -1,11 +1,13 @@
 import type {
   ActivitySpot,
+  BlendActivity,
+  CrowdMapTier,
   CrowdTileKind,
   CrowdVenueId,
   CrowdVenueMap,
   RoomZoneLabel,
 } from "./types.js";
-import { CROWD_COLS, CROWD_ROWS, CROWD_TILE_SIZE } from "./types.js";
+import { CROWD_TILE_SIZE } from "./types.js";
 
 /**
  * Compact ASCII map builder for 28x18 top-down multi-room venues.
@@ -26,19 +28,21 @@ import { CROWD_COLS, CROWD_ROWS, CROWD_TILE_SIZE } from "./types.js";
  *  'D' = guard post gate (solid during HEAD_START, open walkable during HUNTING!)
  */
 function parseGrid(rows: readonly string[]) {
-  if (rows.length !== CROWD_ROWS) {
-    throw new Error(`Crowd Hunt map must have ${CROWD_ROWS} rows, got ${rows.length}`);
+  const numRows = rows.length;
+  const numCols = rows[0]?.length ?? 0;
+  if (numRows < 10 || numCols < 12) {
+    throw new Error(`Crowd Hunt map dimensions too small: ${numCols}x${numRows}`);
   }
   const out: CrowdTileKind[] = [];
   const restSpots: CrowdVenueMap["restSpots"] = [];
-  for (let y = 0; y < CROWD_ROWS; y++) {
+  for (let y = 0; y < numRows; y++) {
     const row = rows[y]!;
-    if (row.length !== CROWD_COLS) {
+    if (row.length !== numCols) {
       throw new Error(
-        `Crowd Hunt map row ${y} must have ${CROWD_COLS} cols, got ${row.length}`
+        `Crowd Hunt map row ${y} must have ${numCols} cols, got ${row.length}`
       );
     }
-    for (let x = 0; x < CROWD_COLS; x++) {
+    for (let x = 0; x < numCols; x++) {
       const ch = row[x]!;
       if (ch === "o" || ch === "r" || ch === "p") {
         restSpots.push({ x: x + 0.5, y: y + 0.5 });
@@ -76,6 +80,12 @@ function parseGrid(rows: readonly string[]) {
         case "D":
           out.push("guard_gate");
           break;
+        case "R":
+          out.push("velvet_rope");
+          break;
+        case "X":
+          out.push("closed_wing");
+          break;
         case "o":
         case ".":
           out.push("floor");
@@ -85,17 +95,19 @@ function parseGrid(rows: readonly string[]) {
       }
     }
   }
-  return { tiles: out, restSpots };
+  return { cols: numCols, rows: numRows, tiles: out, restSpots };
 }
 
 function collectTileCoords(
   tiles: readonly CrowdTileKind[],
+  cols: number,
+  rows: number,
   kind: CrowdTileKind
 ): Array<{ x: number; y: number }> {
   const out: Array<{ x: number; y: number }> = [];
-  for (let y = 0; y < CROWD_ROWS; y++) {
-    for (let x = 0; x < CROWD_COLS; x++) {
-      if (tiles[y * CROWD_COLS + x] === kind) {
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      if (tiles[y * cols + x] === kind) {
         out.push({ x: x + 0.5, y: y + 0.5 });
       }
     }
@@ -105,6 +117,7 @@ function collectTileCoords(
 
 function makeVenue(spec: {
   id: CrowdVenueId;
+  tier?: CrowdMapTier;
   name: string;
   subtitle: string;
   palette: CrowdVenueMap["palette"];
@@ -113,21 +126,22 @@ function makeVenue(spec: {
   activitySpots: ActivitySpot[];
   npcCount: number;
 }): CrowdVenueMap {
-  const { tiles, restSpots } = parseGrid(spec.ascii);
+  const { cols, rows, tiles, restSpots } = parseGrid(spec.ascii);
   return {
     id: spec.id,
+    tier: spec.tier ?? "standard",
     name: spec.name,
     subtitle: spec.subtitle,
-    cols: CROWD_COLS,
-    rows: CROWD_ROWS,
+    cols,
+    rows,
     tileSize: CROWD_TILE_SIZE,
     palette: spec.palette,
     tiles,
     rooms: spec.rooms,
     activitySpots: spec.activitySpots,
     restSpots,
-    jailSpawns: collectTileCoords(tiles, "jail_floor"),
-    guardSpawns: collectTileCoords(tiles, "guard_floor"),
+    jailSpawns: collectTileCoords(tiles, cols, rows, "jail_floor"),
+    guardSpawns: collectTileCoords(tiles, cols, rows, "guard_floor"),
     npcCount: spec.npcCount,
   };
 }
@@ -455,11 +469,283 @@ const ART_GALLERY = makeVenue({
   ],
 });
 
+// ==================== COZY (2–4p) & GRAND (9–16p) TIER BUILDERS ====================
+
+interface CozyClosureSpec {
+  closedRoomName: string;
+  isClosed: (x: number, y: number) => boolean;
+  isRope: (x: number, y: number) => boolean;
+  excludedRestKeys?: readonly string[];
+  extraRestSpots?: ReadonlyArray<{ x: number; y: number }>;
+}
+
+const COZY_CLOSURES: Record<CrowdVenueId, CozyClosureSpec> = {
+  "grand-bistro": {
+    closedRoomName: "Garden Patio",
+    // Keep the 2-tile Guard Post landing corridor completely clear of stationary rest spots
+    excludedRestKeys: ["17,6"],
+    isRope: (x, y) =>
+      (x === 21 && (y === 5 || y === 6)) ||
+      (y === 7 && x >= 15 && x <= 20) ||
+      (x === 15 && y >= 14 && y <= 16),
+    isClosed: (x, y) =>
+      (x >= 15 && x <= 26 && y >= 7 && y <= 16) ||
+      (x >= 21 && x <= 26 && (y === 5 || y === 6)),
+  },
+  "sunlit-library": {
+    closedRoomName: "South Gallery",
+    excludedRestKeys: ["12,14"],
+    isRope: (x, y) =>
+      (y === 10 && ((x >= 14 && x <= 15) || (x >= 20 && x <= 22))) ||
+      (x === 13 && (y === 15 || y === 16)),
+    isClosed: (x, y) =>
+      (x >= 14 && x <= 26 && y >= 11 && y <= 16) ||
+      (y === 10 && ((x >= 14 && x <= 15) || (x >= 20 && x <= 22))) ||
+      (x === 13 && (y === 15 || y === 16)),
+  },
+  "night-market": {
+    closedRoomName: "Tea Pavilion",
+    // Keep the 2-tile east alley around the Koi Fountain (x=16..17) completely unobstructed
+    excludedRestKeys: ["17,10", "16,13", "16,16"],
+    isRope: (x, y) =>
+      (y === 10 && ((x >= 19 && x <= 22) || (x >= 25 && x <= 26))) ||
+      (x === 18 && y >= 11 && y <= 16),
+    isClosed: (x, y) => x >= 18 && x <= 26 && y >= 11 && y <= 16,
+  },
+  "art-gallery": {
+    closedRoomName: "Botanical Greenhouse",
+    // Keep the 2-tile central gallery corridor (y=5..6) completely unobstructed
+    excludedRestKeys: ["15,6", "16,10"],
+    extraRestSpots: [
+      { x: 5.5, y: 1.5 },
+      { x: 22.5, y: 6.5 },
+    ],
+    isRope: (x, y) =>
+      (y === 11 && ((x >= 4 && x <= 6) || (x >= 11 && x <= 14))) ||
+      (y === 10 && ((x >= 15 && x <= 16) || (x >= 21 && x <= 23))),
+    isClosed: (x, y) =>
+      (x >= 1 && x <= 26 && y >= 11 && y <= 16) ||
+      (y === 10 && ((x >= 15 && x <= 16) || (x >= 21 && x <= 23))),
+  },
+};
+
+function buildCozyVenue(base: CrowdVenueMap): CrowdVenueMap {
+  const spec = COZY_CLOSURES[base.id];
+  const tiles = [...base.tiles];
+  for (let y = 0; y < base.rows; y++) {
+    for (let x = 0; x < base.cols; x++) {
+      const idx = y * base.cols + x;
+      if (spec.isRope(x, y)) {
+        tiles[idx] = "velvet_rope";
+      } else if (spec.isClosed(x, y)) {
+        tiles[idx] = "closed_wing";
+      }
+    }
+  }
+  const isOpenTile = (pt: { x: number; y: number }) => {
+    const kind = tiles[Math.floor(pt.y) * base.cols + Math.floor(pt.x)];
+    return kind === "floor" || kind === "carpet" || kind === "patio";
+  };
+  const excludedRest = new Set(spec.excludedRestKeys ?? []);
+  return {
+    ...base,
+    tier: "cozy",
+    tiles,
+    rooms: base.rooms.filter((r) => r.name !== spec.closedRoomName),
+    activitySpots: base.activitySpots.filter(isOpenTile),
+    restSpots: [
+      ...base.restSpots.filter(
+        (pt) => isOpenTile(pt) && !excludedRest.has(`${Math.floor(pt.x)},${Math.floor(pt.y)}`)
+      ),
+      ...(spec.extraRestSpots ?? []),
+    ],
+  };
+}
+
+interface GrandWingSpec {
+  eastRoomName: string;
+  southRoomName: string;
+  prefix: string;
+  wingFloor: "." | ":";
+  eastActivities: readonly Exclude<BlendActivity, "none">[];
+  southActivities: readonly Exclude<BlendActivity, "none">[];
+}
+
+const GRAND_WING_SPECS: Record<CrowdVenueId, GrandWingSpec> = {
+  "grand-bistro": {
+    eastRoomName: "Wine Cellar Lounge",
+    southRoomName: "Rooftop Conservatory",
+    prefix: "gb_g",
+    wingFloor: ".",
+    eastActivities: ["sip", "sit", "sip", "browse", "wave", "sit", "sip", "browse"],
+    southActivities: ["sit", "sip", "wave", "sit", "browse", "sip", "sit", "wave", "sip"],
+  },
+  "sunlit-library": {
+    eastRoomName: "Cartography Vault",
+    southRoomName: "Clocktower Hall",
+    prefix: "sl_g",
+    wingFloor: ".",
+    eastActivities: ["browse", "sit", "browse", "browse", "wave", "sit", "browse", "sip"],
+    southActivities: ["sit", "browse", "wave", "sit", "browse", "sip", "sit", "browse", "wave"],
+  },
+  "night-market": {
+    eastRoomName: "Spice Bazaar",
+    southRoomName: "Lantern Canal Walk",
+    prefix: "nm_g",
+    wingFloor: ":",
+    eastActivities: ["browse", "sip", "wave", "browse", "sip", "sit", "browse", "wave"],
+    southActivities: ["sip", "browse", "wave", "sit", "sip", "browse", "wave", "sip", "sit"],
+  },
+  "art-gallery": {
+    eastRoomName: "Sculpture Courtyard",
+    southRoomName: "Sunroom Café",
+    prefix: "ag_g",
+    wingFloor: ":",
+    eastActivities: ["browse", "browse", "sit", "wave", "browse", "sit", "browse", "sip"],
+    southActivities: ["sip", "browse", "sit", "sip", "wave", "browse", "sit", "sip", "wave"],
+  },
+};
+
+const BASE_ASCII_BY_ID: Record<CrowdVenueId, readonly string[]> = {
+  "grand-bistro": GRAND_BISTRO_ASCII,
+  "sunlit-library": SUNLIT_LIBRARY_ASCII,
+  "night-market": NIGHT_MARKET_ASCII,
+  "art-gallery": ART_GALLERY_ASCII,
+};
+
+function buildGrandVenue(base: CrowdVenueMap): CrowdVenueMap {
+  const spec = GRAND_WING_SPECS[base.id];
+  const baseAscii = BASE_ASCII_BY_ID[base.id];
+  const f = spec.wingFloor;
+  const r = f === ":" ? "p" : "o";
+
+  // East Wing columns x = 27..35 (9 chars wide) for rows y = 0..16.
+  // Connects seamlessly through x=27 via two 3-tile archways (y=6..8 & y=13..15)
+  // and down into the South Wing via a 6-tile opening at y=17 (x=29..34).
+  const eastRows: string[] = [
+    "#########", // y=0
+    `#${f}${f},,,${f}${f}#`, // y=1
+    `#${f},,,,,${f}#`, // y=2
+    `#${f},FFF,${f}#`, // y=3
+    `#${f},,,,,${f}#`, // y=4
+    `#${r}${f}${f}${f}${f}${f}${r}#`, // y=5
+    `${f}${f}${f}${f}${f}${f}${f}${f}#`, // y=6 (archway)
+    `${f}${f}${f}${f}${f}${f}${f}${f}#`, // y=7 (archway)
+    `${f}${f}${f}${f}${f}${f}${f}${f}#`, // y=8 (archway)
+    `#${f}${f}FFF${f}${f}#`, // y=9
+    `#${f}${f}${f}${f}${f}${f}${f}#`, // y=10
+    `#${r}${f}${f}${f}${f}${f}${r}#`, // y=11
+    `#${f},,,,,${f}#`, // y=12
+    `${f}${f},FFF,${f}#`, // y=13 (archway)
+    `${f}${f},,,,,${f}#`, // y=14 (archway)
+    `${f}${f}${f}${f}${f}${f}${f}${f}#`, // y=15 (archway)
+    `#${f}${f}${r}${f}${f}${r}${f}#`, // y=16
+  ];
+
+  const expandedAscii: string[] = [];
+  for (let y = 0; y < 17; y++) {
+    // Keep x=0..26 of base row and attach x=27..35 of East Wing (total 36 cols)
+    expandedAscii.push(baseAscii[y]!.slice(0, 27) + eastRows[y]!);
+  }
+
+  // South Wing rows y = 17..21 (36 cols wide):
+  // y=17 opens 3 wide archways into the base venue (x=5..7, 12..15, 23..25) + 6-tile archway from East Wing (x=29..34)!
+  // y=18..19 stay a wide 2-tile-tall concourse (with 4 rest spots centered under the wide archways); all table spots sit along y=20!
+  expandedAscii.push(
+    `#||||${f}${f}${f}||||${f}${f}${f}${f}|||||||${f}${f}${f}|||${f}${f}${f}${f}${f}${f}#` // y=17 (36)
+  );
+  expandedAscii.push(
+    `#${f}${f},,,${r}${f}${f}${f}${f}${f},${r},,${f}${f}${f}${f}${f},,,${r}${f}${f}${f}${f}${f},${r},${f}${f}#` // y=18 (36)
+  );
+  expandedAscii.push(
+    `#${f}${f},,,,${f}${f}${f}${f}${f},,,,${f}${f}${f}${f}${f},,,,${f}${f}${f}${f}${f},,,${f}${f}#` // y=19 (36)
+  );
+  expandedAscii.push(
+    `#${f}${f}${f}FF${f}${f}${f}${f}${f}${f}${f}FF${f}${f}${f}${f}${f}${f}${f}FF${f}${f}${f}${f}${f}${f}${f}FF${f}${f}#` // y=20 (36)
+  );
+  expandedAscii.push("####################################"); // y=21
+
+  const eastCoords: ReadonlyArray<{ x: number; y: number; facing: ActivitySpot["facing"] }> = [
+    { x: 30.5, y: 2.5, facing: "south" },
+    { x: 33.5, y: 2.5, facing: "west" },
+    { x: 30.5, y: 4.5, facing: "north" },
+    { x: 32.5, y: 7.5, facing: "west" },
+    { x: 30.5, y: 8.5, facing: "south" },
+    { x: 32.5, y: 10.5, facing: "north" },
+    { x: 30.5, y: 12.5, facing: "south" },
+    { x: 32.5, y: 14.5, facing: "north" },
+  ];
+
+  const southCoords: ReadonlyArray<{ x: number; y: number; facing: ActivitySpot["facing"] }> = [
+    { x: 3.5, y: 20.5, facing: "east" },
+    { x: 6.5, y: 20.5, facing: "west" },
+    { x: 9.5, y: 20.5, facing: "north" },
+    { x: 12.5, y: 20.5, facing: "east" },
+    { x: 15.5, y: 20.5, facing: "west" },
+    { x: 18.5, y: 20.5, facing: "north" },
+    { x: 21.5, y: 20.5, facing: "east" },
+    { x: 24.5, y: 20.5, facing: "west" },
+    { x: 27.5, y: 20.5, facing: "north" },
+    { x: 30.5, y: 20.5, facing: "east" },
+  ];
+
+  const extraSpots: ActivitySpot[] = [
+    ...eastCoords.map((c, idx) => ({
+      id: `${spec.prefix}_e${idx + 1}`,
+      x: c.x,
+      y: c.y,
+      facing: c.facing,
+      activity: spec.eastActivities[idx] ?? "browse",
+      roomName: spec.eastRoomName,
+    })),
+    ...southCoords.map((c, idx) => ({
+      id: `${spec.prefix}_s${idx + 1}`,
+      x: c.x,
+      y: c.y,
+      facing: c.facing,
+      activity: spec.southActivities[idx] ?? "sit",
+      roomName: spec.southRoomName,
+    })),
+  ];
+
+  return makeVenue({
+    id: base.id,
+    tier: "grand",
+    name: base.name,
+    subtitle: `${base.subtitle} · +${spec.eastRoomName} & ${spec.southRoomName}`,
+    palette: base.palette,
+    ascii: expandedAscii,
+    rooms: [
+      ...base.rooms,
+      { name: spec.eastRoomName, x: 31.5, y: 7 },
+      { name: spec.southRoomName, x: 17.5, y: 19.5 },
+    ],
+    activitySpots: [...base.activitySpots, ...extraSpots],
+    npcCount: 38,
+  });
+}
+
 export const CROWD_VENUES: Record<CrowdVenueId, CrowdVenueMap> = {
   "grand-bistro": GRAND_BISTRO,
   "sunlit-library": SUNLIT_LIBRARY,
   "night-market": NIGHT_MARKET,
   "art-gallery": ART_GALLERY,
+};
+
+const CROWD_VENUES_BY_TIER: Record<CrowdMapTier, Record<CrowdVenueId, CrowdVenueMap>> = {
+  cozy: {
+    "grand-bistro": buildCozyVenue(GRAND_BISTRO),
+    "sunlit-library": buildCozyVenue(SUNLIT_LIBRARY),
+    "night-market": buildCozyVenue(NIGHT_MARKET),
+    "art-gallery": buildCozyVenue(ART_GALLERY),
+  },
+  standard: CROWD_VENUES,
+  grand: {
+    "grand-bistro": buildGrandVenue(GRAND_BISTRO),
+    "sunlit-library": buildGrandVenue(SUNLIT_LIBRARY),
+    "night-market": buildGrandVenue(NIGHT_MARKET),
+    "art-gallery": buildGrandVenue(ART_GALLERY),
+  },
 };
 
 export const CROWD_VENUE_LIST: readonly CrowdVenueId[] = [
@@ -469,8 +755,18 @@ export const CROWD_VENUE_LIST: readonly CrowdVenueId[] = [
   "art-gallery",
 ];
 
-export function getCrowdVenue(id: CrowdVenueId): CrowdVenueMap {
-  return CROWD_VENUES[id] ?? GRAND_BISTRO;
+export function computeMapTier(playerCount: number): CrowdMapTier {
+  if (playerCount >= 9) return "grand";
+  if (playerCount <= 4) return "cozy";
+  return "standard";
+}
+
+export function getCrowdVenue(
+  id: CrowdVenueId,
+  tier: CrowdMapTier = "standard"
+): CrowdVenueMap {
+  const byTier = CROWD_VENUES_BY_TIER[tier] ?? CROWD_VENUES;
+  return byTier[id] ?? byTier["grand-bistro"];
 }
 
 export function getVenueTile(
@@ -497,6 +793,8 @@ export function isVenueTileSolid(
     case "water":
     case "jail_bar":
     case "jail_floor":
+    case "velvet_rope":
+    case "closed_wing":
       return true;
     case "guard_gate":
       return !options.allowGuardGate;

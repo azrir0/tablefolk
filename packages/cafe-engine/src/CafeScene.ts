@@ -1850,6 +1850,7 @@ export class CozyCafeScene extends Phaser.Scene {
       const tw = tbl.tileW * T;
       const th = tbl.tileH * T;
       const isFloor = tbl.category === "floor";
+      const isParty = tbl.category === "party";
       const isCompact = th <= T;
 
       // 1. Draw Directional Café Chairs / Quilted Floor Cushions
@@ -1917,7 +1918,15 @@ export class CozyCafeScene extends Phaser.Scene {
         drawCircle(ctx, lanternX, lanternY, lanternR * 0.6, "#FFF2B2");
         drawCircle(ctx, lanternX, lanternY, 1.4, "#FFFFFF");
 
-        if (!isCompact) {
+        if (isParty) {
+          // Symmetrical dual lantern glow on the left end of the 16-player Party Banquet
+          const leftLX = 14;
+          const leftLY = th / 2;
+          drawSoftGlow(ctx, leftLX, leftLY, 18, "rgba(255, 224, 138, 0.52)", "rgba(255, 224, 138, 0)");
+          drawCircle(ctx, leftLX, leftLY, 4.8, "#C99449", "#694821", 1.2);
+          drawCircle(ctx, leftLX, leftLY, 2.9, "#FFF2B2");
+          drawCircle(ctx, leftLX, leftLY, 1.4, "#FFFFFF");
+        } else if (!isCompact) {
           // Cute pastel ceramic mug on cork coaster (top-left corner)
           const mugX = 23;
           const mugY = 23;
@@ -1941,7 +1950,7 @@ export class CozyCafeScene extends Phaser.Scene {
       // Handcrafted Rounded Parchment Table Placard:
       // Tucked neatly along lower edge of standard/large tables, or cleanly below compact Window Nook!
       const placardMaxW = Math.max(154, tw - 8);
-      const placardY = isCompact ? ty + th + 12 : ty + th - 11;
+      const placardY = isParty ? ty + th - 10 : isCompact ? ty + th + 12 : ty + th - 11;
       const placardKey = this.renderTablePlacard(
         tbl.id,
         placardMaxW,

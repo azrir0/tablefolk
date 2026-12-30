@@ -47,7 +47,7 @@ interface TableLobbyDrawerProps {
     skilletMode: "coop" | "versus";
     skilletShiftSeconds: 120 | 180;
     crowdRounds?: 1 | 3;
-    crowdHuntSeconds?: 120 | 135 | 150;
+    crowdHuntSeconds?: 120 | 135 | 150 | 165 | 180;
   }) => void;
   onResumeGame?: (gameRoomId: string) => void;
   onShareInvite?: () => void;
@@ -93,7 +93,9 @@ export function TableLobbyDrawer({
   const [skilletMode, setSkilletMode] = useState<"coop" | "versus">("coop");
   const [skilletShiftSeconds, setSkilletShiftSeconds] = useState<120 | 180>(120);
   const [crowdRounds, setCrowdRounds] = useState<1 | 3>(3);
-  const [crowdHuntSeconds, setCrowdHuntSeconds] = useState<120 | 135 | 150>(135);
+  const [crowdHuntSeconds, setCrowdHuntSeconds] = useState<
+    "auto" | 120 | 135 | 150 | 165 | 180
+  >("auto");
   const [turnSeconds, setTurnSeconds] = useState<30 | 45 | 60 | 90>(45);
   const [mysteryRoles, setMysteryRoles] = useState(false);
 
@@ -183,7 +185,11 @@ export function TableLobbyDrawer({
         </div>
 
         {/* Seat Pills */}
-        <div className="mt-3 flex flex-wrap gap-1.5 short:mt-1.5 short:gap-1">
+        <div
+          className={`mt-3 flex flex-wrap short:mt-1.5 ${
+            table.capacity > 8 ? "gap-1" : "gap-1.5 short:gap-1"
+          }`}
+        >
           {table.seats.map((s) => {
             const isSeatHost =
               s.status !== "AVAILABLE" &&
@@ -194,7 +200,11 @@ export function TableLobbyDrawer({
             return (
               <div
                 key={s.seatIndex}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold short:px-2 short:py-0.5 short:text-[11px] ${
+                className={`inline-flex items-center gap-1 rounded-xl border font-bold ${
+                  table.capacity > 8
+                    ? "px-2 py-0.5 text-[11px]"
+                    : "gap-1.5 px-2.5 py-1 text-xs short:px-2 short:py-0.5 short:text-[11px]"
+                } ${
                   s.status === "AVAILABLE"
                     ? "border-dashed border-oat-300 text-espresso-muted"
                     : s.isBot
@@ -285,16 +295,21 @@ export function TableLobbyDrawer({
                   <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
                     {(
                       [
+                        ["auto", "Auto"],
                         [120, "120s"],
-                        [135, "135s"],
                         [150, "150s"],
+                        [180, "180s"],
                       ] as const
                     ).map(([sec, label]) => (
                       <button
-                        key={sec}
+                        key={String(sec)}
                         type="button"
                         aria-pressed={crowdHuntSeconds === sec}
-                        title={`${sec}s hunt timer · Seekers gain +20s for every real Hider captured`}
+                        title={
+                          sec === "auto"
+                            ? "Auto-scales timer by player count (135s–180s) · +20s & +1♥ per real capture"
+                            : `${sec}s hunt timer · Seekers gain +20s & +1♥ for every real Hider captured`
+                        }
                         onClick={() => setCrowdHuntSeconds(sec)}
                         className={`rounded-md px-2 py-1 ${
                           crowdHuntSeconds === sec
@@ -306,9 +321,18 @@ export function TableLobbyDrawer({
                       </button>
                     ))}
                   </div>
-                  <span className="rounded-lg bg-oat-200/80 px-2 py-1 text-[10px] font-extrabold text-espresso">
-                    {occupied.length >= 6 ? "2 Seekers" : "1 Seeker"} · 5 Strikes · +20s / capture
-                  </span>
+                  {(() => {
+                    const n = Math.max(2, occupied.length);
+                    const seekers = n >= 13 ? 4 : n >= 9 ? 3 : n >= 6 ? 2 : 1;
+                    const hearts = n >= 4 && n <= 5 ? 7 : 6;
+                    const npcs = n >= 13 ? 38 : n >= 9 ? 32 : n >= 6 ? 26 : n >= 4 ? 22 : 18;
+                    const sizeTag = n >= 9 ? "Grand 6-Rm" : n <= 4 ? "Cozy 3-Rm" : "Std 4-Rm";
+                    return (
+                      <span className="rounded-lg bg-oat-200/80 px-2 py-1 text-[10px] font-extrabold text-espresso">
+                        {sizeTag} · {seekers} Seeker{seekers > 1 ? "s" : ""} · {hearts}♥ each · {npcs} NPCs
+                      </span>
+                    );
+                  })()}
                 </>
               ) : isSkilletRush ? (
                 <>
@@ -708,7 +732,8 @@ export function TableLobbyDrawer({
                     skilletMode,
                     skilletShiftSeconds,
                     crowdRounds,
-                    crowdHuntSeconds,
+                    crowdHuntSeconds:
+                      crowdHuntSeconds === "auto" ? undefined : crowdHuntSeconds,
                   })
                 }
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-2.5 font-display text-sm font-bold text-white shadow-sm transition disabled:bg-oat-300 disabled:text-espresso-muted short:py-1.5 short:text-xs ${

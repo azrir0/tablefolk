@@ -57,7 +57,7 @@ export const PlayerCarryGamePayloadSchema = z.object({
 
 export const TableReserveSeatPayloadSchema = z.object({
   tableId: z.string().min(1).max(64),
-  seatIndex: z.number().int().min(0).max(12),
+  seatIndex: z.number().int().min(0).max(23),
 });
 
 export const TableSetGamePayloadSchema = z.object({
@@ -93,8 +93,15 @@ export const TableStartGamePayloadSchema = z.object({
   skilletShiftSeconds: z.union([z.literal(120), z.literal(180)]).default(180),
   crowdRounds: z.union([z.literal(1), z.literal(3)]).default(3),
   crowdHuntSeconds: z
-    .union([z.literal(90), z.literal(120), z.literal(135), z.literal(150)])
-    .default(135),
+    .union([
+      z.literal(90),
+      z.literal(120),
+      z.literal(135),
+      z.literal(150),
+      z.literal(165),
+      z.literal(180),
+    ])
+    .optional(),
 });
 
 export const TableSpectatePayloadSchema = z.object({

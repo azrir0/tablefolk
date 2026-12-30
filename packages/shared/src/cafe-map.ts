@@ -1,5 +1,5 @@
 export type Direction = "north" | "south" | "east" | "west";
-export type TableCategory = "small" | "standard" | "large" | "floor";
+export type TableCategory = "small" | "standard" | "large" | "floor" | "party";
 export type InteractableType = "cashier" | "wardrobe" | "notice_board" | "exit";
 
 export interface SeatDefinition {
@@ -14,6 +14,8 @@ export interface TableDefinition {
   name: string;
   category: TableCategory;
   capacity: number;
+  /** Optional default game pre-selected when this table initializes (not locked — hosts can switch freely). */
+  defaultGameSlug?: string;
   /** Top-left tile coordinates and tile span for solid tabletop collision & rendering */
   tileX: number;
   tileY: number;
@@ -180,6 +182,38 @@ export const COZY_CAFE_MAP: CafeMapDefinition = {
         { seatIndex: 5, x: 18.48 * T, y: 14.0 * T, facing: "east" },
       ],
     },
+    {
+      id: "table_party_16",
+      name: "Grand Party Banquet",
+      category: "party",
+      capacity: 16,
+      defaultGameSlug: "crowd-hunt",
+      tileX: 11,
+      tileY: 3,
+      tileW: 7,
+      tileH: 1,
+      x: 14.5 * T,
+      y: 3.5 * T,
+      interactionRadius: 240,
+      seats: [
+        { seatIndex: 0, x: 11.5 * T, y: 2.48 * T, facing: "south" },
+        { seatIndex: 1, x: 12.5 * T, y: 2.48 * T, facing: "south" },
+        { seatIndex: 2, x: 13.5 * T, y: 2.48 * T, facing: "south" },
+        { seatIndex: 3, x: 14.5 * T, y: 2.48 * T, facing: "south" },
+        { seatIndex: 4, x: 15.5 * T, y: 2.48 * T, facing: "south" },
+        { seatIndex: 5, x: 16.5 * T, y: 2.48 * T, facing: "south" },
+        { seatIndex: 6, x: 17.5 * T, y: 2.48 * T, facing: "south" },
+        { seatIndex: 7, x: 18.52 * T, y: 3.5 * T, facing: "west" },
+        { seatIndex: 8, x: 17.5 * T, y: 4.52 * T, facing: "north" },
+        { seatIndex: 9, x: 16.5 * T, y: 4.52 * T, facing: "north" },
+        { seatIndex: 10, x: 15.5 * T, y: 4.52 * T, facing: "north" },
+        { seatIndex: 11, x: 14.5 * T, y: 4.52 * T, facing: "north" },
+        { seatIndex: 12, x: 13.5 * T, y: 4.52 * T, facing: "north" },
+        { seatIndex: 13, x: 12.5 * T, y: 4.52 * T, facing: "north" },
+        { seatIndex: 14, x: 11.5 * T, y: 4.52 * T, facing: "north" },
+        { seatIndex: 15, x: 10.48 * T, y: 3.5 * T, facing: "east" },
+      ],
+    },
   ],
   interactables: [
     {
@@ -228,6 +262,7 @@ export const COZY_CAFE_MAP: CafeMapDefinition = {
     { id: "rug_tatami", kind: "rug", x: 17.5 * T, y: 11.6 * T, w: 7 * T, h: 4.8 * T, color: "#DCE6CE" },
     { id: "rug_social", kind: "rug", x: 1.8 * T, y: 12.2 * T, w: 4.8 * T, h: 3.8 * T, color: "#EBD5D2" },
     { id: "rug_grand", kind: "rug", x: 14.8 * T, y: 5.8 * T, w: 7.4 * T, h: 4.4 * T, color: "#EFE2CB" },
+    { id: "rug_party", kind: "rug", x: 10.1 * T, y: 2.08 * T, w: 8.8 * T, h: 2.84 * T, color: "#F2DFC4" },
     // Social corner sofa (solid)
     {
       id: "social_sofa",

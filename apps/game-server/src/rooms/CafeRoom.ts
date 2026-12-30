@@ -57,7 +57,7 @@ const PLAYABLE_GAME_LIMITS: Record<
   "sketch-relay": { title: "Draw Chain", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
   "bistro-pass": { title: "Chef Pass", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
   "skillet-rush": { title: "Cook Rush", minPlayers: 2, maxPlayers: 4, tutorialBots: 1 },
-  "crowd-hunt": { title: "Crowd Hunt", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
+  "crowd-hunt": { title: "Crowd Hunt", minPlayers: 2, maxPlayers: 16, tutorialBots: 3 },
 };
 
 let publicInstanceCounter = 0;
@@ -150,11 +150,12 @@ export class CafeRoom extends Room<CafeRoomState> {
       tbl.capacity = tableDef.capacity;
       tbl.status = "AVAILABLE";
       tbl.selectedGameSlug =
-        tableDef.capacity < 3
+        tableDef.defaultGameSlug ??
+        (tableDef.capacity < 3
           ? "hearthvale"
           : tableDef.id === "table_floor_1"
             ? "velvet-masque"
-            : "treasure-trails";
+            : "treasure-trails");
 
       for (const seatDef of tableDef.seats) {
         const seat = new SeatSchema();

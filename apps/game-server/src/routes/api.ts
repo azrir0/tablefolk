@@ -916,7 +916,7 @@ export function createApiRouter(): Router {
         cafeName: cleanCafeName,
         accessCode,
         ownerUserId: tvUserId,
-        maxPlayers: 16,
+        maxPlayers: 24,
       });
       // Re-sign scoped to the created roomId for clean private access verification
       const scoped = await signTvDisplayToken(room.roomId);

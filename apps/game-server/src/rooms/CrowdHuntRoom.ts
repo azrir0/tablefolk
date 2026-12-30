@@ -5,8 +5,6 @@ import { z } from "zod";
 import { eq, gamePlayers, gameSessions, getDb } from "@tablefolk/db";
 import { censorChatMessage, type AvatarConfig } from "@tablefolk/shared";
 import {
-  CROWD_DEFAULT_HUNT_SECONDS,
-  CROWD_MAX_STRIKES,
   CROWD_QUICK_LINES,
   CrowdClientActionSchema,
   CrowdHuntModule,
@@ -87,6 +85,7 @@ export class CrowdHuntRoom extends Room {
 
   async onCreate(options: CrowdHuntRoomCreateOptions) {
     this.autoDispose = false;
+    this.maxClients = 32;
     void this.setPrivate(true);
 
     this.cafeRoomId = options.cafeRoomId;
@@ -96,22 +95,23 @@ export class CrowdHuntRoom extends Room {
     const totalRounds: 1 | 3 =
       (options.config?.totalRounds ?? options.config?.crowdRounds) === 1 ? 1 : 3;
     const rawSec =
-      options.config?.huntSeconds ??
-      options.config?.crowdHuntSeconds ??
-      CROWD_DEFAULT_HUNT_SECONDS;
-    const huntSeconds: CrowdHuntSeconds =
-      rawSec === 90
-        ? 90
-        : rawSec === 120
-          ? 120
-          : rawSec === 150
-            ? 150
-            : CROWD_DEFAULT_HUNT_SECONDS;
+      options.config?.huntSeconds ?? options.config?.crowdHuntSeconds;
+    const huntSeconds: CrowdHuntSeconds | undefined =
+      rawSec === 90 ||
+      rawSec === 120 ||
+      rawSec === 135 ||
+      rawSec === 150 ||
+      rawSec === 165 ||
+      rawSec === 180
+        ? rawSec
+        : undefined;
 
     this.initialConfig = {
       totalRounds,
-      huntSeconds,
-      maxStrikes: options.config?.maxStrikes ?? CROWD_MAX_STRIKES,
+      ...(huntSeconds !== undefined ? { huntSeconds } : {}),
+      ...(typeof options.config?.maxStrikes === "number"
+        ? { maxStrikes: options.config.maxStrikes }
+        : {}),
       venueOverride: options.config?.venueOverride,
     };
     this.isTutorial = Boolean(
@@ -183,6 +183,8 @@ export class CrowdHuntRoom extends Room {
           ev.type === "HIDER_CAPTURED" ||
           ev.type === "TASK_COMPLETED" ||
           ev.type === "FALSE_ARREST" ||
+          ev.type === "CALLOUT_TRIGGERED" ||
+          ev.type === "SEEKER_ELIMINATED" ||
           ev.type === "ROUND_ENDED" ||
           ev.type === "MATCH_FINISHED"
       );
@@ -503,6 +505,9 @@ export class CrowdHuntRoom extends Room {
         taskId: "",
         tasksCompleted: ev.tasksCompleted,
         tasksTotal: ev.tasksTotal,
+        roomName: ev.roomName,
+        roomX: ev.roomX,
+        roomY: ev.roomY,
       };
     });
   }

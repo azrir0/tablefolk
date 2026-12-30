@@ -1,5 +1,7 @@
 import { findVenuePath, getCrowdVenue } from "./maps.js";
 import {
+  CALLOUT_EMOTES,
+  CROWD_CALLOUT_RADIUS,
   CROWD_CAPTURE_RANGE,
   CROWD_TASK_RANGE,
   type CrowdClientAction,
@@ -14,6 +16,7 @@ interface BotMemory {
   targetTaskId: string | null;
   waitUntilMs: number;
   lastCaptureTryMs: number;
+  lastClueIdHandled: string | null;
   lastX: number;
   lastY: number;
   stuckMs: number;
@@ -32,13 +35,14 @@ function getMemory(userId: string, roundKey: string): BotMemory {
     targetTaskId: null,
     waitUntilMs: 0,
     lastCaptureTryMs: 0,
+    lastClueIdHandled: null,
     lastX: -1,
     lastY: -1,
     stuckMs: 0,
     lastTickMs: 0,
   };
   botMemories.set(userId, fresh);
-  if (botMemories.size > 120) {
+  if (botMemories.size > 160) {
     const oldest = botMemories.keys().next().value;
     if (oldest) botMemories.delete(oldest);
   }
@@ -58,10 +62,48 @@ function pickActionForHiderBot(
   bot: CrowdPlayer,
   mem: BotMemory
 ): CrowdClientAction | null {
-  const venue = getCrowdVenue(state.venueId);
+  const venue = getCrowdVenue(state.venueId, state.mapTier);
 
   if (bot.jailed) {
     return { type: "MOVE_INPUT", dx: 0, dy: 0, sprint: false };
+  }
+
+  // Respond realistically to an active Café Callout prompt!
+  if (
+    state.phase === "HUNTING" &&
+    bot.activeCalloutId &&
+    bot.calloutResponseEmote === null
+  ) {
+    const callout = state.activeCallouts.find((c) => c.id === bot.activeCalloutId);
+    if (callout && state.elapsedMs <= callout.windowEndsAtMs) {
+      const reactDelay =
+        550 + Math.floor(hashStep(state.rngState, bot.seatIndex * 37 + callout.startedAtMs) * 850);
+      if (state.elapsedMs - callout.startedAtMs >= reactDelay) {
+        const roll = hashStep(state.rngState, bot.seatIndex * 83 + callout.startedAtMs);
+        if (roll < 0.78) {
+          // Cleanly matches the emote in time!
+          mem.path = [];
+          return {
+            type: "CALLOUT_EMOTE",
+            calloutId: callout.id,
+            emote: callout.emote,
+          };
+        }
+        if (roll < 0.9) {
+          // Occasional realistic misclick under pressure!
+          const wrongChoices = CALLOUT_EMOTES.filter((e) => e !== callout.emote);
+          const picked =
+            wrongChoices[Math.floor(hashStep(state.rngState, bot.seatIndex * 19) * wrongChoices.length)]!;
+          mem.path = [];
+          return {
+            type: "CALLOUT_EMOTE",
+            calloutId: callout.id,
+            emote: picked,
+          };
+        }
+        // Remaining ~10%: bolt away instead of matching!
+      }
+    }
   }
 
   // Track if walking path got momentarily blocked in a tight corridor
@@ -84,8 +126,8 @@ function pickActionForHiderBot(
   mem.lastX = bot.x;
   mem.lastY = bot.y;
 
-  // Check if any Seeker is hovering suspiciously close!
-  const seekers = state.players.filter((p) => p.role === "seeker");
+  // Check if any ACTIVE Seeker is hovering suspiciously close!
+  const seekers = state.players.filter((p) => p.role === "seeker" && !p.eliminated);
   let nearestSeekerDist = Infinity;
   let nearestSeeker: CrowdPlayer | null = null;
   for (const s of seekers) {
@@ -159,7 +201,6 @@ function pickActionForHiderBot(
 
   // Follow current navigation path
   if (mem.path.length > 0) {
-    // If heading to an incomplete task and now close enough (even if an NPC occupies the exact spot), stop & do task!
     if (mem.targetTaskId) {
       const targetTask = incompleteTasks.find((t) => t.id === mem.targetTaskId);
       if (!targetTask) {
@@ -171,7 +212,6 @@ function pickActionForHiderBot(
       }
     }
 
-    // Advance smoothly past any reached or passed waypoints without stopping dead at each tile
     while (mem.path.length > 0) {
       const wp0 = mem.path[0]!;
       const d0 = Math.hypot(wp0.x - bot.x, wp0.y - bot.y);
@@ -210,7 +250,8 @@ function pickActionForHiderBot(
     const dist = Math.max(0.01, Math.hypot(dx, dy));
     const panicSprint =
       state.phase === "HUNTING" && nearestSeekerDist < 1.85 && bot.sprintEnergy > 35;
-    const throttle = !panicSprint && mem.path.length === 1 && dist < 0.9 ? Math.max(0.45, dist / 0.9) : 1;
+    const throttle =
+      !panicSprint && mem.path.length === 1 && dist < 0.9 ? Math.max(0.45, dist / 0.9) : 1;
     return {
       type: "MOVE_INPUT",
       dx: (dx / dist) * throttle,
@@ -221,7 +262,6 @@ function pickActionForHiderBot(
 
   // Prioritize assigned incomplete tasks over random wandering!
   if (incompleteTasks.length > 0) {
-    // Choose a task that balances safety from Seekers with distance
     const ranked = [...incompleteTasks].sort((a, b) => {
       const distA = Math.hypot(a.x - bot.x, a.y - bot.y);
       const distB = Math.hypot(b.x - bot.x, b.y - bot.y);
@@ -274,14 +314,21 @@ function pickActionForSeekerBot(
   bot: CrowdPlayer,
   mem: BotMemory
 ): CrowdClientAction | null {
-  if (state.phase !== "HUNTING") {
-    return { type: "MOVE_INPUT", dx: 0, dy: 0, sprint: false };
+  if (state.phase !== "HUNTING" || bot.eliminated) {
+    return null;
   }
 
-  const venue = getCrowdVenue(state.venueId);
+  const venue = getCrowdVenue(state.venueId, state.mapTier);
 
-  // Look for anyone visibly sprinting nearby — dead giveaway!
-  const visibleGuests: Array<{ actorId: string; x: number; y: number; sprinting: boolean; isHider: boolean }> = [];
+  // Build visible uncleared guest list (Seekers ignore already-cleared innocent NPCs!)
+  const visibleGuests: Array<{
+    actorId: string;
+    x: number;
+    y: number;
+    sprinting: boolean;
+    calloutWrong: boolean;
+    isHider: boolean;
+  }> = [];
   for (const p of state.players) {
     if (p.role === "hider" && !p.jailed) {
       visibleGuests.push({
@@ -289,32 +336,39 @@ function pickActionForSeekerBot(
         x: p.x,
         y: p.y,
         sprinting: p.sprinting,
+        calloutWrong: p.calloutWrong,
         isHider: true,
       });
     }
   }
   for (const n of state.npcs) {
+    if (n.clearedBySeekers) continue;
     visibleGuests.push({
       actorId: n.actorId,
       x: n.x,
       y: n.y,
       sprinting: false,
+      calloutWrong: false,
       isHider: false,
     });
   }
 
-  // 1. If a sprinting suspect is nearby within 6.5 tiles, chase them!
-  const nearbySprinter = visibleGuests
-    .filter((g) => g.sprinting && Math.hypot(g.x - bot.x, g.y - bot.y) <= 7.5)
+  // 1. If a suspect is visibly sprinting or bungled a Café Callout within 7.5 tiles, chase & grab!
+  const nearbyExposed = visibleGuests
+    .filter(
+      (g) =>
+        (g.sprinting || g.calloutWrong) &&
+        Math.hypot(g.x - bot.x, g.y - bot.y) <= 7.5
+    )
     .sort((a, b) => Math.hypot(a.x - bot.x, a.y - bot.y) - Math.hypot(b.x - bot.x, b.y - bot.y))[0];
 
-  if (nearbySprinter) {
-    const dist = Math.hypot(nearbySprinter.x - bot.x, nearbySprinter.y - bot.y);
+  if (nearbyExposed) {
+    const dist = Math.hypot(nearbyExposed.x - bot.x, nearbyExposed.y - bot.y);
     if (dist <= CROWD_CAPTURE_RANGE - 0.1 && bot.captureCooldownMs <= 0) {
       mem.lastCaptureTryMs = state.elapsedMs;
-      return { type: "CAPTURE", targetActorId: nearbySprinter.actorId };
+      return { type: "CAPTURE", targetActorId: nearbyExposed.actorId };
     }
-    const path = findVenuePath(venue, bot.x, bot.y, nearbySprinter.x, nearbySprinter.y, true);
+    const path = findVenuePath(venue, bot.x, bot.y, nearbyExposed.x, nearbyExposed.y, true);
     if (path.length > 0) {
       const wp = path[0]!;
       const dx = wp.x - bot.x;
@@ -324,7 +378,24 @@ function pickActionForSeekerBot(
     }
   }
 
-  // 2. Periodically evaluate a close suspect (with fair chance to spot a real Hider or occasionally blunder on an NPC!)
+  // 2. Trigger Café Callout when off cooldown and surrounded by >= 3 uncleared guests!
+  if (bot.calloutCooldownMs <= 0 && state.activeCallouts.length === 0) {
+    const nearbyCrowdCount = visibleGuests.filter(
+      (g) => Math.hypot(g.x - bot.x, g.y - bot.y) <= CROWD_CALLOUT_RADIUS - 0.8
+    ).length;
+    if (
+      nearbyCrowdCount >= 3 &&
+      hashStep(state.rngState, bot.seatIndex * 43 + Math.floor(state.elapsedMs / 1500)) < 0.35
+    ) {
+      const emote =
+        CALLOUT_EMOTES[
+          Math.floor(hashStep(state.rngState, state.elapsedMs + bot.seatIndex) * CALLOUT_EMOTES.length)
+        ]!;
+      return { type: "CALLOUT", emote };
+    }
+  }
+
+  // 3. Periodically evaluate a close suspect (with fair chance to spot a real Hider or occasionally blunder on an uncleared NPC!)
   if (bot.captureCooldownMs <= 0 && state.elapsedMs - mem.lastCaptureTryMs >= 4200) {
     const inRange = visibleGuests.filter(
       (g) => Math.hypot(g.x - bot.x, g.y - bot.y) <= CROWD_CAPTURE_RANGE - 0.15
@@ -336,14 +407,29 @@ function pickActionForSeekerBot(
         mem.lastCaptureTryMs = state.elapsedMs;
         return { type: "CAPTURE", targetActorId: realHiderInRange.actorId };
       }
-      if (!realHiderInRange && state.strikesRemaining > 2 && roll < 0.08) {
+      if (!realHiderInRange && bot.hearts > 2 && roll < 0.08) {
         mem.lastCaptureTryMs = state.elapsedMs;
         return { type: "CAPTURE", targetActorId: inRange[0]!.actorId };
       }
     }
   }
 
-  // 3. Patrol room-to-room smoothly across the venue
+  // 4. Investigate fresh Room Clues (task completion / anti-camp / Last Call)
+  const freshClue = state.roomClues[state.roomClues.length - 1];
+  if (freshClue && freshClue.id !== mem.lastClueIdHandled) {
+    mem.lastClueIdHandled = freshClue.id;
+    const roomSpots = venue.activitySpots.filter((sp) => sp.roomName === freshClue.roomName);
+    const dest =
+      roomSpots[
+        Math.floor(hashStep(state.rngState, bot.seatIndex + state.elapsedMs) * roomSpots.length)
+      ] ?? { x: freshClue.x, y: freshClue.y };
+    const cluePath = findVenuePath(venue, bot.x, bot.y, dest.x, dest.y, true);
+    if (cluePath.length > 0) {
+      mem.path = cluePath;
+    }
+  }
+
+  // 5. Patrol room-to-room smoothly across the venue
   while (mem.path.length > 0) {
     const wp0 = mem.path[0]!;
     const d0 = Math.hypot(wp0.x - bot.x, wp0.y - bot.y);
@@ -374,7 +460,7 @@ function pickActionForSeekerBot(
     return { type: "MOVE_INPUT", dx: 0, dy: 0, sprint: false };
   }
 
-  // Pick a new patrol destination in another room (biased gently toward active rooms)
+  // Pick a new patrol destination in another room
   const spots = venue.activitySpots;
   if (spots.length > 0) {
     const idx = Math.floor(

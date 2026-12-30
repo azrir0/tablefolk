@@ -11,6 +11,7 @@ import {
   type DollPart,
 } from "@tablefolk/shared";
 import {
+  CALLOUT_EMOTE_META,
   CROWD_CAPTURE_RANGE,
   CROWD_HIDER_SPRINT_SPEED,
   CROWD_MIN_ACTOR_SEPARATION,
@@ -450,6 +451,15 @@ function drawVenueMap(
       } else if (kind === "water") {
         ctx.fillStyle = "#5DA8BC";
         ctx.fillRect(px, py, T, T);
+      } else if (kind === "closed_wing") {
+        ctx.fillStyle = (x + y) % 2 === 0 ? "#4D453F" : "#463E38";
+        ctx.fillRect(px, py, T, T);
+        ctx.strokeStyle = "rgba(255, 245, 224, 0.06)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(px, py + T);
+        ctx.lineTo(px + T, py);
+        ctx.stroke();
       } else {
         ctx.fillStyle = (x + y) % 2 === 0 ? pal.floorA : pal.floorB;
         ctx.fillRect(px, py, T, T);
@@ -569,6 +579,63 @@ function drawVenueMap(
         ctx.stroke();
 
         drawTableDetail(ctx, venue, x, y);
+      } else if (kind === "velvet_rope") {
+        // Plush crimson velvet rope suspended between brass stanchions!
+        const leftRope = getVenueTile(venue, x - 1, y) === "velvet_rope";
+        const rightRope = getVenueTile(venue, x + 1, y) === "velvet_rope";
+        const upRope = getVenueTile(venue, x, y - 1) === "velvet_rope";
+        const downRope = getVenueTile(venue, x, y + 1) === "velvet_rope";
+        const vertical = (upRope || downRope) && !(leftRope || rightRope);
+
+        ctx.save();
+        ctx.fillStyle = "rgba(40, 26, 18, 0.18)";
+        ctx.beginPath();
+        ctx.ellipse(px + T / 2, py + T / 2 + 6, 14, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Draped crimson rope
+        ctx.strokeStyle = "#9F2334";
+        ctx.lineWidth = 5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        if (vertical) {
+          ctx.moveTo(px + T / 2, py + 4);
+          ctx.quadraticCurveTo(px + T / 2 + 5, py + T / 2, px + T / 2, py + T - 4);
+        } else {
+          ctx.moveTo(px + 4, py + T / 2);
+          ctx.quadraticCurveTo(px + T / 2, py + T / 2 + 7, px + T - 4, py + T / 2);
+        }
+        ctx.stroke();
+
+        // Highlight thread on rope
+        ctx.strokeStyle = "#E05A6B";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // Gleaming brass stanchion posts
+        const posts = vertical
+          ? [
+              [px + T / 2, py + 6],
+              [px + T / 2, py + T - 6],
+            ]
+          : [
+              [px + 6, py + T / 2],
+              [px + T - 6, py + T / 2],
+            ];
+        for (const [bx, by] of posts) {
+          ctx.fillStyle = "#B68127";
+          ctx.strokeStyle = "#4A3114";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(bx!, by!, 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#FFE59A";
+          ctx.beginPath();
+          ctx.arc(bx! - 1.5, by! - 1.5, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
       } else if (kind === "jail_bar") {
         // Iron Jail Cell Bars!
         ctx.fillStyle = "#8D9AA6";
@@ -675,7 +742,7 @@ export function CrowdHuntCanvas({
           if (ctx) {
             const pub = stateRef.current;
             const priv = privateRef.current;
-            const venue = getCrowdVenue(pub.venueId);
+            const venue = getCrowdVenue(pub.venueId, pub.mapTier);
             const T = venue.tileSize;
             const worldW = venue.cols * T;
             const worldH = venue.rows * T;
@@ -721,6 +788,7 @@ export function CrowdHuntCanvas({
               const isLocalControlled = Boolean(
                 !isSpectatorRef.current &&
                   priv &&
+                  !priv.myEliminated &&
                   actor.actorId === priv.myActorId &&
                   (pub.phase === "HEAD_START" || pub.phase === "HUNTING")
               );
@@ -898,7 +966,13 @@ export function CrowdHuntCanvas({
             }
 
             // 2. Resolve camera mode & target
-            const mode = isSpectatorRef.current || pub.phase === "ROUND_END" || pub.phase === "FINISHED" ? "overview" : cameraModeRef.current;
+            const mode =
+              isSpectatorRef.current ||
+              priv?.myEliminated ||
+              pub.phase === "ROUND_END" ||
+              pub.phase === "FINISHED"
+                ? "overview"
+                : cameraModeRef.current;
             let scale: number;
             let targetCamX = worldW / 2;
             let targetCamY = worldH / 2;
@@ -970,7 +1044,7 @@ export function CrowdHuntCanvas({
             ctx.translate(offsetX, offsetY);
             ctx.scale(curScale, curScale);
 
-            const key = venue.id + (pub.phase === "HEAD_START" ? "-closed" : "-open");
+            const key = `${venue.id}-${pub.mapTier ?? "standard"}-${pub.phase === "HEAD_START" ? "closed" : "open"}`;
             if (backdropKey !== key) {
               backdrop = document.createElement("canvas");
               backdrop.width = worldW;
@@ -1005,7 +1079,151 @@ export function CrowdHuntCanvas({
               drawTaskBeacon(ctx, task, T, timeSec, task.id === priv?.activeTaskId);
             }
 
-            // Find Seeker's closest targetable suspect for subtle capture reticle (Seeker-only!)
+            // 3b. Sprint Dust Puffs (public floor layer behind sprinting Hiders!)
+            for (const puff of pub.sprintTrails ?? []) {
+              const span = Math.max(1, puff.expiresAtMs - puff.createdAtMs);
+              const age = Math.max(0, Math.min(1, (pub.elapsedMs - puff.createdAtMs) / span));
+              const alpha = (1 - age) * 0.62;
+              if (alpha <= 0.02) continue;
+              const sx = puff.x * T;
+              const sy = puff.y * T + 5;
+              const r1 = 4.5 + age * 8.5;
+              const r2 = 3 + age * 6;
+              ctx.save();
+              ctx.fillStyle = `rgba(246, 236, 214, ${alpha})`;
+              ctx.beginPath();
+              ctx.arc(sx - 3, sy, r1, 0, Math.PI * 2);
+              ctx.arc(sx + 5, sy - 2, r2, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
+
+            // 3c. Room-Level Clues (Task Finished / Anti-Camp Fidget / Final 30s Last Call!)
+            for (const clue of pub.roomClues ?? []) {
+              const span = Math.max(1, clue.expiresAtMs - clue.createdAtMs);
+              const age = Math.max(0, Math.min(1, (pub.elapsedMs - clue.createdAtMs) / span));
+              const fade = Math.min(1, (1 - age) * 1.4);
+              if (fade <= 0.02) continue;
+              const rx = clue.x * T;
+              const ry = clue.y * T;
+              const isLastCall = clue.kind === "last_call";
+              const isCamp = clue.kind === "camp";
+              const rgb = isLastCall
+                ? "232, 93, 84"
+                : isCamp
+                  ? "230, 148, 60"
+                  : "244, 185, 66";
+              const wave = motion.matches ? 0.5 : (timeSec * 0.9 + age) % 1;
+              const rMain = 26 + wave * 64;
+              ctx.save();
+              const glow = ctx.createRadialGradient(rx, ry, 8, rx, ry, 76);
+              glow.addColorStop(0, `rgba(${rgb}, ${0.22 * fade})`);
+              glow.addColorStop(1, `rgba(${rgb}, 0)`);
+              ctx.fillStyle = glow;
+              ctx.beginPath();
+              ctx.arc(rx, ry, 76, 0, Math.PI * 2);
+              ctx.fill();
+
+              ctx.strokeStyle = `rgba(${rgb}, ${(1 - wave * 0.65) * 0.9 * fade})`;
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.arc(rx, ry, rMain, 0, Math.PI * 2);
+              ctx.stroke();
+
+              // Floating room clue label pill
+              const label = isLastCall
+                ? `⏰ LAST CALL · ${clue.roomName}`
+                : isCamp
+                  ? `💤 FIDGETING · ${clue.roomName}`
+                  : `🔔 TASK · ${clue.roomName}`;
+              ctx.font = "800 10.5px system-ui, sans-serif";
+              const lw = ctx.measureText(label).width + 16;
+              const ly = ry - 26;
+              ctx.globalAlpha = fade;
+              ctx.fillStyle = isLastCall
+                ? "rgba(145, 34, 34, 0.92)"
+                : isCamp
+                  ? "rgba(130, 74, 24, 0.92)"
+                  : "rgba(42, 64, 88, 0.92)";
+              ctx.strokeStyle = `rgb(${rgb})`;
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.roundRect(rx - lw / 2, ly - 10, lw, 20, 10);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = "#FFFBF2";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText(label, rx, ly + 0.5);
+              ctx.restore();
+            }
+
+            // 3d. Active Café Callout 6.5-Tile Golden Soundwave Ring
+            for (const callout of pub.activeCallouts ?? []) {
+              const elapsedInCallout = Math.max(0, pub.elapsedMs - callout.startedAtMs);
+              const totalSpan = Math.max(1, callout.expiresAtMs - callout.startedAtMs);
+              const age = Math.max(0, Math.min(1, elapsedInCallout / totalSpan));
+              const expand = motion.matches ? 1 : Math.min(1, elapsedInCallout / 420);
+              const cx = callout.x * T;
+              const cy = callout.y * T;
+              const maxR = callout.radius * T;
+              const curR = maxR * (0.2 + 0.8 * expand);
+              const fade = Math.min(1, (1 - age) * 2.2);
+
+              ctx.save();
+              const fill = ctx.createRadialGradient(cx, cy, curR * 0.15, cx, cy, curR);
+              fill.addColorStop(0, `rgba(244, 185, 66, ${0.04 * fade})`);
+              fill.addColorStop(0.75, `rgba(244, 185, 66, ${0.11 * fade})`);
+              fill.addColorStop(1, `rgba(244, 185, 66, ${0.22 * fade})`);
+              ctx.fillStyle = fill;
+              ctx.beginPath();
+              ctx.arc(cx, cy, curR, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Crisp outer perimeter ring
+              ctx.strokeStyle = `rgba(255, 211, 105, ${0.9 * fade})`;
+              ctx.lineWidth = 3.2;
+              ctx.setLineDash([12, 7]);
+              ctx.lineDashOffset = motion.matches ? 0 : -timeSec * 36;
+              ctx.beginPath();
+              ctx.arc(cx, cy, curR, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.setLineDash([]);
+
+              // Leading golden shockwave ripple in the first second
+              if (elapsedInCallout < 900 && !motion.matches) {
+                const shockP = elapsedInCallout / 900;
+                ctx.strokeStyle = `rgba(255, 240, 175, ${(1 - shockP) * 0.85})`;
+                ctx.lineWidth = 4 * (1 - shockP * 0.5);
+                ctx.beginPath();
+                ctx.arc(cx, cy, maxR * shockP, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+
+              // Floating Callout Announcement Banner
+              const meta = CALLOUT_EMOTE_META[callout.emote];
+              const banner = `📣 CALLOUT: ${meta.emoji} ${meta.label.toUpperCase()}!`;
+              ctx.font = "900 12px system-ui, 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif";
+              const bw = ctx.measureText(banner).width + 22;
+              const by = Math.max(26, cy - 68);
+              ctx.globalAlpha = fade;
+              ctx.fillStyle = "rgba(35, 57, 77, 0.94)";
+              ctx.strokeStyle = "#F4B942";
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.roundRect(cx - bw / 2, by - 13, bw, 26, 13);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = "#FFF8E1";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText(banner, cx, by + 0.5);
+              ctx.restore();
+            }
+
+            const clearedSet = new Set(priv?.clearedNpcActorIds ?? []);
+
+            // Find Seeker's closest targetable UNCLEARED suspect for subtle capture reticle (Seeker-only!)
             let reticleActorId: string | null = null;
             let myActorWorldPos: { x: number; y: number } | null = null;
             if (priv?.myActorId) {
@@ -1015,12 +1233,14 @@ export function CrowdHuntCanvas({
             if (
               priv &&
               priv.myRole === "seeker" &&
+              !priv.myEliminated &&
               pub.phase === "HUNTING" &&
               myActorWorldPos
             ) {
               let bestD = CROWD_CAPTURE_RANGE;
               for (const a of pub.actors) {
                 if (a.kind !== "guest") continue;
+                if (clearedSet.has(a.actorId)) continue;
                 const pos = interpRef.current.get(a.actorId) ?? { x: a.x, y: a.y };
                 const d = Math.hypot(pos.x - myActorWorldPos.x, pos.y - myActorWorldPos.y);
                 if (d <= bestD) {
@@ -1084,7 +1304,17 @@ export function CrowdHuntCanvas({
                 ctx.setLineDash([]);
               }
 
-              // Seeker capture reticle around nearest suspect in range
+              // Wrong Callout response warning floor ring!
+              if (actor.calloutWrong) {
+                const warnPulse = 1 + Math.sin(timeSec * 14) * 0.1;
+                ctx.strokeStyle = "#EF4444";
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.ellipse(px, py + 4, 21 * warnPulse, 10 * warnPulse, 0, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+
+              // Seeker capture reticle around nearest uncleared suspect in range
               if (isTarget) {
                 ctx.strokeStyle = "#D9594C";
                 ctx.lineWidth = 2.5;
@@ -1166,10 +1396,28 @@ export function CrowdHuntCanvas({
                 ctx.restore();
               }
 
+              // Permanent "✓ Cleared" Innocent NPC Badge (STRICTLY Seeker-only!)
+              if (actor.kind === "guest" && clearedSet.has(actor.actorId)) {
+                const cxBadge = px + 14;
+                const cyBadge = py - 42 + bob;
+                ctx.fillStyle = "#2E8B57";
+                ctx.strokeStyle = "#FFFBF2";
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.arc(cxBadge, cyBadge, 7.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.fillStyle = "#FFFFFF";
+                ctx.font = "900 9.5px system-ui, sans-serif";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("✓", cxBadge, cyBadge + 0.5);
+              }
+
               // Name Tag (ONLY shown for Seekers, Jailed Hiders, Private "YOU", or Post-Round Reveal!)
               const tagText = isMe ? "YOU" :
                 isSeeker
-                  ? `★ ${actor.displayName ?? "Seeker"}`
+                  ? `★ ${actor.displayName ?? "Seeker"}${typeof actor.hearts === "number" ? ` · ♥${actor.hearts}` : ""}`
                   : actor.kind === "jailed"
                     ? `🔒 ${actor.displayName ?? "Jailed"}`
                     : revealAll && actor.displayName
@@ -1178,7 +1426,7 @@ export function CrowdHuntCanvas({
 
               if (tagText) {
                 ctx.font = "800 10.5px system-ui, sans-serif";
-                const tw = Math.min(110, ctx.measureText(tagText).width);
+                const tw = Math.min(130, ctx.measureText(tagText).width);
                 const pillW = tw + 12;
                 const pillH = 16;
                 const ty = py - 58 + bob;
@@ -1200,14 +1448,41 @@ export function CrowdHuntCanvas({
                 ctx.fillText(tagText, px, ty + 0.5, tw);
               }
 
+              // Callout Emote Bubble (identical for NPCs & matched Hiders; crimson + 💦 if wrong!)
+              const hasCalloutEmote = Boolean(actor.calloutEmote);
+              if (actor.calloutEmote) {
+                const emMeta = CALLOUT_EMOTE_META[actor.calloutEmote];
+                const emText = actor.calloutWrong ? `${emMeta.emoji} 💦` : emMeta.emoji;
+                const shakeX =
+                  actor.calloutWrong && !motion.matches ? Math.sin(timeSec * 36) * 2.5 : 0;
+                const bounceY = motion.matches ? 0 : Math.abs(Math.sin(timeSec * 6 + actor.disguiseIndex)) * -3;
+                const by = py - (tagText ? 78 : 60) + bob + bounceY;
+                const bw = actor.calloutWrong ? 44 : 28;
+                const bh = 24;
+
+                ctx.fillStyle = actor.calloutWrong ? "#FEE2E2" : "#FFFDF6";
+                ctx.strokeStyle = actor.calloutWrong ? "#DC2626" : "#D99B26";
+                ctx.lineWidth = actor.calloutWrong ? 2.2 : 1.8;
+                ctx.beginPath();
+                ctx.roundRect(px + shakeX - bw / 2, by - bh / 2, bw, bh, 12);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.font = "14px system-ui, 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillStyle = "#3B2B26";
+                ctx.fillText(emText, px + shakeX, by + 1);
+              }
+
               // Live Speech Bubble (NPC scold / café chat / Seeker callout)
-              if (actor.speechBubble) {
+              if (actor.speechBubble && !actor.calloutWrong) {
                 const msg = actor.speechBubble;
                 ctx.font = "700 10.5px system-ui, sans-serif";
                 const mw = ctx.measureText(msg).width;
                 const bw = Math.max(24, mw + 14);
                 const bh = 20;
-                const by = py - (tagText ? 78 : 62) + bob;
+                const by = py - (tagText ? 78 : 62) - (hasCalloutEmote ? 26 : 0) + bob;
 
                 ctx.fillStyle = "#FFFDF8";
                 ctx.strokeStyle = "#3B2B26";
@@ -1344,12 +1619,12 @@ export function CrowdHuntCanvas({
     };
   }, []);
 
-  // Allow Seekers to click/tap directly on a nearby guest to Capture them!
+  // Allow Seekers to click/tap directly on a nearby UNCLEARED guest to Capture them!
   const handleCapture = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!onClickCaptureTarget) return;
     const priv = privateRef.current;
     const pub = stateRef.current;
-    if (!priv || priv.myRole !== "seeker" || pub.phase !== "HUNTING") return;
+    if (!priv || priv.myRole !== "seeker" || priv.myEliminated || pub.phase !== "HUNTING") return;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1357,18 +1632,19 @@ export function CrowdHuntCanvas({
     const sx = e.clientX - rect.left - canvas.clientLeft;
     const sy = e.clientY - rect.top - canvas.clientTop;
     const tf = renderTransformRef.current;
-    const venue = getCrowdVenue(pub.venueId);
+    const venue = getCrowdVenue(pub.venueId, pub.mapTier);
     const worldX = (sx - tf.offsetX) / tf.scale / venue.tileSize;
     const worldY = (sy - tf.offsetY) / tf.scale / venue.tileSize;
 
-    // Hit the displayed body, then check range. Filtering by range first could
-    // silently redirect a tap to a different person in a packed group.
+    // Hit the displayed body, then check range. Skip permanently Cleared ✓ NPCs so Seekers never waste a tap!
+    const clearedSet = new Set(priv.clearedNpcActorIds ?? []);
     const me = pub.actors.find(a => a.actorId === priv.myActorId);
     if (!me) return;
     let closest: PublicCrowdActor | undefined;
     let best = .55;
     for (const actor of pub.actors) {
       if (actor.kind !== "guest") continue;
+      if (clearedSet.has(actor.actorId)) continue;
       const pos = interpRef.current.get(actor.actorId) ?? actor;
       const distance = Math.hypot(pos.x - worldX, (pos.y - .38 - worldY) * .8);
       if (distance < best) {

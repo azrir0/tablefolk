@@ -13,6 +13,7 @@ import {
   ListChecks,
   Lock,
   MapPin,
+  Megaphone,
   MessageCircle,
   Search,
   Send,
@@ -27,12 +28,17 @@ import {
 import { AvatarSvg } from "@tablefolk/ui";
 import type { GameResultSummary } from "@tablefolk/game-engine";
 import {
+  CALLOUT_EMOTES,
+  CALLOUT_EMOTE_META,
+  CROWD_CALLOUT_COOLDOWN_MS,
+  CROWD_CALLOUT_WINDOW_MS,
   CROWD_CAPTURE_RANGE,
   CROWD_QUICK_LINES,
   CROWD_TASK_RANGE,
   getCrowdVenue,
   getRoomNameAt,
   type BlendActivity,
+  type CalloutEmote,
   type CrowdClientAction,
   type CrowdEvent,
   type CrowdHiderTask,
@@ -153,13 +159,27 @@ export function CrowdHuntOverlay({
   const [chatMessages, setChatMessages] = useState<GameChatEntry[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [unreadChat, setUnreadChat] = useState(0);
-  const canControl = !isSpectator && !disconnected && Boolean(privateState) &&
+  const [calloutPickerOpen, setCalloutPickerOpen] = useState(false);
+  const myEliminated = Boolean(privateState?.myEliminated);
+  const myHearts = privateState?.myHearts ?? 0;
+  const myMaxHearts = privateState?.myMaxHearts ?? 0;
+  const myCalloutCooldownMs = privateState?.myCalloutCooldownMs ?? 0;
+  const activeCalloutPrompt = privateState?.activeCalloutPrompt ?? null;
+  const canControl = !isSpectator && !disconnected && Boolean(privateState) && !myEliminated &&
     (publicState?.phase === "HEAD_START" || publicState?.phase === "HUNTING");
   const canCapture = canControl && privateState?.myRole === "seeker" &&
     publicState?.phase === "HUNTING" && privateState.myCaptureCooldownMs <= 0;
+  const canCallout = canControl && privateState?.myRole === "seeker" &&
+    publicState?.phase === "HUNTING" && myCalloutCooldownMs <= 0;
   const blending = !!privateState && privateState.myActivity !== "none";
   const [sprintHeldTouch, setSprintHeldTouch] = useState(false);
   const [timeBonus, setTimeBonus] = useState<{ id: number; ms: number } | null>(null);
+
+  useEffect(() => {
+    if (!canCallout && calloutPickerOpen) {
+      setCalloutPickerOpen(false);
+    }
+  }, [canCallout, calloutPickerOpen]);
 
   // Private task guidance + Seeker range check derived from the latest snapshot.
   const taskInfo = useMemo(() => {
@@ -174,9 +194,13 @@ export function CrowdHuntOverlay({
     if (!publicState || !privateState) return empty;
     const me = publicState.actors.find((a) => a.actorId === privateState.myActorId);
     if (privateState.myRole === "seeker") {
-      if (!me || publicState.phase !== "HUNTING") return empty;
+      if (!me || privateState.myEliminated || publicState.phase !== "HUNTING") return empty;
+      const clearedSet = new Set(privateState.clearedNpcActorIds ?? []);
       const targetInRange = publicState.actors.some(
-        (a) => a.kind === "guest" && Math.hypot(a.x - me.x, a.y - me.y) <= CROWD_CAPTURE_RANGE
+        (a) =>
+          a.kind === "guest" &&
+          !clearedSet.has(a.actorId) &&
+          Math.hypot(a.x - me.x, a.y - me.y) <= CROWD_CAPTURE_RANGE
       );
       return { ...empty, targetInRange };
     }
@@ -274,12 +298,32 @@ export function CrowdHuntOverlay({
       preloadedSfxRef.current = true;
       soundEngine.preload(CROWD_SFX_PRELOAD);
     }
-    if (action.type === "CAPTURE" || action.type === "BLEND_ACTION") {
-      // Flush latest client-predicted coordinates right before Capture / Blend so server agrees on position!
+    if (
+      action.type === "CAPTURE" ||
+      action.type === "BLEND_ACTION" ||
+      action.type === "CALLOUT" ||
+      action.type === "CALLOUT_EMOTE"
+    ) {
+      // Flush latest client-predicted coordinates right before positional actions so server agrees!
       forceFlushMoveRef.current?.();
     }
     roomRef.current?.send("game.action", action);
   }, []);
+
+  const triggerCallout = useCallback(
+    (emote: CalloutEmote) => {
+      sendAction({ type: "CALLOUT", emote });
+      setCalloutPickerOpen(false);
+    },
+    [sendAction]
+  );
+
+  const respondCallout = useCallback(
+    (calloutId: string, emote: CalloutEmote) => {
+      sendAction({ type: "CALLOUT_EMOTE", calloutId, emote });
+    },
+    [sendAction]
+  );
 
   // Connect to Colyseus CrowdHuntRoom
   useEffect(() => {
@@ -400,16 +444,20 @@ export function CrowdHuntOverlay({
                   { id, x: ev.x, y: ev.y, tone: "capture", createdAt: performance.now() },
                 ]);
                 const bonusMs = ev.timeBonusMs ?? 0;
+                const heartPart = ev.heartRestored ? " & +1♥" : "";
                 if (bonusMs > 0) {
                   setTimeBonus({ id, ms: bonusMs });
                   if (bonusTimerRef.current) clearTimeout(bonusTimerRef.current);
                   bonusTimerRef.current = setTimeout(() => setTimeBonus(null), 2_800);
                   showNotice(
-                    `${ev.seekerName} jailed ${ev.hiderName}! +${Math.round(bonusMs / 1000)}s hunt time!`,
+                    `${ev.seekerName} jailed ${ev.hiderName}! +${Math.round(bonusMs / 1000)}s${heartPart} bonus!`,
                     "good"
                   );
                 } else {
-                  showNotice(`${ev.seekerName} jailed ${ev.hiderName}!`, "good");
+                  showNotice(
+                    `${ev.seekerName} jailed ${ev.hiderName}!${ev.heartRestored ? " +1♥!" : ""}`,
+                    "good"
+                  );
                 }
               } else if (ev.type === "TASK_COMPLETED") {
                 if (ev.taskId) {
@@ -419,7 +467,11 @@ export function CrowdHuntOverlay({
                     "good"
                   );
                 } else {
-                  showNotice(`A Hider finished a task · Team ${ev.tasksCompleted}/${ev.tasksTotal}`, "info");
+                  soundEngine.playTurnChime();
+                  showNotice(
+                    `🔔 Task finished in ${ev.roomName ?? "a room"}! (${ev.tasksCompleted}/${ev.tasksTotal})`,
+                    "info"
+                  );
                 }
               } else if (ev.type === "FALSE_ARREST") {
                 soundEngine.playWrongArrest();
@@ -428,10 +480,34 @@ export function CrowdHuntOverlay({
                   ...prev.slice(-6),
                   { id, x: ev.x, y: ev.y, tone: "miss", createdAt: performance.now() },
                 ]);
+                const heartsLeft = ev.seekerHeartsRemaining ?? ev.strikesRemaining;
                 showNotice(
-                  `${ev.seekerName} grabbed an innocent guest! (${ev.strikesRemaining} Strikes left)`,
+                  `${ev.seekerName} grabbed an innocent guest! (${heartsLeft}♥ left · Cleared ✓)`,
                   "warn"
                 );
+              } else if (ev.type === "CALLOUT_TRIGGERED") {
+                soundEngine.playUnoCall();
+                const meta = CALLOUT_EMOTE_META[ev.emote];
+                showNotice(
+                  `📣 ${ev.seekerName} called Café Callout: ${meta.emoji} ${meta.label}!`,
+                  "info"
+                );
+              } else if (ev.type === "CALLOUT_WRONG") {
+                soundEngine.playWrongArrest();
+              } else if (ev.type === "SEEKER_ELIMINATED") {
+                soundEngine.playDefeat();
+                showNotice(
+                  `💔 ${ev.seekerName} ran out of Hearts and is Off-Duty! (${ev.remainingSeekers} Seeker${ev.remainingSeekers === 1 ? "" : "s"} left)`,
+                  "warn"
+                );
+              } else if (ev.type === "ROOM_CLUE") {
+                if (ev.clue.kind === "last_call") {
+                  soundEngine.playTurnChime();
+                  showNotice(`⏰ Last Call: movement spotted in ${ev.clue.roomName}!`, "warn");
+                } else if (ev.clue.kind === "camp") {
+                  soundEngine.playEmotePop();
+                  showNotice(`💤 Restless fidgeting spotted in ${ev.clue.roomName}!`, "info");
+                }
               } else if (ev.type === "ROUND_ENDED") {
                 const roleNow = payload.privateState?.myRole;
                 if (!payload.isSpectator && roleNow) {
@@ -658,6 +734,40 @@ export function CrowdHuntOverlay({
       if (!e.repeat && (e.code === "Space" || e.code === "KeyE")) {
         e.preventDefault();
         mainAction();
+        return;
+      }
+      if (!e.repeat && e.code === "KeyQ" && canCallout) {
+        e.preventDefault();
+        setCalloutPickerOpen((v) => !v);
+        return;
+      }
+      if (!e.repeat && e.code === "Escape" && calloutPickerOpen) {
+        e.preventDefault();
+        setCalloutPickerOpen(false);
+        return;
+      }
+      if (!e.repeat && ["Digit1", "Digit2", "Digit3", "Digit4"].includes(e.code)) {
+        const idx = Number(e.code.slice(5)) - 1;
+        if (calloutPickerOpen && canCallout) {
+          const picked = CALLOUT_EMOTES[idx];
+          if (picked) {
+            e.preventDefault();
+            triggerCallout(picked);
+          }
+          return;
+        }
+        if (
+          activeCalloutPrompt &&
+          activeCalloutPrompt.respondedEmote === null &&
+          publicState &&
+          publicState.elapsedMs <= activeCalloutPrompt.windowEndsAtMs
+        ) {
+          const picked = activeCalloutPrompt.buttonOrder[idx];
+          if (picked) {
+            e.preventDefault();
+            respondCallout(activeCalloutPrompt.calloutId, picked);
+          }
+        }
       }
     };
 
@@ -691,7 +801,17 @@ export function CrowdHuntOverlay({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [flushMovement, canControl, mainAction]);
+  }, [
+    flushMovement,
+    canControl,
+    mainAction,
+    canCallout,
+    calloutPickerOpen,
+    triggerCallout,
+    activeCalloutPrompt,
+    publicState,
+    respondCallout,
+  ]);
 
   // Periodic sync while holding sprint button on touch
   useEffect(() => {
@@ -752,8 +872,8 @@ export function CrowdHuntOverlay({
   }, [controllerMode]);
 
   const venueMap = useMemo(
-    () => (publicState ? getCrowdVenue(publicState.venueId) : null),
-    [publicState?.venueId]
+    () => (publicState ? getCrowdVenue(publicState.venueId, publicState.mapTier) : null),
+    [publicState?.venueId, publicState?.mapTier]
   );
 
   const myActor = useMemo(() => {
@@ -868,10 +988,173 @@ export function CrowdHuntOverlay({
   const nextPosture = POSTURE_CYCLE[(postureIdx + 1) % POSTURE_CYCLE.length]!;
   const cooldownMs = privateState?.myCaptureCooldownMs ?? 0;
 
+  const calloutPadAction: MobilePadAction = {
+    id: "callout",
+    label:
+      myCalloutCooldownMs > 0
+        ? `${Math.ceil(myCalloutCooldownMs / 1000)}s`
+        : "Callout",
+    ariaLabel:
+      myCalloutCooldownMs > 0
+        ? `Café Callout ready in ${Math.ceil(myCalloutCooldownMs / 1000)} seconds`
+        : "Trigger Café Callout emote freeze test",
+    keyShortcut: "Q",
+    icon: <Megaphone />,
+    tone: "amber",
+    active: calloutPickerOpen,
+    pulse: canCallout && !calloutPickerOpen && publicState.phase === "HUNTING",
+    disabled: !canCallout,
+    progress:
+      myCalloutCooldownMs > 0
+        ? 1 - Math.min(1, myCalloutCooldownMs / CROWD_CALLOUT_COOLDOWN_MS)
+        : undefined,
+    onPress: () => setCalloutPickerOpen((v) => !v),
+  };
+
+  // Reusable Hider Shuffled 4-Emote Callout Reaction Card (works on Desktop, Mobile & AirConsole TV Controller!)
+  const renderHiderCalloutPrompt = (compact = false) => {
+    if (!activeCalloutPrompt || publicState.phase !== "HUNTING") return null;
+    const targetMeta = CALLOUT_EMOTE_META[activeCalloutPrompt.targetEmote];
+    const remMs = Math.max(0, activeCalloutPrompt.windowEndsAtMs - publicState.elapsedMs);
+    const ratio = Math.max(0, Math.min(1, remMs / CROWD_CALLOUT_WINDOW_MS));
+    const answered = activeCalloutPrompt.respondedEmote !== null;
+    const timedOut = !answered && remMs <= 0;
+
+    return (
+      <div
+        role="alert"
+        className={`rounded-2xl border-2 shadow-2xl backdrop-blur-md ${
+          answered
+            ? activeCalloutPrompt.wasWrong
+              ? "border-rose-400 bg-rose-950/95 text-white"
+              : "border-emerald-400 bg-emerald-950/95 text-white"
+            : timedOut
+              ? "border-amberwarm-400 bg-espresso/95 text-amberwarm-100"
+              : "border-amberwarm-300 bg-[#1B2F42]/95 text-white"
+        } ${compact ? "p-2.5" : "p-3"}`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-amberwarm-300">
+            <Megaphone className="h-3.5 w-3.5 shrink-0" />
+            {answered
+              ? activeCalloutPrompt.wasWrong
+                ? "💦 WRONG EMOTE — RUN!"
+                : "✓ BLENDED IN! HOLD STILL"
+              : timedOut
+                ? "⏱ CALLOUT WINDOW CLOSED"
+                : `CAFÉ CALLOUT · MATCH: ${targetMeta.emoji} ${targetMeta.label.toUpperCase()}!`}
+          </span>
+          {!answered && !timedOut && (
+            <span className="shrink-0 font-mono text-xs font-black text-amberwarm-200">
+              {(remMs / 1000).toFixed(1)}s
+            </span>
+          )}
+        </div>
+
+        {!answered && !timedOut && (
+          <>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+              <div
+                className="h-full rounded-full bg-amberwarm-400 transition-all duration-75"
+                style={{ width: `${Math.round(ratio * 100)}%` }}
+              />
+            </div>
+            <div className="mt-2 grid grid-cols-4 gap-1.5">
+              {activeCalloutPrompt.buttonOrder.map((em, idx) => {
+                const meta = CALLOUT_EMOTE_META[em];
+                return (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => respondCallout(activeCalloutPrompt.calloutId, em)}
+                    className="flex flex-col items-center justify-center rounded-xl border-2 border-amberwarm-300/60 bg-white/10 px-1.5 py-2 text-center font-display text-xs font-black text-white shadow transition hover:bg-amberwarm-400 hover:text-espresso active:scale-95"
+                  >
+                    <span className="text-xl leading-none">{meta.emoji}</span>
+                    <span className="mt-1 text-[10.5px] leading-tight">
+                      {meta.label}
+                    </span>
+                    <span className="hidden text-[9px] font-mono opacity-65 sm:inline">
+                      [{idx + 1}]
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  // Reusable Seeker 4-Emote Callout Picker Popover
+  const renderSeekerCalloutPicker = () => {
+    if (!calloutPickerOpen || !canCallout) return null;
+    return (
+      <div
+        role="dialog"
+        aria-label="Choose Café Callout emote"
+        className="rounded-2xl border-2 border-amberwarm-300 bg-[#1B2F42]/95 p-2.5 text-white shadow-2xl backdrop-blur-md"
+      >
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-amberwarm-300">
+            <Megaphone className="h-3.5 w-3.5" /> Café Callout · Freeze NPCs (6.5 tiles)
+          </span>
+          <button
+            type="button"
+            aria-label="Close Callout picker"
+            onClick={() => setCalloutPickerOpen(false)}
+            className="rounded-lg p-1 text-oat-200 hover:bg-white/15"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <div className="grid grid-cols-4 gap-1.5">
+          {CALLOUT_EMOTES.map((em, idx) => {
+            const meta = CALLOUT_EMOTE_META[em];
+            return (
+              <button
+                key={em}
+                type="button"
+                onClick={() => triggerCallout(em)}
+                className="flex flex-col items-center justify-center rounded-xl border border-amberwarm-300/50 bg-white/10 px-2 py-2 text-center font-display text-xs font-black text-white transition hover:bg-amberwarm-400 hover:text-espresso active:scale-95"
+              >
+                <span className="text-xl leading-none">{meta.emoji}</span>
+                <span className="mt-1 text-[10.5px] leading-tight">{meta.label}</span>
+                <span className="hidden text-[9px] font-mono opacity-65 sm:inline">
+                  [{idx + 1}]
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  const seekerRows = publicState.scoreboard.filter((r) => r.role === "seeker");
+  const activeSeekersCount = seekerRows.filter((r) => !r.eliminated).length;
+
   let padMain: MobilePadAction;
   let padSkills: MobilePadAction[];
   let padStatus: React.ReactNode;
-  if (myRole === "seeker") {
+  if (myRole === "seeker" && myEliminated) {
+    padMain = {
+      id: "watch-cam",
+      label: "Full Map",
+      ariaLabel: "Watching full map while Off-Duty",
+      icon: <Eye />,
+      tone: "ocean",
+      disabled: true,
+      onPress: () => {},
+    };
+    padSkills = [chatPadAction];
+    padStatus = (
+      <div className="crowd-pad-status">
+        <b>💔 Off-Duty</b>
+        <span>{activeSeekersCount} Seeker{activeSeekersCount === 1 ? "" : "s"} left</span>
+      </div>
+    );
+  } else if (myRole === "seeker") {
     const ready = canCapture && taskInfo.targetInRange;
     padMain = {
       id: "capture",
@@ -891,11 +1174,11 @@ export function CrowdHuntOverlay({
       progress: cooldownMs > 0 ? 1 - Math.min(1, cooldownMs / CAPTURE_COOLDOWN_MAX_MS) : undefined,
       onPress: mainAction,
     };
-    padSkills = [sprintPadAction, chatPadAction];
+    padSkills = [calloutPadAction, sprintPadAction, chatPadAction];
     padStatus = (
       <div className="crowd-pad-status" data-tone={ready ? "hot" : undefined}>
         <b>{ready ? "Target in range!" : "Seeker"}</b>
-        <span>Strikes {publicState.strikesRemaining}/{publicState.maxStrikes}</span>
+        <span>♥ {myHearts}/{myMaxHearts}</span>
       </div>
     );
   } else if (myJailed) {
@@ -992,9 +1275,12 @@ export function CrowdHuntOverlay({
           : publicState.lastRoundSummary.reason === "tasks_completed"
             ? "All Tasks Complete — Hiders Win!"
             : publicState.lastRoundSummary.reason === "out_of_strikes"
-              ? "Out of Strikes — Hiders Win!"
+              ? "All Seekers Out of Hearts — Hiders Win!"
               : "Time's Up — Hiders Win!";
       ctrlStatusTone = "success";
+    } else if (myRole === "seeker" && myEliminated) {
+      ctrlStatusText = `OFF-DUTY 💔 · Watch the TV (${activeSeekersCount} Seeker${activeSeekersCount === 1 ? "" : "s"} left)`;
+      ctrlStatusTone = "waiting";
     } else if (myRole === "seeker") {
       if (publicState.phase === "HEAD_START") {
         ctrlStatusText = "Guard Gate Locked · Scan the crowd on the TV!";
@@ -1002,16 +1288,20 @@ export function CrowdHuntOverlay({
       } else if (seekerReady) {
         ctrlStatusText = "TARGET IN RANGE — PRESS CAPTURE NOW!";
         ctrlStatusTone = "urgent";
-      } else if (publicState.strikesRemaining <= 1) {
-        ctrlStatusText = "FINAL STRIKE! Only capture real players!";
+      } else if (myHearts <= 1) {
+        ctrlStatusText = "FINAL HEART! Only capture real players!";
         ctrlStatusTone = "urgent";
       } else {
-        ctrlStatusText = "SEEKER · Eyes on the TV — Spot the real players!";
+        ctrlStatusText = "SEEKER · Eyes on the TV — Spot fakes or trigger Callout!";
         ctrlStatusTone = "active";
       }
     } else if (myJailed) {
       ctrlStatusText = "JAILED · Watch the TV & cheer for remaining hiders!";
       ctrlStatusTone = "waiting";
+    } else if (activeCalloutPrompt && activeCalloutPrompt.respondedEmote === null) {
+      const em = CALLOUT_EMOTE_META[activeCalloutPrompt.targetEmote];
+      ctrlStatusText = `CAFÉ CALLOUT! TAP ${em.emoji} ${em.label.toUpperCase()} OR RUN!`;
+      ctrlStatusTone = "urgent";
     } else if (taskSwitch && readyTask) {
       ctrlStatusText = "AT TASK SPOT — PRESS DO TASK NOW!";
       ctrlStatusTone = "success";
@@ -1040,7 +1330,9 @@ export function CrowdHuntOverlay({
 
     const ctrlPadSkills: MobilePadAction[] =
       myRole === "seeker"
-        ? [sprintPadAction]
+        ? myEliminated
+          ? []
+          : [calloutPadAction, sprintPadAction]
         : myJailed
           ? []
           : [
@@ -1126,7 +1418,7 @@ export function CrowdHuntOverlay({
                       : publicState.lastRoundSummary.reason === "tasks_completed"
                         ? "All Tasks Completed — Hiders Win!"
                         : publicState.lastRoundSummary.reason === "out_of_strikes"
-                          ? "Hiders Win · No Strikes Left"
+                          ? "All Seekers Out of Hearts — Hiders Win!"
                           : "Time's Up · Hiders Win!"}
                   </h2>
                 </div>
@@ -1142,7 +1434,13 @@ export function CrowdHuntOverlay({
                     >
                       <span className="truncate">{row.displayName}</span>
                       <span className="shrink-0 text-[10.5px] uppercase tracking-wider text-oat-300">
-                        {row.role === "seeker" ? "Seeker" : row.jailed ? "Jailed" : "Escaped"}
+                        {row.role === "seeker"
+                          ? row.eliminated
+                            ? "Off-Duty 💔"
+                            : `Seeker ♥${row.hearts}`
+                          : row.jailed
+                            ? "Jailed"
+                            : "Escaped"}
                       </span>
                       <span className="shrink-0 font-mono font-black text-amberwarm-300">
                         {row.score} pts
@@ -1150,6 +1448,36 @@ export function CrowdHuntOverlay({
                     </li>
                   ))}
                 </ul>
+              </div>
+            ) : myRole === "seeker" && myEliminated ? (
+              /* ================= OFF-DUTY SEEKER CARD ================= */
+              <div className="my-auto flex flex-col gap-3">
+                <TvWatchBanner
+                  title="Off-Duty! Out of Hearts 💔"
+                  subtitle="You ran out of Hearts — watch the TV and cheer on surviving Seekers!"
+                  action={
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                      <div className="rounded-xl bg-black/30 px-2 py-1.5">
+                        <div className="text-[9.5px] font-bold uppercase text-oat-300">Seekers</div>
+                        <div className="font-mono text-sm font-black text-amberwarm-300">
+                          {activeSeekersCount}/{seekerRows.length}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-black/30 px-2 py-1.5">
+                        <div className="text-[9.5px] font-bold uppercase text-oat-300">Free</div>
+                        <div className="font-mono text-sm font-black text-white">
+                          {Math.max(0, publicState.hidersTotal - publicState.hidersJailed)}/{publicState.hidersTotal}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-black/30 px-2 py-1.5">
+                        <div className="text-[9.5px] font-bold uppercase text-oat-300">Tasks</div>
+                        <div className="font-mono text-sm font-black text-sky-300">
+                          {teamTasksCompleted}/{teamTasksTotal}
+                        </div>
+                      </div>
+                    </div>
+                  }
+                />
               </div>
             ) : myRole === "seeker" ? (
               /* ================= SEEKER CONTROLLER CARD ================= */
@@ -1161,7 +1489,7 @@ export function CrowdHuntOverlay({
                         <ShieldAlert className="h-3 w-3" /> Seeker
                       </span>
                       <h2 className="mt-1.5 font-display text-lg font-bold leading-snug text-white">
-                        Eyes on the TV! Spot the real players blending in
+                        Eyes on the TV! Spot fakes or trigger Callout
                       </h2>
                     </div>
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-black/35 px-2 py-1 text-[10.5px] font-extrabold text-oat-200">
@@ -1170,25 +1498,25 @@ export function CrowdHuntOverlay({
                     </span>
                   </div>
 
-                  {/* Strikes & Captures Grid */}
+                  {/* Personal Hearts & Captures Grid */}
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <div
                       className={`rounded-xl border px-3 py-2 ${
-                        publicState.strikesRemaining <= 2
+                        myHearts <= 2
                           ? "animate-pulse border-rose-400 bg-rose-700/50"
                           : "border-white/15 bg-black/30"
                       }`}
                     >
                       <div className="text-[10px] font-black uppercase tracking-wider text-oat-300">
-                        Strikes Left
+                        Your Hearts
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-1">
-                        {Array.from({ length: publicState.maxStrikes }, (_, i) => {
-                          const alive = i < publicState.strikesRemaining;
+                        {Array.from({ length: myMaxHearts }, (_, i) => {
+                          const alive = i < myHearts;
                           return (
                             <Heart
                               key={i}
-                              className={`h-4 w-4 ${
+                              className={`h-3.5 w-3.5 ${
                                 alive
                                   ? "fill-rose-400 text-rose-300"
                                   : "fill-transparent text-white/20"
@@ -1197,7 +1525,7 @@ export function CrowdHuntOverlay({
                           );
                         })}
                         <span className="ml-1 font-mono text-xs font-black text-white">
-                          {publicState.strikesRemaining}/{publicState.maxStrikes}
+                          {myHearts}/{myMaxHearts}
                         </span>
                       </div>
                     </div>
@@ -1219,6 +1547,39 @@ export function CrowdHuntOverlay({
                       </div>
                     </div>
                   </div>
+
+                  {/* Quick 1-Tap Café Callout Strip on TV Phone Controller */}
+                  {publicState.phase === "HUNTING" && (
+                    <div className="mt-2.5 rounded-xl border border-amberwarm-300/35 bg-black/30 p-2">
+                      <div className="mb-1.5 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-amberwarm-200">
+                        <span className="inline-flex items-center gap-1">
+                          <Megaphone className="h-3 w-3" /> Café Callout (Freezes NPCs 6.5t)
+                        </span>
+                        <span>
+                          {myCalloutCooldownMs > 0
+                            ? `${Math.ceil(myCalloutCooldownMs / 1000)}s`
+                            : "READY"}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {CALLOUT_EMOTES.map((em) => {
+                          const meta = CALLOUT_EMOTE_META[em];
+                          return (
+                            <button
+                              key={em}
+                              type="button"
+                              disabled={!canCallout}
+                              onClick={() => triggerCallout(em)}
+                              className="flex flex-col items-center justify-center rounded-xl border border-amberwarm-300/40 bg-white/10 py-1.5 text-center font-display text-[10.5px] font-black text-white transition hover:bg-amberwarm-400 hover:text-espresso active:scale-95 disabled:opacity-40"
+                            >
+                              <span className="text-base leading-none">{meta.emoji}</span>
+                              <span className="mt-0.5">{meta.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Live TARGET IN RANGE Banner */}
@@ -1285,8 +1646,10 @@ export function CrowdHuntOverlay({
                 />
               </div>
             ) : (
-              /* ================= FREE HIDER: SECRET IDENTITY + LIVE TASK COMPASS ================= */
+              /* ================= FREE HIDER: CALLOUT PROMPT + SECRET IDENTITY + LIVE TASK COMPASS ================= */
               <div className="flex flex-col gap-2">
+                {renderHiderCalloutPrompt(true)}
+
                 {/* 1. Anti-Peek Secret Disguise Card */}
                 <HoldToPeekCard
                   label="Hold to Peek Your Disguise"
@@ -1442,8 +1805,15 @@ export function CrowdHuntOverlay({
             )}
           </div>
 
+          {/* Floating Seeker Callout Picker in AirConsole Controller Mode (e.g. when tapping Pad skill) */}
+          {calloutPickerOpen && canCallout && (
+            <div className="px-3 pb-1.5">
+              {renderSeekerCalloutPicker()}
+            </div>
+          )}
+
           {/* Always-Live AirConsole Gamepad (Portrait Game Boy Deck / Landscape MLBB Arc — NEVER desktop!) */}
-          {publicState.phase !== "ROUND_END" && (
+          {publicState.phase !== "ROUND_END" && !myEliminated && (
             <MobileGamePad
               forceMode={controllerPadMode}
               theme="slate"
@@ -1511,7 +1881,16 @@ export function CrowdHuntOverlay({
                 Crowd Hunt
               </span>
               <span className="crowd-venue">
-                R{publicState.roundNumber}/{publicState.totalRounds}<span> · {publicState.venueName}</span>
+                R{publicState.roundNumber}/{publicState.totalRounds}
+                <span>
+                  {" "}
+                  · {publicState.venueName}
+                  {publicState.mapTier === "grand"
+                    ? " (Grand)"
+                    : publicState.mapTier === "cozy"
+                      ? " (Cozy)"
+                      : ""}
+                </span>
               </span>
             </div>
           </div>
@@ -1545,34 +1924,103 @@ export function CrowdHuntOverlay({
             )}
           </div>
 
-          {/* 5 Shared Seeker Strikes */}
-          <div
-            data-tour="ch-strikes"
-            role="img"
-            aria-label={`Seekers have ${publicState.strikesRemaining} of ${publicState.maxStrikes} strikes left`}
-            title={`Seeker Strikes Left: ${publicState.strikesRemaining}/${publicState.maxStrikes}`}
-            className={`flex items-center gap-0.5 rounded-xl border px-2 py-1 short:px-1.5 short:py-0.5 ${
-              publicState.strikesRemaining <= 2
-                ? "animate-pulse border-rose-400/80 bg-rose-700/45"
-                : "border-white/15 bg-black/25"
-            }`}
-          >
-            <span className="mr-1 hidden text-[9.5px] font-extrabold uppercase tracking-wider text-oat-200 sm:inline">
-              Strikes
-            </span>
-            <span className="strike-count">Strikes {publicState.strikesRemaining}/{publicState.maxStrikes}</span>
-            {Array.from({ length: publicState.maxStrikes }, (_, i) => {
-              const alive = i < publicState.strikesRemaining;
-              return (
-                <Heart
-                  key={i}
-                  className={`h-3.5 w-3.5 short:h-3 short:w-3 ${
-                    alive ? "fill-rose-400 text-rose-300" : "fill-transparent text-white/25"
-                  }`}
-                />
-              );
-            })}
-          </div>
+          {/* Individual Seeker Hearts */}
+          {!tvMode && !isSpectator && myRole === "seeker" ? (
+            <div
+              data-tour="ch-strikes"
+              role="img"
+              aria-label={
+                myEliminated
+                  ? "You are Off-Duty with 0 hearts remaining"
+                  : `You have ${myHearts} of ${myMaxHearts} hearts left`
+              }
+              title={`Your Seeker Hearts: ${myHearts}/${myMaxHearts} (+1♥ on real capture)`}
+              className={`flex items-center gap-0.5 rounded-xl border px-2 py-1 short:px-1.5 short:py-0.5 ${
+                myEliminated || myHearts <= 2
+                  ? "animate-pulse border-rose-400/80 bg-rose-700/45"
+                  : "border-white/15 bg-black/25"
+              }`}
+            >
+              <span className="mr-1 hidden text-[9.5px] font-extrabold uppercase tracking-wider text-oat-200 sm:inline">
+                {myEliminated ? "Off-Duty" : "Hearts"}
+              </span>
+              <span className="strike-count">
+                {myEliminated ? "Off-Duty 💔" : `♥ ${myHearts}/${myMaxHearts}`}
+              </span>
+              {!myEliminated &&
+                Array.from({ length: myMaxHearts }, (_, i) => {
+                  const alive = i < myHearts;
+                  return (
+                    <Heart
+                      key={i}
+                      className={`h-3.5 w-3.5 short:h-3 short:w-3 ${
+                        alive ? "fill-rose-400 text-rose-300" : "fill-transparent text-white/25"
+                      }`}
+                    />
+                  );
+                })}
+            </div>
+          ) : seekerRows.length <= 1 ? (
+            <div
+              data-tour="ch-strikes"
+              role="img"
+              aria-label={`Seeker has ${publicState.strikesRemaining} of ${publicState.maxStrikes} hearts left`}
+              title={`Seeker Hearts Left: ${publicState.strikesRemaining}/${publicState.maxStrikes}`}
+              className={`flex items-center gap-0.5 rounded-xl border px-2 py-1 short:px-1.5 short:py-0.5 ${
+                publicState.strikesRemaining <= 2
+                  ? "animate-pulse border-rose-400/80 bg-rose-700/45"
+                  : "border-white/15 bg-black/25"
+              }`}
+            >
+              <span className="mr-1 hidden text-[9.5px] font-extrabold uppercase tracking-wider text-oat-200 sm:inline">
+                Hearts
+              </span>
+              <span className="strike-count">
+                ♥ {publicState.strikesRemaining}/{publicState.maxStrikes}
+              </span>
+              {Array.from({ length: Math.min(8, publicState.maxStrikes) }, (_, i) => {
+                const alive = i < publicState.strikesRemaining;
+                return (
+                  <Heart
+                    key={i}
+                    className={`h-3.5 w-3.5 short:h-3 short:w-3 ${
+                      alive ? "fill-rose-400 text-rose-300" : "fill-transparent text-white/25"
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          ) : (
+            <div
+              data-tour="ch-strikes"
+              title={seekerRows
+                .map((s) => `${s.displayName}: ${s.eliminated ? "Off-Duty" : `${s.hearts}/${s.maxHearts}♥`}`)
+                .join(" · ")}
+              className="flex items-center gap-1 rounded-xl border border-white/15 bg-black/25 px-2 py-1 text-[10.5px] font-extrabold text-oat-50 short:px-1.5 short:py-0.5"
+            >
+              <Heart className="h-3 w-3 fill-rose-400 text-rose-300" />
+              <span className="sm:hidden">
+                {activeSeekersCount}/{seekerRows.length} Seekers · {publicState.strikesRemaining}♥
+              </span>
+              <div className="hidden items-center gap-1.5 sm:flex">
+                {seekerRows.map((s) => (
+                  <span
+                    key={s.userId}
+                    className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] ${
+                      s.eliminated
+                        ? "bg-white/10 text-oat-300 line-through"
+                        : s.hearts <= 2
+                          ? "bg-rose-700/70 text-white"
+                          : "bg-white/10 text-oat-50"
+                    }`}
+                  >
+                    <span className="max-w-[60px] truncate">{s.displayName.split(" ")[0]}</span>
+                    <span>{s.eliminated ? "💔" : `♥${s.hearts}`}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Jailed Counter */}
           <div className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-black/25 px-2 py-1 text-[11px] font-extrabold text-oat-50 short:px-1.5 short:py-0.5 short:text-[10px]">
@@ -1664,14 +2112,39 @@ export function CrowdHuntOverlay({
 
       {/* ================= MAIN TOP-DOWN CROWD ARENA ================= */}
       <main className="crowd-arena relative flex min-h-0 flex-1 flex-col gap-2 bg-[#182938] p-2 sm:p-2.5 short:gap-1 short:p-1.5">
-        {!tvMode && canControl && (
-          <div className="crowd-role" data-role={myJailed ? "jailed" : myRole}>
-            <strong>{myJailed ? <Lock/> : myRole === "seeker" ? <ShieldAlert/> : <Coffee/>}
-              {myJailed ? "Jailed" : myRole === "seeker" ? "Seeker" : "Hider"}
+        {!tvMode && (canControl || (myRole === "seeker" && myEliminated)) && (
+          <div className="crowd-role" data-role={myEliminated ? "jailed" : myJailed ? "jailed" : myRole}>
+            <strong>
+              {myEliminated ? (
+                <Eye />
+              ) : myJailed ? (
+                <Lock />
+              ) : myRole === "seeker" ? (
+                <ShieldAlert />
+              ) : (
+                <Coffee />
+              )}
+              {myEliminated
+                ? "Off-Duty"
+                : myJailed
+                  ? "Jailed"
+                  : myRole === "seeker"
+                    ? "Seeker"
+                    : "Hider"}
             </strong>
-            <span>{myJailed ? "Watch until the next round"
-              : myRole === "seeker" ? publicState.phase === "HEAD_START" ? "Wait for the gate to open" : "Catch hiders. Spare the guests."
-              : blending ? "Blending in · Move to stop" : "Blend in with the guests"}</span>
+            <span>
+              {myEliminated
+                ? `Out of Hearts · Watching ${activeSeekersCount} surviving Seeker${activeSeekersCount === 1 ? "" : "s"}`
+                : myJailed
+                  ? "Watch until the next round"
+                  : myRole === "seeker"
+                    ? publicState.phase === "HEAD_START"
+                      ? "Wait for the gate to open"
+                      : "Press Q for Callout · Catch fakes · +1♥ per capture!"
+                    : blending
+                      ? "Blending in · Move to stop"
+                      : "Blend in with the guests"}
+            </span>
             {showTaskChip && (
               <span className="crowd-task-chip" data-ready={taskSwitch || undefined} title={taskInfo.nextTask?.label}>
                 <ListChecks aria-hidden="true" />
@@ -1691,7 +2164,7 @@ export function CrowdHuntOverlay({
             publicState={publicState}
             privateState={tvMode ? null : privateState}
             isSpectator={tvMode || isSpectator}
-            cameraMode={tvMode ? "overview" : cameraMode}
+            cameraMode={tvMode || myEliminated ? "overview" : cameraMode}
             bursts={bursts}
             localInputRef={localInputRef}
             localPoseRef={localPoseRef}
@@ -1699,6 +2172,18 @@ export function CrowdHuntOverlay({
             onClickCaptureTarget={!tvMode && canCapture ? actorId => sendAction({ type: "CAPTURE", targetActorId: actorId }) : undefined}
             onOutOfRange={() => showNotice("Move closer to that guest.", "info")}
           />
+          {/* Floating Hider Shuffled 4-Emote Callout Prompt (Normal Desktop & Mobile) */}
+          {!tvMode && !isSpectator && activeCalloutPrompt && publicState.phase === "HUNTING" && (
+            <div className="pointer-events-auto absolute bottom-3 left-1/2 z-30 w-[min(420px,calc(100%-16px))] -translate-x-1/2">
+              {renderHiderCalloutPrompt(false)}
+            </div>
+          )}
+          {/* Floating Seeker 4-Emote Callout Picker (Normal Desktop & Mobile) */}
+          {!tvMode && !isSpectator && calloutPickerOpen && canCallout && (
+            <div className="pointer-events-auto absolute bottom-3 left-1/2 z-30 w-[min(420px,calc(100%-16px))] -translate-x-1/2">
+              {renderSeekerCalloutPicker()}
+            </div>
+          )}
           <MatchCountdownOverlay
             isCountingDown={publicState.phase === "HEAD_START"}
             remainingMs={publicState.phaseRemainingMs}
@@ -1735,14 +2220,22 @@ export function CrowdHuntOverlay({
                 : publicState.lastRoundSummary.reason === "tasks_completed"
                   ? "All Tasks Completed — Hiders Win!"
                   : publicState.lastRoundSummary.reason === "out_of_strikes"
-                  ? "Hiders win • No strikes left"
+                  ? "Hiders win • All Seekers out of Hearts"
                   : "Time’s up • Hiders win"}</h2>
             </div>
             <ul aria-label="Round standings">
               {publicState.scoreboard.map(row => (
                 <li key={row.userId} data-me={row.userId === myUserId}>
                   <span title={row.displayName}>{row.displayName}</span>
-                  <small>{row.role === "seeker" ? "Seeker" : row.jailed ? "Jailed" : "Escaped"}</small>
+                  <small>
+                    {row.role === "seeker"
+                      ? row.eliminated
+                        ? "Off-Duty 💔"
+                        : `Seeker ♥${row.hearts}`
+                      : row.jailed
+                        ? "Jailed"
+                        : "Escaped"}
+                  </small>
                   <b>{row.score} pts</b>
                 </li>
               ))}
@@ -1773,10 +2266,10 @@ export function CrowdHuntOverlay({
                 </div>
                 <div className="text-[10px] font-semibold text-espresso-muted">
                   {myRole === "seeker"
-                    ? "Space or click guest to Capture · Shift to Sprint"
+                    ? "Space or click guest to Capture · Q for Callout · Shift to Sprint"
                     : myJailed
                       ? "Stroll inside Jail or switch Watch Cam!"
-                      : "E to Blend / Do Task · Shift to Sprint"}
+                      : "E to Blend / Do Task · Shift to Sprint · 1–4 for Callout"}
                 </div>
               </div>
 
@@ -1832,21 +2325,41 @@ export function CrowdHuntOverlay({
                 )}
 
                 {myRole === "seeker" ? (
-                  <button
-                    type="button"
-                    disabled={
-                      publicState.phase !== "HUNTING" || privateState.myCaptureCooldownMs > 0
-                    }
-                    onClick={mainAction} aria-keyshortcuts="Space E"
-                    className="inline-flex items-center gap-1.5 rounded-2xl bg-terracotta-500 px-4 py-3 font-display text-sm font-black text-white shadow-md transition hover:bg-terracotta-700 active:scale-95 disabled:opacity-45 short:px-3 short:py-2 short:text-xs"
-                  >
-                    <Search className="h-4 w-4" />
-                    {publicState.phase === "HEAD_START"
-                      ? `Wait ${formatSec(publicState.phaseRemainingMs)}`
-                      : privateState.myCaptureCooldownMs > 0
-                        ? "Recovering"
-                        : "Capture"}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!canCallout}
+                      onClick={() => setCalloutPickerOpen((v) => !v)}
+                      aria-keyshortcuts="Q"
+                      aria-expanded={calloutPickerOpen}
+                      title="Café Callout (Q) — Freeze NPCs within 6.5 tiles and force Hiders to match your emote!"
+                      className={`inline-flex items-center gap-1.5 rounded-2xl border-2 px-3.5 py-2.5 font-display text-sm font-black shadow-md transition active:scale-95 disabled:opacity-45 short:px-2.5 short:py-2 short:text-xs ${
+                        calloutPickerOpen
+                          ? "border-amberwarm-600 bg-amberwarm-400 text-espresso"
+                          : "border-amberwarm-400 bg-espresso text-amberwarm-200 hover:brightness-110"
+                      }`}
+                    >
+                      <Megaphone className="h-4 w-4" />
+                      {myCalloutCooldownMs > 0
+                        ? `${Math.ceil(myCalloutCooldownMs / 1000)}s`
+                        : "Callout (Q)"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        publicState.phase !== "HUNTING" || privateState.myCaptureCooldownMs > 0
+                      }
+                      onClick={mainAction} aria-keyshortcuts="Space E"
+                      className="inline-flex items-center gap-1.5 rounded-2xl bg-terracotta-500 px-4 py-3 font-display text-sm font-black text-white shadow-md transition hover:bg-terracotta-700 active:scale-95 disabled:opacity-45 short:px-3 short:py-2 short:text-xs"
+                    >
+                      <Search className="h-4 w-4" />
+                      {publicState.phase === "HEAD_START"
+                        ? `Wait ${formatSec(publicState.phaseRemainingMs)}`
+                        : privateState.myCaptureCooldownMs > 0
+                          ? "Recovering"
+                          : "Capture"}
+                    </button>
+                  </div>
                 ) : myJailed ? (
                   <div className="flex items-center gap-1.5">
                     <button

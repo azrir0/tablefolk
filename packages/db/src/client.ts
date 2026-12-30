@@ -502,10 +502,10 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
       title: "Crowd Hunt",
       tagline: "Top-down hide & seek in bustling NPC rooms — blend in or put fakes in Jail!",
       description:
-        "Hide in plain sight across 4 multi-room partitioned venues packed with 34–38 lively NPCs! Every round assigns random shared guest disguises across 3 rotating rounds (1 Seeker for 2–5p, 2 Seekers for 6–8p). Hiders blend in by sitting, sipping, browsing, and strolling; Seekers patrol with 5 shared Strikes and send caught players straight to Jail!",
+        "Hide in plain sight across 4 multi-room partitioned venues packed with 18–38 lively NPCs! Scales smoothly from 2 to 16 players (1–4 Seekers with individual Hearts) across 3 rotating rounds. Seekers trigger Café Callout to freeze nearby NPCs and force Hiders to match the emote, earn +1 Heart and +20s per real capture, and read room-level task & Last Call clues!",
       category: "Hide & Seek Party",
       minPlayers: 2,
-      maxPlayers: 8,
+      maxPlayers: 16,
       estimatedMinutes: 6,
       difficulty: "Easy",
       coverTheme: "from-sky-200 via-teal-100 to-amber-100",

@@ -127,7 +127,7 @@ export function TvScreenExperience() {
   const searchParams = useSearchParams();
   const initialCode = searchParams.get("code")?.trim().toUpperCase() || "";
   const initialRoomId = searchParams.get("room")?.trim() || "";
-  const initialTableId = searchParams.get("table")?.trim() || "table_large_1";
+  const initialTableId = searchParams.get("table")?.trim() || "table_party_16";
 
   const [session, setSession] = useState<TvSessionDTO | null>(null);
   const [tvUserId, setTvUserId] = useState<string>("tv_display");
@@ -269,7 +269,7 @@ export function TvScreenExperience() {
           cafeRoomRef.current = null;
         }
 
-        const tvTableId = opts.tableId || "table_large_1";
+        const tvTableId = opts.tableId || "table_party_16";
         targetTableIdRef.current = tvTableId;
 
         let tvSess: TvSessionDTO;
@@ -629,7 +629,7 @@ export function TvScreenExperience() {
           <AudioControlsPopover compact />
           <button
             type="button"
-            onClick={() => void bootTvSession({ forceNew: true, tableId: "table_large_1" })}
+            onClick={() => void bootTvSession({ forceNew: true, tableId: "table_party_16" })}
             title="Start a fresh Living Room TV code"
             className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-extrabold text-oat-100 hover:bg-white/15"
           >
@@ -884,25 +884,36 @@ export function TvScreenExperience() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div
+                  className={`grid gap-2.5 ${
+                    maxForGame > 8
+                      ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-4"
+                      : "grid-cols-2 sm:grid-cols-4"
+                  }`}
+                >
                   {(table?.seats ?? []).slice(0, maxForGame).map((seat) => {
                     const occupied = seat.status !== "AVAILABLE";
                     const isHost =
                       occupied && !seat.isBot && seat.occupantUserId === table?.hostUserId;
+                    const compactSeat = maxForGame > 8;
 
                     if (!occupied) {
                       return (
                         <div
                           key={seat.seatIndex}
-                          className="flex min-h-[126px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-white/15 bg-white/[0.03] p-3 text-center"
+                          className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-white/15 bg-white/[0.03] text-center ${
+                            compactSeat ? "min-h-[82px] p-2" : "min-h-[126px] p-3"
+                          }`}
                         >
-                          <Smartphone className="h-6 w-6 text-white/25" />
-                          <span className="mt-1.5 text-xs font-bold text-white/40">
+                          <Smartphone className={compactSeat ? "h-4 w-4 text-white/25" : "h-6 w-6 text-white/25"} />
+                          <span className="mt-1 text-xs font-bold text-white/40">
                             Seat {seat.seatIndex + 1}
                           </span>
-                          <span className="text-[10px] font-semibold text-white/30">
-                            Scan QR to sit
-                          </span>
+                          {!compactSeat && (
+                            <span className="text-[10px] font-semibold text-white/30">
+                              Scan QR to sit
+                            </span>
+                          )}
                         </div>
                       );
                     }
@@ -910,7 +921,9 @@ export function TvScreenExperience() {
                     return (
                       <div
                         key={seat.seatIndex}
-                        className={`tv-seat-pop relative flex min-h-[126px] flex-col items-center justify-center rounded-2xl border-2 p-3 text-center shadow-lg ${
+                        className={`tv-seat-pop relative flex flex-col items-center justify-center rounded-2xl border-2 text-center shadow-lg ${
+                          compactSeat ? "min-h-[82px] p-2" : "min-h-[126px] p-3"
+                        } ${
                           seat.isBot
                             ? "border-amberwarm-400/50 bg-amberwarm-400/10"
                             : "border-sage-300/60 bg-sage-500/20"
@@ -928,20 +941,30 @@ export function TvScreenExperience() {
                         )}
 
                         {seat.isBot ? (
-                          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-amberwarm-400/25 text-amberwarm-400 ring-2 ring-amberwarm-400/40">
-                            <Bot className="h-9 w-9" />
+                          <div
+                            className={`flex items-center justify-center rounded-full bg-amberwarm-400/25 text-amberwarm-400 ring-2 ring-amberwarm-400/40 ${
+                              compactSeat ? "h-10 w-10" : "h-16 w-16"
+                            }`}
+                          >
+                            <Bot className={compactSeat ? "h-6 w-6" : "h-9 w-9"} />
                           </div>
                         ) : (
-                          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-oat-100 ring-2 ring-sage-300">
-                            <AvatarSvg config={seat.avatarConfig} size={58} />
+                          <div
+                            className={`flex items-center justify-center rounded-full bg-oat-100 ring-2 ring-sage-300 ${
+                              compactSeat ? "h-10 w-10" : "h-16 w-16"
+                            }`}
+                          >
+                            <AvatarSvg config={seat.avatarConfig} size={compactSeat ? 36 : 58} />
                           </div>
                         )}
-                        <div className="mt-2 w-full truncate font-display text-sm font-bold text-white">
+                        <div className="mt-1.5 w-full truncate font-display text-xs font-bold text-white sm:text-sm">
                           {seat.occupantName || `Player ${seat.seatIndex + 1}`}
                         </div>
-                        <div className="text-[10px] font-bold text-oat-300">
-                          {seat.isBot ? "Café Bot" : seat.isReady ? "Ready on Phone" : "Choosing..."}
-                        </div>
+                        {!compactSeat && (
+                          <div className="text-[10px] font-bold text-oat-300">
+                            {seat.isBot ? "Café Bot" : seat.isReady ? "Ready on Phone" : "Choosing..."}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

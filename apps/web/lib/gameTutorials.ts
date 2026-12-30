@@ -3409,14 +3409,14 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     accentBg: "from-sky-100/90 via-teal-50 to-amber-100/80",
     accentBorder: "border-[#264E68]/45",
     atAGlance: {
-      players: "2–8 Players (1–2 Seekers)",
-      duration: "5–7 min",
+      players: "2–16 Players (1–4 Seekers)",
+      duration: "5–8 min",
       category: "Hide & Seek Party",
       difficulty: "Easy",
       winGoal:
-        "Across 3 rotating rounds and venues, blend into 35+ NPCs and finish 3 secret room tasks (or outlast the clock) as a Hider — or patrol as a Seeker with 5 shared Strikes and +20s per real capture to jail every Hider!",
+        "Across 3 rotating rounds and venues, blend into 18–38 NPCs and finish 3 secret room tasks (or outlast the clock) as a Hider — or patrol as a Seeker with Café Callout and 6–7 personal Hearts to jail every Hider!",
       signatureTwist:
-        "4 multi-room partitioned venues, shared NPC disguises, 3 private Hider room tasks with anti-camp tells, +20s Seeker capture bonuses, 5 shared Strikes, and locked Jail cells with Spectator Cam!",
+        "Scales 2–16 players (1–4 Seekers with individual Hearts), Café Callout emote freeze test, permanent ✓ Cleared innocent NPCs, room-level Task & Final 30s Last Call clues, sprint dust trails, and locked Jail cells!",
     },
     turnSteps: [
       {
@@ -3425,44 +3425,44 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
         icon: "game-masque",
         accent: "sage",
         summary:
-          "Hiders spawn scattered across rooms sharing random guest outfits with **34–38 NPCs** and get **7 seconds** to blend in while Seekers wait in the Guard Post!",
+          "Hiders spawn scattered across rooms sharing random guest outfits with **18–38 NPCs** and get **7 seconds** to blend in while **1–4 Seekers** wait in the Guard Post!",
       },
       {
         step: 2,
-        title: "Blend In, Do Tasks, or Patrol",
+        title: "Blend In, Callout & Room Clues",
         icon: "game-crowd",
         accent: "amber",
         summary:
-          "**Hiders** walk at NPC speed and press **E** to *Sit*, *Sip*, *Browse*, or *Wave* — finishing **3 secret room tasks** (2.4s each) wins early if every free Hider completes theirs! **Seekers** watch behavior and press **Space** (or click) to Capture!",
+          "**Hiders** walk at NPC speed and hold **E** for **4s** on **3 secret room tasks** (finishing one rings a room-level clue!). **Seekers** press **Q** for **Café Callout** — freezing nearby NPCs to emote while Hiders inside the ring have **2.2s** to match the shuffled emote or bolt!",
       },
       {
         step: 3,
-        title: "5 Strikes, Jail & +20s Bonus",
+        title: "Personal Hearts, ✓ Cleared & Jail",
         icon: "bp-heart",
         accent: "terracotta",
         summary:
-          "Caught Hiders warp to the **Jail Cell** and grant Seekers **+20s** of bonus hunt time! Grabbing an innocent NPC burns **1 of 5 shared Strikes** (no bonus) — hit 0 and Hiders win immediately!",
+          "Caught Hiders warp to **Jail** and reward that Seeker **+20s** and **+1 ♥**! Wrong NPC grabs cost **only that Seeker 1 ♥** and permanently mark the NPC **✓ Cleared**. Hit 0 ♥ to go **Off-Duty** while surviving Seekers clutch!",
       },
     ],
     scoringPillars: [
       {
         label: "Capture Bonus",
-        value: "+120 pts · +20s",
-        detail: "Seekers score +120 & +20s hunt time per jailed Hider, +100 Clean Sweep, and +20 per unused Strike!",
+        value: "+120 pts · +20s · +1♥",
+        detail: "Seekers score +120, +20s hunt time, and +1 restored Heart per jailed Hider, plus +100 Clean Sweep and +20 per unused Heart!",
         icon: "game-crowd",
         tone: "terracotta",
       },
       {
         label: "Hider Tasks & Survival",
         value: "+45/task · +150",
-        detail: "Hiders score +45 per completed room task, +1 pt/s free, and +150 Escape Bonus — finishing all living tasks wins early!",
+        detail: "Hiders score +45 per completed 4s room task, +1 pt/s free, and +150 Escape Bonus — finishing all living tasks wins early!",
         icon: "game-masque",
         tone: "sage",
       },
       {
-        label: "3 Rotating Venues",
-        value: "4 Maps",
-        detail: "Grand Bistro, Sunlit Library, Night Market Plaza & Botanical Art Gallery rotate every round!",
+        label: "Scales 2–16 Players",
+        value: "3 Map Sizes",
+        detail: "Auto-scales Cozy (3 rooms, 2–4p), Standard (4 rooms, 5–8p), and Grand (6 rooms, 9–16p) with 1–4 Seekers & 18–38 NPCs!",
         icon: "game-trails",
         tone: "amber",
       },
@@ -3470,23 +3470,23 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
     firstMatchTips: [
       {
         kind: "do",
-        text: "Follow your private gold beacons and edge arrow to finish **3 room tasks** (hold **E** / *Do Task!* for 2.4s) — NPCs use the exact same spots so you blend right in!",
+        text: "Follow your private gold beacons to finish **3 room tasks** (4s each — progress is saved if you step away!). Watch out: finishing a task rings a **room-level clue** so stroll out smoothly!",
       },
       {
         kind: "watch",
-        text: "Don't camp in one room with unfinished tasks! After **32s** without task or room progress, your character lets out subtle ***ahem*** / ***fidgets*** tells.",
+        text: "When a Seeker triggers **Café Callout (Q)** nearby, tap the matching emote in the **shuffled 4-button pop-up** within **2.2s** — picking the wrong emote pops **💦** and starts a chase!",
       },
       {
         kind: "do",
-        text: "As a Seeker, watch for unnatural turns, fidgeting campers, or anyone sprinting (**NPCs never sprint**). Every real capture adds **+20s** to the hunt timer!",
+        text: "As a Seeker, follow **sprint dust trails**, **Task/Last Call room clues**, and use **Café Callout (Q)** in crowded rooms to flush out nervous Hiders!",
       },
       {
         kind: "watch",
-        text: "Protect your **5 shared Strikes**! Wrong grabs on innocent NPCs cost a Strike with no time bonus — hitting 0 hands the round straight to the Hiders.",
+        text: "Each Seeker owns **6–7 personal Hearts** (not shared!). Wrong NPC grabs permanently mark that guest **✓ Cleared** so no Seeker ever wastes two Hearts on the same NPC.",
       },
       {
         kind: "do",
-        text: "If you're sent to **Jail**, walk around inside the bars or click **Watch Cam** to follow Seekers and full-map action!",
+        text: "Don't camp within 3 tiles for **20s** with unfinished tasks — fidgeting emits a room clue! And in the **Final 30s (Last Call)**, a random free Hider's room pings every 10s!",
       },
     ],
     walkthroughDurationSec: 40,

@@ -15,6 +15,7 @@ import {
 import {
   CROWD_VENUE_LIST,
   buildCrowdTaskLabel,
+  computeMapTier,
   findVenuePath,
   getCrowdVenue,
   getRoomNameAt,
@@ -22,20 +23,30 @@ import {
   isVenueTileSolid,
 } from "./maps.js";
 import {
+  CALLOUT_EMOTES,
+  CALLOUT_EMOTE_META,
+  CROWD_ANTI_CAMP_RADIUS,
   CROWD_ANTI_CAMP_REPEAT_MS,
   CROWD_ANTI_CAMP_THRESHOLD_MS,
+  CROWD_CALLOUT_COOLDOWN_MS,
+  CROWD_CALLOUT_FREEZE_MS,
+  CROWD_CALLOUT_RADIUS,
+  CROWD_CALLOUT_WINDOW_MS,
   CROWD_CAPTURE_RANGE,
   CROWD_CAPTURE_TIME_BONUS_MS,
   CROWD_CAPTURE_TIME_CAP_OVERAGE_MS,
-  CROWD_DEFAULT_HUNT_SECONDS,
   CROWD_HEAD_START_MS,
   CROWD_HIDER_SPRINT_SPEED,
-  CROWD_MAX_STRIKES,
+  CROWD_LAST_CALL_INTERVAL_MS,
+  CROWD_LAST_CALL_START_MS,
+  CROWD_MAX_PLAYERS,
   CROWD_MIN_ACTOR_SEPARATION,
+  CROWD_ROOM_CLUE_MS,
   CROWD_ROUND_END_MS,
   CROWD_SEEKER_SPRINT_SPEED,
   CROWD_SEEKER_WALK_SPEED,
   CROWD_SPOT_OCCUPANCY_RADIUS,
+  CROWD_SPRINT_TRAIL_MS,
   CROWD_TASKS_PER_HIDER,
   CROWD_TASK_POINTS,
   CROWD_TASK_RANGE,
@@ -43,17 +54,23 @@ import {
   CROWD_WALK_SPEED,
   type ActivitySpot,
   type BlendActivity,
+  type CalloutEmote,
   type CrowdAction,
+  type CrowdActiveCallout,
+  type CrowdActiveCalloutPrompt,
   type CrowdConfig,
   type CrowdEvent,
   type CrowdHiderTask,
   type CrowdHuntSeconds,
   type CrowdHuntState,
+  type CrowdMapTier,
   type CrowdNpc,
   type CrowdPlayer,
   type CrowdPrivateState,
   type CrowdPublicState,
   type CrowdRole,
+  type CrowdRoomClue,
+  type CrowdSprintTrail,
   type CrowdVenueId,
   type CrowdVenueMap,
   type PublicCrowdActor,
@@ -80,7 +97,55 @@ const NPC_ACTIVITY_BUBBLES: Record<Exclude<BlendActivity, "none">, readonly stri
 };
 
 export function computeSeekerCount(playerCount: number): number {
-  return playerCount >= 6 ? 2 : 1;
+  if (playerCount >= 13) return 4;
+  if (playerCount >= 9) return 3;
+  if (playerCount >= 6) return 2;
+  return 1;
+}
+
+export function computeSeekerMaxHearts(playerCount: number): number {
+  return playerCount >= 4 && playerCount <= 5 ? 7 : 6;
+}
+
+export function computeScaledNpcCount(playerCount: number): number {
+  if (playerCount >= 13) return 38;
+  if (playerCount >= 9) return 32;
+  if (playerCount >= 6) return 26;
+  if (playerCount >= 4) return 22;
+  return 18;
+}
+
+export function computeScaledHuntSeconds(playerCount: number): CrowdHuntSeconds {
+  if (playerCount >= 13) return 180;
+  if (playerCount >= 9) return 165;
+  if (playerCount >= 6) return 150;
+  return 135;
+}
+
+function computeSeekerHeartTotals(players: readonly CrowdPlayer[]): {
+  remaining: number;
+  max: number;
+} {
+  let remaining = 0;
+  let max = 0;
+  for (const p of players) {
+    if (p.role !== "seeker") continue;
+    max += p.maxHearts;
+    if (!p.eliminated) remaining += p.hearts;
+  }
+  return { remaining, max };
+}
+
+function getRoomAnchor(venue: CrowdVenueMap, roomName: string): { x: number; y: number } {
+  const room = venue.rooms.find((r) => r.name === roomName);
+  if (room) return { x: room.x, y: room.y };
+  const spots = venue.activitySpots.filter((s) => s.roomName === roomName);
+  if (spots.length > 0) {
+    const sx = spots.reduce((acc, s) => acc + s.x, 0) / spots.length;
+    const sy = spots.reduce((acc, s) => acc + s.y, 0) / spots.length;
+    return { x: Math.round(sx * 10) / 10, y: Math.round(sy * 10) / 10 };
+  }
+  return { x: Math.round(venue.cols / 2), y: Math.round(venue.rows / 2) };
 }
 
 function randFloat(state: { rngState: number }): number {
@@ -139,7 +204,7 @@ function collectActiveUnjailedActorRefs(
 ): ActorPositionRef[] {
   const refs: ActorPositionRef[] = [];
   for (const p of players) {
-    if (p.jailed) continue;
+    if (p.jailed || p.eliminated) continue;
     refs.push({
       actorId: p.actorId,
       x: p.x,
@@ -341,13 +406,15 @@ function resolveActorSeparation(
   venue: CrowdVenueMap,
   players: CrowdPlayer[],
   npcs: CrowdNpc[],
-  allowGuardGate: boolean
+  allowGuardGate: boolean,
+  elapsedMs: number
 ): { players: CrowdPlayer[]; npcs: CrowdNpc[] } {
   const unjailedBodies: SepBody[] = [];
   const jailedBodies: SepBody[] = [];
 
   for (let i = 0; i < players.length; i++) {
     const p = players[i]!;
+    if (p.eliminated) continue;
     if (p.jailed) {
       jailedBodies.push({
         kind: "player",
@@ -380,7 +447,7 @@ function resolveActorSeparation(
       y: n.y,
       allowGuardGate: false,
       insideJail: false,
-      anchored: !n.isMoving && n.state === "activity",
+      anchored: (!n.isMoving && n.state === "activity") || elapsedMs < n.frozenUntilMs,
     });
   }
 
@@ -580,11 +647,14 @@ function sweepMoveValidated(
   return { x: cx, y: cy, movedDist: Math.hypot(cx - startX, cy - startY) };
 }
 
-function generateRoundGuestPool(rng: { rngState: number }): AvatarConfig[] {
+function generateRoundGuestPool(
+  rng: { rngState: number },
+  poolSize = 8
+): AvatarConfig[] {
   const pool: AvatarConfig[] = [];
   const usedKeys = new Set<string>();
   let guard = 0;
-  while (pool.length < 8 && guard < 80) {
+  while (pool.length < poolSize && guard < poolSize * 12) {
     guard++;
     const seed = Math.floor(randFloat(rng) * 0x7fffffff) + guard * 7919;
     const avatar = generateRandomAvatarConfig(seed);
@@ -593,7 +663,7 @@ function generateRoundGuestPool(rng: { rngState: number }): AvatarConfig[] {
     usedKeys.add(key);
     pool.push(avatar);
   }
-  while (pool.length < 8) {
+  while (pool.length < poolSize) {
     pool.push(generateRandomAvatarConfig(1000 + pool.length * 997));
   }
   return pool;
@@ -638,6 +708,7 @@ function findNearestActivitySpot(
 function buildRoundState(
   prevPlayers: CrowdPlayer[],
   venueId: CrowdVenueId,
+  mapTier: CrowdMapTier,
   roundNumber: number,
   config: CrowdConfig,
   rng: { rngState: number },
@@ -648,12 +719,15 @@ function buildRoundState(
   npcs: CrowdNpc[];
   actorOrder: string[];
 } {
-  const venue = getCrowdVenue(venueId);
-  const guestPool = generateRoundGuestPool(rng);
+  const venue = getCrowdVenue(venueId, mapTier);
+  const poolSize = prevPlayers.length >= 13 ? 12 : prevPlayers.length >= 9 ? 10 : 8;
+  const guestPool = generateRoundGuestPool(rng, poolSize);
   const seekerSet = selectRoundSeekers(prevPlayers, roundNumber, rng);
+  const npcCount = computeScaledNpcCount(prevPlayers.length);
+  const perSeekerHearts = config.maxStrikes;
 
   // Build shuffled opaque actor IDs shared across ALL Hiders & NPCs so IDs leak nothing!
-  const totalGuests = prevPlayers.filter((p) => !seekerSet.has(p.userId)).length + venue.npcCount;
+  const totalGuests = prevPlayers.filter((p) => !seekerSet.has(p.userId)).length + npcCount;
   const opaqueGuestIds = shuffleArray(
     Array.from({ length: totalGuests }, (_, i) => `g_${roundNumber}_${i + 1}`),
     rng
@@ -662,6 +736,17 @@ function buildRoundState(
 
   const floorSpawns = shuffleArray([...venue.restSpots], rng);
   const spotSpawns = shuffleArray([...venue.activitySpots], rng);
+  // Fallback walkable guest floor tiles so 13-16p + 38 NPCs never run out of spawn tiles!
+  const fallbackFloorTiles: Array<{ x: number; y: number }> = [];
+  for (let ty = 0; ty < venue.rows; ty++) {
+    for (let tx = 0; tx < venue.cols; tx++) {
+      const kind = venue.tiles[ty * venue.cols + tx]!;
+      if (kind === "floor" || kind === "carpet" || kind === "patio") {
+        fallbackFloorTiles.push({ x: tx + 0.5, y: ty + 0.5 });
+      }
+    }
+  }
+  const extraFloorSpawns = shuffleArray(fallbackFloorTiles, rng);
   const usedSpawnKeys = new Set<string>();
 
   const claimSpawn = (): { x: number; y: number; spot: ActivitySpot | null } => {
@@ -677,6 +762,13 @@ function buildRoundState(
       if (!usedSpawnKeys.has(k)) {
         usedSpawnKeys.add(k);
         return { x: f.x, y: f.y, spot: null };
+      }
+    }
+    for (const ef of extraFloorSpawns) {
+      const k = `${Math.floor(ef.x)},${Math.floor(ef.y)}`;
+      if (!usedSpawnKeys.has(k)) {
+        usedSpawnKeys.add(k);
+        return { x: ef.x, y: ef.y, spot: null };
       }
     }
     throw new Error(`Not enough guest stops in ${venue.id}`);
@@ -713,6 +805,15 @@ function buildRoundState(
         sprintEnergy: 100,
         sprintLockedUntilMs: 0,
         captureCooldownMs: 0,
+        hearts: perSeekerHearts,
+        maxHearts: perSeekerHearts,
+        eliminated: false,
+        calloutCooldownMs: 0,
+        activeCalloutId: null,
+        calloutResponseEmote: null,
+        calloutWrong: false,
+        calloutEmoteExpiresAtMs: 0,
+        calloutButtonOrder: [],
         activity: "none",
         activitySpotId: null,
         jailed: false,
@@ -721,8 +822,11 @@ function buildRoundState(
         tasks: [],
         activeTaskId: null,
         currentRoomName: "",
+        campAnchorX: gs.x,
+        campAnchorY: gs.y,
         timeSinceTaskOrRoomMs: 0,
         antiCampNextBubbleMs: CROWD_ANTI_CAMP_THRESHOLD_MS,
+        lastSprintTrailMs: -1000,
         clientPosTickSynced: false,
         moveBudgetTiles: CROWD_SEEKER_SPRINT_SPEED * 0.45,
         stats: {
@@ -763,6 +867,15 @@ function buildRoundState(
       sprintEnergy: 100,
       sprintLockedUntilMs: 0,
       captureCooldownMs: 0,
+      hearts: 0,
+      maxHearts: 0,
+      eliminated: false,
+      calloutCooldownMs: 0,
+      activeCalloutId: null,
+      calloutResponseEmote: null,
+      calloutWrong: false,
+      calloutEmoteExpiresAtMs: 0,
+      calloutButtonOrder: [],
       activity: spawn.spot ? spawn.spot.activity : "none",
       activitySpotId: spawn.spot ? spawn.spot.id : null,
       jailed: false,
@@ -771,8 +884,11 @@ function buildRoundState(
       tasks,
       activeTaskId: null,
       currentRoomName: spawnRoomName,
+      campAnchorX: spawn.x,
+      campAnchorY: spawn.y,
       timeSinceTaskOrRoomMs: 0,
       antiCampNextBubbleMs: CROWD_ANTI_CAMP_THRESHOLD_MS,
+      lastSprintTrailMs: -1000,
       clientPosTickSynced: false,
       moveBudgetTiles: CROWD_HIDER_SPRINT_SPEED * 0.45,
       stats: {
@@ -782,9 +898,9 @@ function buildRoundState(
     };
   });
 
-  // Spawn 34–38 autonomous NPCs covering every outfit in the 8-guest pool evenly!
+  // Spawn scaled autonomous NPCs covering every outfit in the guest pool evenly!
   const npcs: CrowdNpc[] = [];
-  for (let i = 0; i < venue.npcCount; i++) {
+  for (let i = 0; i < npcCount; i++) {
     const actorId = opaqueGuestIds[nextGuestIdIdx++] ?? `g_${roundNumber}_n${i}`;
     // Ensure every Hider's disguise appears on multiple NPCs!
     const disguiseIndex = i % guestPool.length;
@@ -810,6 +926,11 @@ function buildRoundState(
       path: [],
       targetSpotId: null,
       speechBubble: null,
+      clearedBySeekers: false,
+      frozenUntilMs: 0,
+      calloutEmote: null,
+      calloutTriggerAtMs: 0,
+      calloutEmoteExpiresAtMs: 0,
     });
   }
 
@@ -840,33 +961,57 @@ function advanceNpc(
     speechBubble = null;
   }
 
+  let calloutEmote = npc.calloutEmote;
+  if (calloutEmote && elapsedMs >= npc.calloutEmoteExpiresAtMs) {
+    calloutEmote = null;
+  }
+
+  // Frozen by an active Café Callout: stand still and wait to perform the called emote!
+  if (elapsedMs < npc.frozenUntilMs) {
+    return {
+      ...npc,
+      vx: 0,
+      vy: 0,
+      isMoving: false,
+      path: [],
+      targetSpotId: null,
+      speechBubble,
+      calloutEmote,
+    };
+  }
+
+  const baseNpc =
+    calloutEmote !== npc.calloutEmote
+      ? { ...npc, calloutEmote, calloutTriggerAtMs: 0, calloutEmoteExpiresAtMs: 0 }
+      : npc;
+
   const dtSec = dtMs / 1000;
 
   // At walking speed a tile normally takes 320 ms. Reroute if another
   // guest occupies the destination or blocks a waypoint for a full second.
-  const destination = npc.path[npc.path.length - 1];
-  const taken = destination && npc.path.length === 1 && isSpotOccupiedByOther(
-    { ...destination, id: npc.targetSpotId ?? undefined }, actorRefs, npc.actorId
+  const destination = baseNpc.path[baseNpc.path.length - 1];
+  const taken = destination && baseNpc.path.length === 1 && isSpotOccupiedByOther(
+    { ...destination, id: baseNpc.targetSpotId ?? undefined }, actorRefs, baseNpc.actorId
   );
-  if (npc.state === "stroll" && destination && !taken && npc.stateTimerMs < 1000) {
-    const wp = npc.path[0]!;
-    const dx = wp.x - npc.x;
-    const dy = wp.y - npc.y;
+  if (baseNpc.state === "stroll" && destination && !taken && baseNpc.stateTimerMs < 1000) {
+    const wp = baseNpc.path[0]!;
+    const dx = wp.x - baseNpc.x;
+    const dy = wp.y - baseNpc.y;
     const dist = Math.hypot(dx, dy);
     const step = CROWD_WALK_SPEED * dtSec;
 
     if (dist <= step + 0.04) {
-      const nextPath = npc.path.slice(1);
-      const facing = dirFromVector(dx, dy, npc.facing);
+      const nextPath = baseNpc.path.slice(1);
+      const facing = dirFromVector(dx, dy, baseNpc.facing);
       if (nextPath.length === 0) {
         // Arrived at target!
-        const spot = npc.targetSpotId
-          ? venue.activitySpots.find((s) => s.id === npc.targetSpotId) ?? null
+        const spot = baseNpc.targetSpotId
+          ? venue.activitySpots.find((s) => s.id === baseNpc.targetSpotId) ?? null
           : null;
         if (spot) {
           const icons = NPC_ACTIVITY_BUBBLES[spot.activity];
           return {
-            ...npc,
+            ...baseNpc,
             x: spot.x,
             y: spot.y,
             vx: 0,
@@ -889,7 +1034,7 @@ function advanceNpc(
           };
         }
         return {
-          ...npc,
+          ...baseNpc,
           x: wp.x,
           y: wp.y,
           vx: 0,
@@ -906,7 +1051,7 @@ function advanceNpc(
         };
       }
       return {
-        ...npc,
+        ...baseNpc,
         x: wp.x,
         y: wp.y,
         vx: (dx / Math.max(0.01, dist)) * CROWD_WALK_SPEED,
@@ -923,18 +1068,18 @@ function advanceNpc(
 
     const ux = dx / dist;
     const uy = dy / dist;
-    const moved = moveWithSlide(venue, npc.x, npc.y, ux * step, uy * step, {
+    const moved = moveWithSlide(venue, baseNpc.x, baseNpc.y, ux * step, uy * step, {
       allowGuardGate: false,
       insideJail: false,
     });
     return {
-      ...npc,
+      ...baseNpc,
       x: moved.x,
       y: moved.y,
-      stateTimerMs: npc.stateTimerMs + dtMs,
+      stateTimerMs: baseNpc.stateTimerMs + dtMs,
       vx: ux * CROWD_WALK_SPEED,
       vy: uy * CROWD_WALK_SPEED,
-      facing: dirFromVector(ux, uy, npc.facing),
+      facing: dirFromVector(ux, uy, baseNpc.facing),
       isMoving: true,
       activity: "none",
       activitySpotId: null,
@@ -943,10 +1088,10 @@ function advanceNpc(
   }
 
   // Waiting in activity or pause state
-  const remaining = npc.state === "stroll" ? 0 : npc.stateTimerMs - dtMs;
+  const remaining = baseNpc.state === "stroll" ? 0 : baseNpc.stateTimerMs - dtMs;
   if (remaining > 0) {
     return {
-      ...npc,
+      ...baseNpc,
       vx: 0,
       vy: 0,
       isMoving: false,
@@ -959,10 +1104,10 @@ function advanceNpc(
   // activity, so guests also need places to walk to that aren't task targets.
   const available = (spot: { x: number; y: number; id?: string }) =>
     !reservedStops.has(tileIndex(venue, spot)) &&
-    Math.hypot(spot.x - npc.x, spot.y - npc.y) > 0.9 &&
-    !isSpotOccupiedByOther(spot, actorRefs, npc.actorId);
+    Math.hypot(spot.x - baseNpc.x, spot.y - baseNpc.y) > 0.9 &&
+    !isSpotOccupiedByOther(spot, actorRefs, baseNpc.actorId);
   const openSpots = venue.activitySpots.filter(available);
-  const rerouting = npc.state === "stroll";
+  const rerouting = baseNpc.state === "stroll";
   if (rerouting || randFloat(rng) < 0.88) {
     const target = openSpots.length > 0
       ? openSpots[randInt(rng, openSpots.length)]
@@ -971,11 +1116,11 @@ function advanceNpc(
     const stop = target ?? (alternatives.length ? alternatives[randInt(rng, alternatives.length)] : undefined);
     if (stop) {
       const occupied = new Set(actorRefs.map(actor => tileIndex(venue, actor)));
-      const path = findVenuePath(venue, npc.x, npc.y, stop.x, stop.y, false, occupied);
+      const path = findVenuePath(venue, baseNpc.x, baseNpc.y, stop.x, stop.y, false, occupied);
       if (path.length > 0) {
         reservedStops.add(tileIndex(venue, stop));
         return {
-          ...npc,
+          ...baseNpc,
           vx: 0,
           vy: 0,
           isMoving: false,
@@ -994,7 +1139,7 @@ function advanceNpc(
   // Otherwise casually look around or wave in place for 2–4s
   const dirs: readonly Direction[] = ["north", "south", "east", "west"];
   return {
-    ...npc,
+    ...baseNpc,
     vx: 0,
     vy: 0,
     facing: dirs[randInt(rng, 4)]!,
@@ -1015,7 +1160,7 @@ function finalizeRound(
   reason: RoundSummary["reason"],
   events: CrowdEvent[]
 ): CrowdHuntState {
-  const venue = getCrowdVenue(state.venueId);
+  const venue = getCrowdVenue(state.venueId, state.mapTier);
   const seekerIds = state.players.filter((p) => p.role === "seeker").map((p) => p.userId);
   const escapedHiderIds = state.players
     .filter((p) => p.role === "hider" && !p.jailed)
@@ -1028,7 +1173,7 @@ function finalizeRound(
     let bonus = 0;
     let escapes = p.stats.escapes;
     if (p.role === "seeker" && winner === "seekers") {
-      bonus += 100 + state.strikesRemaining * 20;
+      bonus += 100 + p.hearts * 20;
     } else if (p.role === "hider" && !p.jailed) {
       bonus += 150;
       escapes += 1;
@@ -1052,6 +1197,7 @@ function finalizeRound(
   const summary: RoundSummary = {
     roundNumber: state.roundNumber,
     venueId: state.venueId,
+    mapTier: state.mapTier,
     venueName: venue.name,
     winner,
     reason,
@@ -1065,7 +1211,7 @@ function finalizeRound(
     winner === "seekers"
       ? `Round ${state.roundNumber}: Seekers jailed every Hider!`
       : reason === "out_of_strikes"
-        ? `Round ${state.roundNumber}: Seekers ran out of Strikes — Hiders win!`
+        ? `Round ${state.roundNumber}: All Seekers ran out of Hearts — Hiders win!`
         : reason === "tasks_completed"
           ? `Round ${state.roundNumber}: Hiders completed all venue tasks and escaped!`
           : `Round ${state.roundNumber}: ${escapedHiderIds.length} Hider${escapedHiderIds.length === 1 ? "" : "s"} escaped untouched!`;
@@ -1091,6 +1237,7 @@ export interface CrowdDisplayState {
   roundNumber: number;
   totalRounds: number;
   venueId: CrowdVenueId;
+  mapTier: CrowdMapTier;
   venueName: string;
   strikesRemaining: number;
   hidersJailed: number;
@@ -1109,32 +1256,38 @@ export const CrowdHuntModule: GameModule<
   slug: "crowd-hunt",
   title: "Crowd Hunt",
   minPlayers: 2,
-  maxPlayers: 8,
+  maxPlayers: CROWD_MAX_PLAYERS,
 
   createInitialState(
     players: GamePlayerSeed[],
     rawConfig: Partial<CrowdConfig>,
     seed: number
   ): CrowdHuntState {
-    if (players.length < 2 || players.length > 8) {
-      throw new Error(`Crowd Hunt requires 2 to 8 players (got ${players.length}).`);
+    if (players.length < 2 || players.length > CROWD_MAX_PLAYERS) {
+      throw new Error(
+        `Crowd Hunt requires 2 to ${CROWD_MAX_PLAYERS} players (got ${players.length}).`
+      );
     }
 
     const rng = { rngState: (seed >>> 0) || 1337 };
     const totalRounds: 1 | 3 = rawConfig?.totalRounds === 1 ? 1 : 3;
-    const rawHuntSec = Number(rawConfig?.huntSeconds ?? CROWD_DEFAULT_HUNT_SECONDS);
+    const rawHuntSec =
+      rawConfig?.huntSeconds !== undefined ? Number(rawConfig.huntSeconds) : undefined;
     const huntSeconds: CrowdHuntSeconds =
-      rawHuntSec === 90
-        ? 90
-        : rawHuntSec === 120
-          ? 120
-          : rawHuntSec === 150
-            ? 150
-            : CROWD_DEFAULT_HUNT_SECONDS;
-    const maxStrikes =
-      typeof rawConfig?.maxStrikes === "number" && rawConfig.maxStrikes >= 3 && rawConfig.maxStrikes <= 8
+      rawHuntSec === 90 ||
+      rawHuntSec === 120 ||
+      rawHuntSec === 135 ||
+      rawHuntSec === 150 ||
+      rawHuntSec === 165 ||
+      rawHuntSec === 180
+        ? rawHuntSec
+        : computeScaledHuntSeconds(players.length);
+    const perSeekerMaxHearts =
+      typeof rawConfig?.maxStrikes === "number" &&
+      rawConfig.maxStrikes >= 1 &&
+      rawConfig.maxStrikes <= 10
         ? Math.floor(rawConfig.maxStrikes)
-        : CROWD_MAX_STRIKES;
+        : computeSeekerMaxHearts(players.length);
 
     const venueOverride =
       typeof rawConfig?.venueOverride === "string" &&
@@ -1151,7 +1304,7 @@ export const CrowdHuntModule: GameModule<
     const config: CrowdConfig = {
       totalRounds,
       huntSeconds,
-      maxStrikes,
+      maxStrikes: perSeekerMaxHearts,
       venueOverride,
     };
 
@@ -1178,6 +1331,15 @@ export const CrowdHuntModule: GameModule<
         sprintEnergy: 100,
         sprintLockedUntilMs: 0,
         captureCooldownMs: 0,
+        hearts: 0,
+        maxHearts: 0,
+        eliminated: false,
+        calloutCooldownMs: 0,
+        activeCalloutId: null,
+        calloutResponseEmote: null,
+        calloutWrong: false,
+        calloutEmoteExpiresAtMs: 0,
+        calloutButtonOrder: [],
         activity: "none",
         activitySpotId: null,
         jailed: false,
@@ -1186,8 +1348,11 @@ export const CrowdHuntModule: GameModule<
         tasks: [],
         activeTaskId: null,
         currentRoomName: "",
+        campAnchorX: 5.5,
+        campAnchorY: 5.5,
         timeSinceTaskOrRoomMs: 0,
         antiCampNextBubbleMs: CROWD_ANTI_CAMP_THRESHOLD_MS,
+        lastSprintTrailMs: -1000,
         clientPosTickSynced: false,
         moveBudgetTiles: CROWD_SEEKER_SPRINT_SPEED * 0.45,
         stats: {
@@ -1204,7 +1369,9 @@ export const CrowdHuntModule: GameModule<
     });
 
     const firstVenue = venueOrder[0]!;
-    const round = buildRoundState(seedPlayers, firstVenue, 1, config, rng, 0);
+    const mapTier = computeMapTier(players.length);
+    const round = buildRoundState(seedPlayers, firstVenue, mapTier, 1, config, rng, 0);
+    const heartTotals = computeSeekerHeartTotals(round.players);
 
     return {
       seed,
@@ -1215,20 +1382,25 @@ export const CrowdHuntModule: GameModule<
       totalRounds,
       venueOrder,
       venueId: firstVenue,
+      mapTier,
       elapsedMs: 0,
       phaseRemainingMs: CROWD_HEAD_START_MS,
-      strikesRemaining: maxStrikes,
-      maxStrikes,
+      strikesRemaining: heartTotals.remaining,
+      maxStrikes: heartTotals.max,
       guestPool: round.guestPool,
       players: round.players,
       npcs: round.npcs,
+      activeCallouts: [],
+      roomClues: [],
+      sprintTrails: [],
+      nextLastCallAtRemainingMs: CROWD_LAST_CALL_START_MS,
       actorOrder: round.actorOrder,
       lastRoundSummary: null,
       roundHistory: [],
       log: [
         {
           id: "start_r1",
-          text: `Round 1 at ${getCrowdVenue(firstVenue).name}! Hiders have 7s to blend in!`,
+          text: `Round 1 at ${getCrowdVenue(firstVenue, mapTier).name}! Hiders have 7s to blend in!`,
           atMs: 0,
         },
       ],
@@ -1270,11 +1442,90 @@ export const CrowdHuntModule: GameModule<
           message: "Only Seekers can capture suspects!",
         };
       }
+      if (player.eliminated) {
+        return {
+          valid: false,
+          code: "SEEKER_ELIMINATED",
+          message: "You are Off-Duty! Watch surviving Seekers finish the hunt.",
+        };
+      }
       if (player.captureCooldownMs > 0) {
         return {
           valid: false,
           code: "CAPTURE_COOLDOWN",
           message: "Recovering from your last grab...",
+        };
+      }
+      return { valid: true };
+    }
+
+    if (action.type === "CALLOUT") {
+      if (state.phase !== "HUNTING") {
+        return {
+          valid: false,
+          code: "NOT_HUNTING",
+          message: "Wait until the hunt starts before calling out!",
+        };
+      }
+      if (player.role !== "seeker") {
+        return {
+          valid: false,
+          code: "NOT_SEEKER",
+          message: "Only Seekers can trigger Café Callout!",
+        };
+      }
+      if (player.eliminated) {
+        return {
+          valid: false,
+          code: "SEEKER_ELIMINATED",
+          message: "You are Off-Duty and cannot use Café Callout.",
+        };
+      }
+      if (player.calloutCooldownMs > 0) {
+        return {
+          valid: false,
+          code: "CALLOUT_COOLDOWN",
+          message: `Café Callout ready in ${Math.ceil(player.calloutCooldownMs / 1000)}s.`,
+        };
+      }
+      return { valid: true };
+    }
+
+    if (action.type === "CALLOUT_EMOTE") {
+      if (state.phase !== "HUNTING") {
+        return {
+          valid: false,
+          code: "NOT_HUNTING",
+          message: "Not in the hunting phase.",
+        };
+      }
+      if (player.role !== "hider" || player.jailed) {
+        return {
+          valid: false,
+          code: "CANNOT_RESPOND_CALLOUT",
+          message: "Only free Hiders respond to Café Callout!",
+        };
+      }
+      if (player.activeCalloutId !== action.calloutId) {
+        return {
+          valid: false,
+          code: "NO_ACTIVE_CALLOUT",
+          message: "No matching Callout prompt is active for you.",
+        };
+      }
+      if (player.calloutResponseEmote !== null) {
+        return {
+          valid: false,
+          code: "ALREADY_RESPONDED",
+          message: "You already answered this Callout!",
+        };
+      }
+      const callout = state.activeCallouts.find((c) => c.id === action.calloutId);
+      if (!callout || state.elapsedMs > callout.windowEndsAtMs) {
+        return {
+          valid: false,
+          code: "CALLOUT_EXPIRED",
+          message: "Callout response window closed!",
         };
       }
       return { valid: true };
@@ -1301,7 +1552,7 @@ export const CrowdHuntModule: GameModule<
   ): ActionApplyResult<CrowdHuntState, CrowdEvent> {
     const events: CrowdEvent[] = [];
     const rng = { rngState: state.rngState };
-    const venue = getCrowdVenue(state.venueId);
+    const venue = getCrowdVenue(state.venueId, state.mapTier);
 
     // ==================== MOVE INPUT ====================
     if (action.type === "MOVE_INPUT") {
@@ -1314,6 +1565,18 @@ export const CrowdHuntModule: GameModule<
 
       const nextPlayers = state.players.map((p) => {
         if (p.userId !== playerId) return p;
+        if (p.eliminated) {
+          return {
+            ...p,
+            vx: 0,
+            vy: 0,
+            inputDx: 0,
+            inputDy: 0,
+            wantSprint: false,
+            isMoving: false,
+            sprinting: false,
+          };
+        }
         const nextSeq =
           typeof action.seq === "number"
             ? Math.max(p.lastMoveSeq ?? 0, action.seq)
@@ -1389,6 +1652,11 @@ export const CrowdHuntModule: GameModule<
           activity: movingNow ? "none" : p.activity,
           activitySpotId: movingNow ? null : p.activitySpotId,
           activeTaskId: movingNow ? null : p.activeTaskId,
+          // Moving cancels a matched Callout pose, but NEVER erases a wrong Callout blunder!
+          calloutResponseEmote:
+            movingNow && !p.calloutWrong ? null : p.calloutResponseEmote,
+          calloutEmoteExpiresAtMs:
+            movingNow && !p.calloutWrong ? 0 : p.calloutEmoteExpiresAtMs,
         };
       });
       return { state: { ...state, players: nextPlayers }, events };
@@ -1553,14 +1821,202 @@ export const CrowdHuntModule: GameModule<
       return { state: { ...state, players: nextPlayers }, events };
     }
 
-    // ==================== SEEKER CAPTURE ====================
-    if (action.type === "CAPTURE") {
+    // ==================== SEEKER CAFÉ CALLOUT ====================
+    if (action.type === "CALLOUT") {
       const seeker = state.players.find((p) => p.userId === playerId);
-      if (!seeker || seeker.role !== "seeker" || state.phase !== "HUNTING") {
+      if (
+        !seeker ||
+        seeker.role !== "seeker" ||
+        seeker.eliminated ||
+        state.phase !== "HUNTING" ||
+        seeker.calloutCooldownMs > 0
+      ) {
         return { state, events };
       }
 
-      // Build candidate pool of all free Hiders + NPCs within capture range
+      const calloutId = `co_${state.roundNumber}_${state.elapsedMs}_${seeker.seatIndex}`;
+      const startedAtMs = state.elapsedMs;
+      const windowEndsAtMs = startedAtMs + CROWD_CALLOUT_WINDOW_MS;
+      const expiresAtMs = startedAtMs + CROWD_CALLOUT_FREEZE_MS;
+      const meta = CALLOUT_EMOTE_META[action.emote];
+
+      const activeCallout: CrowdActiveCallout = {
+        id: calloutId,
+        seekerId: seeker.userId,
+        seekerName: seeker.displayName,
+        emote: action.emote,
+        x: Math.round(seeker.x * 100) / 100,
+        y: Math.round(seeker.y * 100) / 100,
+        radius: CROWD_CALLOUT_RADIUS,
+        startedAtMs,
+        windowEndsAtMs,
+        expiresAtMs,
+      };
+
+      // Freeze all NPCs inside the 6.5-tile soundwave ring with staggered human-like timing (0.35s–1.05s)
+      const nextNpcs = state.npcs.map((n) => {
+        const dist = Math.hypot(n.x - seeker.x, n.y - seeker.y);
+        if (dist > CROWD_CALLOUT_RADIUS) return n;
+        const staggerMs = 350 + randInt(rng, 701);
+        return {
+          ...n,
+          vx: 0,
+          vy: 0,
+          isMoving: false,
+          path: [],
+          targetSpotId: null,
+          frozenUntilMs: Math.max(n.frozenUntilMs, expiresAtMs),
+          calloutEmote: action.emote,
+          calloutTriggerAtMs: startedAtMs + staggerMs,
+          calloutEmoteExpiresAtMs: expiresAtMs,
+        };
+      });
+
+      // Free Hiders inside the ring are NOT frozen, and receive a shuffled 4-emote pop-up!
+      const nextPlayers = state.players.map((p) => {
+        if (p.userId === seeker.userId) {
+          return {
+            ...p,
+            calloutCooldownMs: CROWD_CALLOUT_COOLDOWN_MS,
+            speechBubble: {
+              text: `📣 ${meta.emoji} ${meta.label}!`,
+              expiresAtMs: startedAtMs + 2600,
+            },
+          };
+        }
+        if (p.role === "hider" && !p.jailed) {
+          const dist = Math.hypot(p.x - seeker.x, p.y - seeker.y);
+          if (dist <= CROWD_CALLOUT_RADIUS) {
+            return {
+              ...p,
+              activeCalloutId: calloutId,
+              calloutResponseEmote: null,
+              calloutWrong: false,
+              calloutEmoteExpiresAtMs: 0,
+              calloutButtonOrder: shuffleArray<CalloutEmote>([...CALLOUT_EMOTES], rng),
+            };
+          }
+        }
+        return p;
+      });
+
+      events.push({
+        type: "CALLOUT_TRIGGERED",
+        calloutId,
+        seekerId: seeker.userId,
+        seekerName: seeker.displayName,
+        emote: action.emote,
+        x: activeCallout.x,
+        y: activeCallout.y,
+        radius: CROWD_CALLOUT_RADIUS,
+      });
+
+      return {
+        state: {
+          ...state,
+          rngState: rng.rngState,
+          players: nextPlayers,
+          npcs: nextNpcs,
+          activeCallouts: [...state.activeCallouts, activeCallout],
+          log: [
+            ...state.log.slice(-24),
+            {
+              id: `callout_${startedAtMs}_${seeker.seatIndex}`,
+              text: `📣 ${seeker.displayName} called Café Callout: ${meta.emoji} ${meta.label}!`,
+              atMs: startedAtMs,
+            },
+          ],
+        },
+        events,
+      };
+    }
+
+    // ==================== HIDER CALLOUT RESPONSE ====================
+    if (action.type === "CALLOUT_EMOTE") {
+      const hider = state.players.find((p) => p.userId === playerId);
+      const callout = state.activeCallouts.find((c) => c.id === action.calloutId);
+      if (
+        !hider ||
+        hider.role !== "hider" ||
+        hider.jailed ||
+        hider.activeCalloutId !== action.calloutId ||
+        hider.calloutResponseEmote !== null ||
+        !callout ||
+        state.elapsedMs > callout.windowEndsAtMs
+      ) {
+        return { state, events };
+      }
+
+      const isWrong = action.emote !== callout.emote;
+      const meta = CALLOUT_EMOTE_META[action.emote];
+      const emoteUntil = Math.max(callout.expiresAtMs, state.elapsedMs + 2200);
+
+      const nextPlayers = state.players.map((p) =>
+        p.userId === hider.userId
+          ? {
+              ...p,
+              inputDx: 0,
+              inputDy: 0,
+              vx: 0,
+              vy: 0,
+              isMoving: false,
+              sprinting: false,
+              activity: "none" as BlendActivity,
+              activitySpotId: null,
+              activeTaskId: null,
+              calloutResponseEmote: action.emote,
+              calloutWrong: isWrong,
+              calloutEmoteExpiresAtMs: emoteUntil,
+              speechBubble: isWrong
+                ? { text: `${meta.emoji} 💦`, expiresAtMs: state.elapsedMs + 2400 }
+                : p.speechBubble,
+            }
+          : p
+      );
+
+      if (isWrong) {
+        events.push({
+          type: "CALLOUT_WRONG",
+          calloutId: callout.id,
+          actorId: hider.actorId,
+          x: Math.round(hider.x * 100) / 100,
+          y: Math.round(hider.y * 100) / 100,
+        });
+      }
+
+      return { state: { ...state, players: nextPlayers }, events };
+    }
+
+    // ==================== SEEKER CAPTURE ====================
+    if (action.type === "CAPTURE") {
+      const seeker = state.players.find((p) => p.userId === playerId);
+      if (!seeker || seeker.role !== "seeker" || seeker.eliminated || state.phase !== "HUNTING") {
+        return { state, events };
+      }
+
+      // If Seeker explicitly tapped an NPC already marked Cleared ✓, do NOT charge another heart!
+      if (action.targetActorId) {
+        const alreadyClearedNpc = state.npcs.find(
+          (n) =>
+            n.actorId === action.targetActorId &&
+            n.clearedBySeekers &&
+            Math.hypot(n.x - seeker.x, n.y - seeker.y) <= CROWD_CAPTURE_RANGE
+        );
+        if (alreadyClearedNpc) {
+          const nextPlayers = state.players.map((p) =>
+            p.userId === seeker.userId
+              ? {
+                  ...p,
+                  captureCooldownMs: 350,
+                  speechBubble: { text: "Already cleared ✓", expiresAtMs: state.elapsedMs + 1400 },
+                }
+              : p
+          );
+          return { state: { ...state, players: nextPlayers }, events };
+        }
+      }
+
+      // Build candidate pool of all free Hiders + UNCLEARED NPCs within capture range
       type Candidate =
         | { kind: "hider"; player: CrowdPlayer; dist: number }
         | { kind: "npc"; npc: CrowdNpc; dist: number };
@@ -1574,6 +2030,7 @@ export const CrowdHuntModule: GameModule<
         }
       }
       for (const n of state.npcs) {
+        if (n.clearedBySeekers) continue;
         const dist = Math.hypot(n.x - seeker.x, n.y - seeker.y);
         if (dist <= CROWD_CAPTURE_RANGE) {
           candidates.push({ kind: "npc", npc: n, dist });
@@ -1621,6 +2078,9 @@ export const CrowdHuntModule: GameModule<
             y: 2.5,
           };
 
+        const restoredHearts = Math.min(seeker.maxHearts, seeker.hearts + 1);
+        const heartRestored = restoredHearts > seeker.hearts;
+
         const nextPlayers = state.players.map((p) => {
           if (p.userId === caught.userId) {
             return {
@@ -1638,6 +2098,11 @@ export const CrowdHuntModule: GameModule<
               activity: "none" as BlendActivity,
               activitySpotId: null,
               activeTaskId: null,
+              activeCalloutId: null,
+              calloutResponseEmote: null,
+              calloutWrong: false,
+              calloutEmoteExpiresAtMs: 0,
+              calloutButtonOrder: [],
               clientPosTickSynced: false,
               moveBudgetTiles: 0,
               facing: "south" as Direction,
@@ -1651,8 +2116,12 @@ export const CrowdHuntModule: GameModule<
           if (p.userId === seeker.userId) {
             return {
               ...p,
+              hearts: restoredHearts,
               captureCooldownMs: 900,
-              speechBubble: { text: `Caught ${caught.displayName}!`, expiresAtMs: state.elapsedMs + 2400 },
+              speechBubble: {
+                text: heartRestored ? `Caught ${caught.displayName}! +1♥` : `Caught ${caught.displayName}!`,
+                expiresAtMs: state.elapsedMs + 2400,
+              },
               stats: {
                 ...p.stats,
                 captures: p.stats.captures + 1,
@@ -1682,6 +2151,8 @@ export const CrowdHuntModule: GameModule<
           nextPhaseRemainingMs = boosted;
         }
 
+        const heartTotals = computeSeekerHeartTotals(nextPlayers);
+
         events.push({
           type: "HIDER_CAPTURED",
           seekerId: seeker.userId,
@@ -1691,15 +2162,27 @@ export const CrowdHuntModule: GameModule<
           x: caught.x,
           y: caught.y,
           timeBonusMs,
+          heartRestored,
+          seekerHearts: restoredHearts,
+          seekerMaxHearts: seeker.maxHearts,
         });
 
-        const bonusText =
-          timeBonusMs > 0 ? ` (+${Math.round(timeBonusMs / 1000)}s bonus!)` : "";
+        const bonusParts: string[] = [];
+        if (timeBonusMs > 0) bonusParts.push(`+${Math.round(timeBonusMs / 1000)}s`);
+        if (heartRestored) bonusParts.push("+1♥");
+        const bonusText = bonusParts.length > 0 ? ` (${bonusParts.join(" & ")} bonus!)` : "";
+
+        const nextLastCallAt =
+          nextPhaseRemainingMs > CROWD_LAST_CALL_START_MS
+            ? CROWD_LAST_CALL_START_MS
+            : state.nextLastCallAtRemainingMs;
 
         let nextState: CrowdHuntState = {
           ...state,
           rngState: rng.rngState,
           phaseRemainingMs: nextPhaseRemainingMs,
+          strikesRemaining: heartTotals.remaining,
+          nextLastCallAtRemainingMs: nextLastCallAt,
           players: nextPlayers,
           log: [
             ...state.log.slice(-24),
@@ -1720,15 +2203,17 @@ export const CrowdHuntModule: GameModule<
         return { state: nextState, events };
       }
 
-      // FALSE ARREST on innocent NPC! Deduct 1 shared Strike!
+      // FALSE ARREST on innocent NPC! Deduct 1 Heart from ONLY this Seeker & mark NPC permanently Cleared ✓!
       const npcTarget = chosen.npc;
-      const nextStrikes = Math.max(0, state.strikesRemaining - 1);
+      const nextSeekerHearts = Math.max(0, seeker.hearts - 1);
+      const becameEliminated = nextSeekerHearts <= 0;
       const scold = NPC_SCOLD_LINES[randInt(rng, NPC_SCOLD_LINES.length)]!;
 
       const nextNpcs = state.npcs.map((n) =>
         n.actorId === npcTarget.actorId
           ? {
               ...n,
+              clearedBySeekers: true,
               speechBubble: { text: scold, expiresAtMs: state.elapsedMs + 2800 },
               state: "pause" as const,
               stateTimerMs: 1800,
@@ -1741,8 +2226,19 @@ export const CrowdHuntModule: GameModule<
         p.userId === seeker.userId
           ? {
               ...p,
+              hearts: nextSeekerHearts,
+              eliminated: becameEliminated,
+              vx: becameEliminated ? 0 : p.vx,
+              vy: becameEliminated ? 0 : p.vy,
+              inputDx: becameEliminated ? 0 : p.inputDx,
+              inputDy: becameEliminated ? 0 : p.inputDy,
+              isMoving: becameEliminated ? false : p.isMoving,
+              sprinting: becameEliminated ? false : p.sprinting,
               captureCooldownMs: 1400,
-              speechBubble: { text: "Oops! Innocent guest!", expiresAtMs: state.elapsedMs + 2000 },
+              speechBubble: {
+                text: becameEliminated ? "Out of Hearts — Off-Duty!" : "Oops! Innocent guest!",
+                expiresAtMs: state.elapsedMs + 2200,
+              },
               stats: {
                 ...p.stats,
                 falseArrests: p.stats.falseArrests + 1,
@@ -1751,33 +2247,54 @@ export const CrowdHuntModule: GameModule<
           : p
       );
 
+      const heartTotals = computeSeekerHeartTotals(nextPlayers);
+      const remainingSeekers = nextPlayers.filter((p) => p.role === "seeker" && !p.eliminated).length;
+
       events.push({
         type: "FALSE_ARREST",
         seekerId: seeker.userId,
         seekerName: seeker.displayName,
         npcActorId: npcTarget.actorId,
-        strikesRemaining: nextStrikes,
+        strikesRemaining: heartTotals.remaining,
+        seekerHeartsRemaining: nextSeekerHearts,
+        seekerMaxHearts: seeker.maxHearts,
+        seekerEliminated: becameEliminated,
         x: npcTarget.x,
         y: npcTarget.y,
       });
 
+      const nextLogEntries: Array<{ id: string; text: string; atMs: number }> = [
+        {
+          id: `miss_${state.elapsedMs}_${seeker.userId}`,
+          text: `${seeker.displayName} grabbed an innocent guest! (${nextSeekerHearts}/${seeker.maxHearts} ♥ left · Guest Cleared ✓)`,
+          atMs: state.elapsedMs,
+        },
+      ];
+
+      if (becameEliminated) {
+        events.push({
+          type: "SEEKER_ELIMINATED",
+          seekerId: seeker.userId,
+          seekerName: seeker.displayName,
+          remainingSeekers,
+        });
+        nextLogEntries.push({
+          id: `elim_${state.elapsedMs}_${seeker.userId}`,
+          text: `💔 ${seeker.displayName} ran out of Hearts and is Off-Duty! (${remainingSeekers} Seeker${remainingSeekers === 1 ? "" : "s"} left)`,
+          atMs: state.elapsedMs,
+        });
+      }
+
       let nextState: CrowdHuntState = {
         ...state,
         rngState: rng.rngState,
-        strikesRemaining: nextStrikes,
+        strikesRemaining: heartTotals.remaining,
         players: nextPlayers,
         npcs: nextNpcs,
-        log: [
-          ...state.log.slice(-24),
-          {
-            id: `miss_${state.elapsedMs}_${seeker.userId}`,
-            text: `${seeker.displayName} grabbed an innocent guest! (${nextStrikes}/${state.maxStrikes} Strikes left)`,
-            atMs: state.elapsedMs,
-          },
-        ],
+        log: [...state.log.slice(-(25 - nextLogEntries.length)), ...nextLogEntries],
       };
 
-      if (nextStrikes <= 0) {
+      if (remainingSeekers <= 0) {
         nextState = finalizeRound(nextState, "hiders", "out_of_strikes", events);
       }
 
@@ -1791,7 +2308,16 @@ export const CrowdHuntModule: GameModule<
       const nextElapsed = state.elapsedMs + dtMs;
       const nextPhaseRem = Math.max(0, state.phaseRemainingMs - dtMs);
 
-      // Update player positions, stamina, cooldowns & survival scoring
+      // Prune expired active Callouts, Room Clues, and Sprint Dust Trails
+      const activeCallouts = state.activeCallouts.filter((c) => nextElapsed < c.expiresAtMs);
+      const activeCalloutIds = new Set(activeCallouts.map((c) => c.id));
+      let nextRoomClues: CrowdRoomClue[] = state.roomClues.filter((c) => nextElapsed < c.expiresAtMs);
+      let nextSprintTrails: CrowdSprintTrail[] = state.sprintTrails.filter(
+        (t) => nextElapsed < t.expiresAtMs
+      );
+      let nextLastCallAt = state.nextLastCallAtRemainingMs;
+
+      // Update player positions, stamina, cooldowns, sprint dust & survival scoring
       const allowGuardGate = state.phase === "HUNTING";
       const nextPlayers = state.players.map((p) => {
         let speechBubble = p.speechBubble;
@@ -1799,6 +2325,23 @@ export const CrowdHuntModule: GameModule<
           speechBubble = null;
         }
         const captureCooldownMs = Math.max(0, p.captureCooldownMs - dtMs);
+        const calloutCooldownMs = Math.max(0, p.calloutCooldownMs - dtMs);
+
+        // Expire Hider Callout prompt / emote cleanly
+        let activeCalloutId = p.activeCalloutId;
+        let calloutButtonOrder = p.calloutButtonOrder;
+        if (activeCalloutId && !activeCalloutIds.has(activeCalloutId)) {
+          activeCalloutId = null;
+          calloutButtonOrder = [];
+        }
+        let calloutResponseEmote = p.calloutResponseEmote;
+        let calloutWrong = p.calloutWrong;
+        let calloutEmoteExpiresAtMs = p.calloutEmoteExpiresAtMs;
+        if (calloutResponseEmote && nextElapsed >= calloutEmoteExpiresAtMs) {
+          calloutResponseEmote = null;
+          calloutWrong = false;
+          calloutEmoteExpiresAtMs = 0;
+        }
 
         // Award steady survival points to free Hiders during HUNTING (+1 pt per second)
         let survivalMs = p.stats.survivalMs;
@@ -1812,15 +2355,23 @@ export const CrowdHuntModule: GameModule<
           }
         }
 
-        // During ROUND_END freeze movement cleanly
-        if (state.phase === "ROUND_END") {
+        // During ROUND_END or when Seeker is eliminated ("Off-Duty"), freeze movement cleanly
+        if (state.phase === "ROUND_END" || p.eliminated) {
           return {
             ...p,
             vx: 0,
             vy: 0,
+            inputDx: 0,
+            inputDy: 0,
             isMoving: false,
             sprinting: false,
             captureCooldownMs,
+            calloutCooldownMs,
+            activeCalloutId,
+            calloutButtonOrder,
+            calloutResponseEmote,
+            calloutWrong,
+            calloutEmoteExpiresAtMs,
             speechBubble,
             stats: { ...p.stats, survivalMs, score },
           };
@@ -1888,6 +2439,26 @@ export const CrowdHuntModule: GameModule<
           facing = dirFromVector(p.inputDx, p.inputDy, facing);
         }
 
+        // Emit visible Sprint Dust Puffs behind sprinting Hiders during HUNTING!
+        let lastSprintTrailMs = p.lastSprintTrailMs;
+        if (
+          state.phase === "HUNTING" &&
+          p.role === "hider" &&
+          !p.jailed &&
+          sprinting &&
+          moving &&
+          nextElapsed - lastSprintTrailMs >= 220
+        ) {
+          lastSprintTrailMs = nextElapsed;
+          nextSprintTrails.push({
+            id: `st_${nextElapsed}_${p.seatIndex}`,
+            x: Math.round(x * 100) / 100,
+            y: Math.round(y * 100) / 100,
+            createdAtMs: nextElapsed,
+            expiresAtMs: nextElapsed + CROWD_SPRINT_TRAIL_MS,
+          });
+        }
+
         return {
           ...p,
           x,
@@ -1900,12 +2471,23 @@ export const CrowdHuntModule: GameModule<
           sprintEnergy,
           sprintLockedUntilMs,
           captureCooldownMs,
+          calloutCooldownMs,
+          activeCalloutId,
+          calloutButtonOrder,
+          calloutResponseEmote,
+          calloutWrong,
+          calloutEmoteExpiresAtMs,
+          lastSprintTrailMs,
           speechBubble,
           clientPosTickSynced: false,
           moveBudgetTiles,
           stats: { ...p.stats, survivalMs, score },
         };
       });
+
+      if (nextSprintTrails.length > 48) {
+        nextSprintTrails = nextSprintTrails.slice(-48);
+      }
 
       // Advance autonomous NPCs during HEAD_START and HUNTING with live spot exclusivity
       const reservedStops = new Set<number>();
@@ -1942,14 +2524,20 @@ export const CrowdHuntModule: GameModule<
           venue,
           finalPlayers,
           finalNpcs,
-          allowGuardGate
+          allowGuardGate,
+          nextElapsed
         );
         finalPlayers = separated.players;
         finalNpcs = separated.npcs;
       }
 
-      // Update Hider tasks & gentle anti-camp tells
-      const newlyCompletedTasks: Array<{ hiderId: string; taskId: string }> = [];
+      // Update Hider tasks, room-level Task Clues, 20s Anti-Camp Clues & Final 30s Last Call
+      const newlyCompletedTasks: Array<{
+        hiderId: string;
+        taskId: string;
+        roomName: string;
+      }> = [];
+      const newAntiCampRooms: string[] = [];
       let nextLog = state.log;
 
       if (state.phase === "HEAD_START") {
@@ -1959,6 +2547,8 @@ export const CrowdHuntModule: GameModule<
             ...p,
             activeTaskId: null,
             currentRoomName: getRoomNameAt(venue, p.x, p.y),
+            campAnchorX: p.x,
+            campAnchorY: p.y,
             timeSinceTaskOrRoomMs: 0,
             antiCampNextBubbleMs: CROWD_ANTI_CAMP_THRESHOLD_MS,
           };
@@ -2001,7 +2591,11 @@ export const CrowdHuntModule: GameModule<
             if (completedNow) {
               score += CROWD_TASK_POINTS;
               activeTaskId = null;
-              newlyCompletedTasks.push({ hiderId: p.userId, taskId: target.id });
+              newlyCompletedTasks.push({
+                hiderId: p.userId,
+                taskId: target.id,
+                roomName: target.roomName,
+              });
             } else {
               activeTaskId = target.id;
             }
@@ -2011,17 +2605,30 @@ export const CrowdHuntModule: GameModule<
           const hasIncompleteTasks = nextTasks.some((t) => !t.completed);
           let timeSinceTaskOrRoomMs = p.timeSinceTaskOrRoomMs;
           let antiCampNextBubbleMs = p.antiCampNextBubbleMs;
+          let campAnchorX = p.campAnchorX;
+          let campAnchorY = p.campAnchorY;
           let speechBubble = p.speechBubble;
 
-          if (!hasIncompleteTasks || progressedTask || (p.currentRoomName && roomNow !== p.currentRoomName)) {
+          const movedFarFromAnchor =
+            Math.hypot(p.x - campAnchorX, p.y - campAnchorY) >= CROWD_ANTI_CAMP_RADIUS;
+
+          if (
+            !hasIncompleteTasks ||
+            progressedTask ||
+            movedFarFromAnchor ||
+            (p.currentRoomName && roomNow !== p.currentRoomName)
+          ) {
             timeSinceTaskOrRoomMs = 0;
             antiCampNextBubbleMs = CROWD_ANTI_CAMP_THRESHOLD_MS;
+            campAnchorX = p.x;
+            campAnchorY = p.y;
           } else {
             timeSinceTaskOrRoomMs += dtMs;
             if (timeSinceTaskOrRoomMs >= antiCampNextBubbleMs) {
               const tell = ANTI_CAMP_BUBBLES[randInt(rng, ANTI_CAMP_BUBBLES.length)]!;
               speechBubble = { text: tell, expiresAtMs: nextElapsed + 2600 };
               antiCampNextBubbleMs += CROWD_ANTI_CAMP_REPEAT_MS;
+              newAntiCampRooms.push(roomNow);
             }
           }
 
@@ -2030,6 +2637,8 @@ export const CrowdHuntModule: GameModule<
             tasks: nextTasks,
             activeTaskId,
             currentRoomName: roomNow,
+            campAnchorX,
+            campAnchorY,
             timeSinceTaskOrRoomMs,
             antiCampNextBubbleMs,
             speechBubble,
@@ -2039,24 +2648,100 @@ export const CrowdHuntModule: GameModule<
 
         if (newlyCompletedTasks.length > 0) {
           const teamProg = computeTeamTaskProgress(finalPlayers);
-          for (const done of newlyCompletedTasks) {
+          for (let i = 0; i < newlyCompletedTasks.length; i++) {
+            const done = newlyCompletedTasks[i]!;
+            const anchor = getRoomAnchor(venue, done.roomName);
+            const clue: CrowdRoomClue = {
+              id: `clue_task_${nextElapsed}_${i}`,
+              kind: "task",
+              roomName: done.roomName,
+              x: anchor.x,
+              y: anchor.y,
+              createdAtMs: nextElapsed,
+              expiresAtMs: nextElapsed + CROWD_ROOM_CLUE_MS,
+            };
+            nextRoomClues.push(clue);
             events.push({
               type: "TASK_COMPLETED",
               hiderId: done.hiderId,
               taskId: done.taskId,
               tasksCompleted: teamProg.completed,
               tasksTotal: teamProg.total,
+              roomName: done.roomName,
+              roomX: anchor.x,
+              roomY: anchor.y,
             });
+            events.push({ type: "ROOM_CLUE", clue });
+            nextLog = [
+              ...nextLog.slice(-24),
+              {
+                id: `task_${nextElapsed}_${i}_${teamProg.completed}`,
+                text: `🔔 Task finished in ${done.roomName}! (${teamProg.completed}/${teamProg.total})`,
+                atMs: nextElapsed,
+              },
+            ];
           }
-          nextLog = [
-            ...nextLog.slice(-24),
-            {
-              id: `task_${nextElapsed}_${teamProg.completed}`,
-              text: `A Hider completed a venue task! (${teamProg.completed}/${teamProg.total})`,
-              atMs: nextElapsed,
-            },
-          ];
         }
+
+        if (newAntiCampRooms.length > 0) {
+          for (let i = 0; i < newAntiCampRooms.length; i++) {
+            const roomName = newAntiCampRooms[i]!;
+            const anchor = getRoomAnchor(venue, roomName);
+            const clue: CrowdRoomClue = {
+              id: `clue_camp_${nextElapsed}_${i}`,
+              kind: "camp",
+              roomName,
+              x: anchor.x,
+              y: anchor.y,
+              createdAtMs: nextElapsed,
+              expiresAtMs: nextElapsed + CROWD_ROOM_CLUE_MS,
+            };
+            nextRoomClues.push(clue);
+            events.push({ type: "ROOM_CLUE", clue });
+            nextLog = [
+              ...nextLog.slice(-24),
+              {
+                id: `camp_${nextElapsed}_${i}`,
+                text: `💤 Restless fidgeting spotted in ${roomName}!`,
+                atMs: nextElapsed,
+              },
+            ];
+          }
+        }
+
+        // Final 30s "Last Call" room pings every 10 seconds (30s, 20s, 10s)!
+        if (nextPhaseRem > 0 && nextPhaseRem <= nextLastCallAt) {
+          const freeHiders = finalPlayers.filter((p) => p.role === "hider" && !p.jailed);
+          if (freeHiders.length > 0) {
+            const picked = freeHiders[randInt(rng, freeHiders.length)]!;
+            const roomName = getRoomNameAt(venue, picked.x, picked.y);
+            const anchor = getRoomAnchor(venue, roomName);
+            const clue: CrowdRoomClue = {
+              id: `clue_lastcall_${nextElapsed}`,
+              kind: "last_call",
+              roomName,
+              x: anchor.x,
+              y: anchor.y,
+              createdAtMs: nextElapsed,
+              expiresAtMs: nextElapsed + CROWD_ROOM_CLUE_MS,
+            };
+            nextRoomClues.push(clue);
+            events.push({ type: "ROOM_CLUE", clue });
+            nextLog = [
+              ...nextLog.slice(-24),
+              {
+                id: `lastcall_${nextElapsed}`,
+                text: `⏰ Last Call: movement spotted in ${roomName}!`,
+                atMs: nextElapsed,
+              },
+            ];
+          }
+          nextLastCallAt = Math.max(-1, nextLastCallAt - CROWD_LAST_CALL_INTERVAL_MS);
+        }
+      }
+
+      if (nextRoomClues.length > 16) {
+        nextRoomClues = nextRoomClues.slice(-16);
       }
 
       let nextState: CrowdHuntState = {
@@ -2066,6 +2751,10 @@ export const CrowdHuntModule: GameModule<
         phaseRemainingMs: nextPhaseRem,
         players: finalPlayers,
         npcs: finalNpcs,
+        activeCallouts,
+        roomClues: nextRoomClues,
+        sprintTrails: nextSprintTrails,
+        nextLastCallAtRemainingMs: nextLastCallAt,
         log: nextLog,
       };
 
@@ -2080,6 +2769,7 @@ export const CrowdHuntModule: GameModule<
           ...nextState,
           phase: "HUNTING",
           phaseRemainingMs: state.config.huntSeconds * 1000,
+          nextLastCallAtRemainingMs: CROWD_LAST_CALL_START_MS,
           log: [
             ...nextState.log.slice(-24),
             {
@@ -2120,11 +2810,13 @@ export const CrowdHuntModule: GameModule<
           const fresh = buildRoundState(
             nextState.players,
             nextVenue,
+            state.mapTier,
             nextRoundNumber,
             state.config,
             rng,
             nextElapsed
           );
+          const heartTotals = computeSeekerHeartTotals(fresh.players);
           nextState = {
             ...nextState,
             rngState: rng.rngState,
@@ -2132,17 +2824,22 @@ export const CrowdHuntModule: GameModule<
             roundNumber: nextRoundNumber,
             venueId: nextVenue,
             phaseRemainingMs: CROWD_HEAD_START_MS,
-            strikesRemaining: state.maxStrikes,
+            strikesRemaining: heartTotals.remaining,
+            maxStrikes: heartTotals.max,
             guestPool: fresh.guestPool,
             players: fresh.players,
             npcs: fresh.npcs,
+            activeCallouts: [],
+            roomClues: [],
+            sprintTrails: [],
+            nextLastCallAtRemainingMs: CROWD_LAST_CALL_START_MS,
             actorOrder: fresh.actorOrder,
             lastRoundSummary: null,
             log: [
               ...nextState.log.slice(-24),
               {
                 id: `start_r${nextRoundNumber}`,
-                text: `Round ${nextRoundNumber} at ${getCrowdVenue(nextVenue).name}! New Seekers — 7s Head Start!`,
+                text: `Round ${nextRoundNumber} at ${getCrowdVenue(nextVenue, state.mapTier).name}! New Seekers — 7s Head Start!`,
                 atMs: nextElapsed,
               },
             ],
@@ -2157,13 +2854,15 @@ export const CrowdHuntModule: GameModule<
   },
 
   getPublicState(state: CrowdHuntState): CrowdPublicState {
-    const venue = getCrowdVenue(state.venueId);
+    const venue = getCrowdVenue(state.venueId, state.mapTier);
     const revealAll = state.phase === "ROUND_END" || state.phase === "FINISHED";
 
     const byActorId = new Map<string, PublicCrowdActor>();
 
     for (const p of state.players) {
       if (p.role === "seeker") {
+        // Eliminated ("Off-Duty") Seekers step off the venue floor during active hunting!
+        if (p.eliminated && !revealAll) continue;
         byActorId.set(p.actorId, {
           actorId: p.actorId,
           kind: "seeker",
@@ -2177,6 +2876,8 @@ export const CrowdHuntModule: GameModule<
           sprinting: p.sprinting,
           activity: "none",
           speechBubble: p.speechBubble?.text ?? null,
+          hearts: p.hearts,
+          maxHearts: p.maxHearts,
           displayName: p.displayName,
           userId: p.userId,
           avatarConfig: p.avatarConfig,
@@ -2202,6 +2903,8 @@ export const CrowdHuntModule: GameModule<
         });
       } else {
         // FREE HIDER: 100% indistinguishable from NPCs unless round ended!
+        const showEmote =
+          p.calloutResponseEmote !== null && state.elapsedMs < p.calloutEmoteExpiresAtMs;
         byActorId.set(p.actorId, {
           actorId: p.actorId,
           kind: "guest",
@@ -2215,6 +2918,8 @@ export const CrowdHuntModule: GameModule<
           sprinting: p.sprinting,
           activity: p.activity,
           speechBubble: p.speechBubble?.text ?? null,
+          calloutEmote: showEmote ? p.calloutResponseEmote : null,
+          calloutWrong: showEmote && p.calloutWrong,
           ...(revealAll
             ? {
                 displayName: p.displayName,
@@ -2227,6 +2932,10 @@ export const CrowdHuntModule: GameModule<
     }
 
     for (const n of state.npcs) {
+      const showNpcEmote =
+        n.calloutEmote !== null &&
+        state.elapsedMs >= n.calloutTriggerAtMs &&
+        state.elapsedMs < n.calloutEmoteExpiresAtMs;
       byActorId.set(n.actorId, {
         actorId: n.actorId,
         kind: "guest",
@@ -2240,6 +2949,8 @@ export const CrowdHuntModule: GameModule<
         sprinting: false,
         activity: n.activity,
         speechBubble: n.speechBubble?.text ?? null,
+        calloutEmote: showNpcEmote ? n.calloutEmote : null,
+        calloutWrong: false,
       });
     }
 
@@ -2258,6 +2969,7 @@ export const CrowdHuntModule: GameModule<
       roundNumber: state.roundNumber,
       totalRounds: state.totalRounds,
       venueId: state.venueId,
+      mapTier: state.mapTier,
       venueName: venue.name,
       venueSubtitle: venue.subtitle,
       elapsedMs: state.elapsedMs,
@@ -2270,12 +2982,18 @@ export const CrowdHuntModule: GameModule<
       teamTasksTotal: teamTasks.total,
       guestPool: state.guestPool,
       actors,
+      activeCallouts: state.activeCallouts,
+      roomClues: state.roomClues,
+      sprintTrails: state.sprintTrails,
       scoreboard: state.players.map((p) => ({
         userId: p.userId,
         displayName: p.displayName,
         seatIndex: p.seatIndex,
         role: p.role,
         jailed: p.jailed,
+        hearts: p.hearts,
+        maxHearts: p.maxHearts,
+        eliminated: p.eliminated,
         score: p.stats.score,
         captures: p.stats.captures,
         escapes: p.stats.escapes,
@@ -2289,13 +3007,17 @@ export const CrowdHuntModule: GameModule<
 
   getPrivateState(state: CrowdHuntState, playerId: string): CrowdPrivateState {
     const player = state.players.find((p) => p.userId === playerId);
-    const venue = getCrowdVenue(state.venueId);
+    const venue = getCrowdVenue(state.venueId, state.mapTier);
     if (!player) {
       return {
         myUserId: playerId,
         myActorId: "",
         myRole: "hider",
         myJailed: false,
+        myHearts: 0,
+        myMaxHearts: 0,
+        myEliminated: false,
+        myCalloutCooldownMs: 0,
         myDisguiseIndex: 0,
         mySprintEnergy: 100,
         myCaptureCooldownMs: 0,
@@ -2303,6 +3025,8 @@ export const CrowdHuntModule: GameModule<
         nearbyActivitySpotId: null,
         nearbyActivityKind: null,
         fellowHiderActorIds: [],
+        clearedNpcActorIds: [],
+        activeCalloutPrompt: null,
         myTasks: [],
         activeTaskId: null,
       };
@@ -2337,11 +3061,40 @@ export const CrowdHuntModule: GameModule<
             .map((p) => p.actorId)
         : [];
 
+    const clearedNpcActorIds =
+      player.role === "seeker"
+        ? state.npcs.filter((n) => n.clearedBySeekers).map((n) => n.actorId)
+        : [];
+
+    let activeCalloutPrompt: CrowdActiveCalloutPrompt | null = null;
+    if (player.role === "hider" && !player.jailed && player.activeCalloutId) {
+      const callout = state.activeCallouts.find((c) => c.id === player.activeCalloutId);
+      if (callout && state.elapsedMs < callout.expiresAtMs) {
+        activeCalloutPrompt = {
+          calloutId: callout.id,
+          seekerName: callout.seekerName,
+          targetEmote: callout.emote,
+          buttonOrder:
+            player.calloutButtonOrder.length === CALLOUT_EMOTES.length
+              ? [...player.calloutButtonOrder]
+              : [...CALLOUT_EMOTES],
+          startedAtMs: callout.startedAtMs,
+          windowEndsAtMs: callout.windowEndsAtMs,
+          respondedEmote: player.calloutResponseEmote,
+          wasWrong: player.calloutWrong,
+        };
+      }
+    }
+
     return {
       myUserId: player.userId,
       myActorId: player.actorId,
       myRole: player.role,
       myJailed: player.jailed,
+      myHearts: player.hearts,
+      myMaxHearts: player.maxHearts,
+      myEliminated: player.eliminated,
+      myCalloutCooldownMs: player.calloutCooldownMs,
       myDisguiseIndex: player.disguiseIndex,
       mySprintEnergy: Math.round(player.sprintEnergy),
       myCaptureCooldownMs: player.captureCooldownMs,
@@ -2349,6 +3102,8 @@ export const CrowdHuntModule: GameModule<
       nearbyActivitySpotId,
       nearbyActivityKind,
       fellowHiderActorIds,
+      clearedNpcActorIds,
+      activeCalloutPrompt,
       myTasks: player.role === "hider" ? player.tasks.map((t) => ({ ...t })) : [],
       activeTaskId: player.role === "hider" && !player.jailed ? player.activeTaskId : null,
       lastAckSeq: player.lastMoveSeq ?? 0,
@@ -2360,13 +3115,14 @@ export const CrowdHuntModule: GameModule<
   },
 
   getDisplayState(state: CrowdHuntState): CrowdDisplayState {
-    const venue = getCrowdVenue(state.venueId);
+    const venue = getCrowdVenue(state.venueId, state.mapTier);
     const hiders = state.players.filter((p) => p.role === "hider");
     return {
       phase: state.phase,
       roundNumber: state.roundNumber,
       totalRounds: state.totalRounds,
       venueId: state.venueId,
+      mapTier: state.mapTier,
       venueName: venue.name,
       strikesRemaining: state.strikesRemaining,
       hidersJailed: hiders.filter((p) => p.jailed).length,

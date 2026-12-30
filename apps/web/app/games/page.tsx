@@ -24,20 +24,24 @@ export default function GamesCataloguePage() {
               </h3>
               <ul className="mt-3 space-y-2 text-sm text-espresso-soft">
                 <li>
-                  <strong>4 Illustrated Partitioned Venues:</strong> Rotate across{" "}
-                  <em>Grand Bistro &amp; Patio</em>, <em>Sunlit Library</em>,{" "}
-                  <em>Night Market Plaza</em>, and <em>Botanical Art Gallery</em> — packed with{" "}
-                  <strong>34–38 lively NPCs</strong>!
+                  <strong>4 Illustrated Partitioned Venues (2–16 Players, Auto-Scaled Maps):</strong>{" "}
+                  Rotate across <em>Grand Bistro &amp; Patio</em>, <em>Sunlit Library</em>,{" "}
+                  <em>Night Market Plaza</em>, and <em>Botanical Art Gallery</em> — auto-scaling{" "}
+                  <strong>map size</strong> (Cozy 3-Room for 2–4p, Standard 4-Room for 5–8p, Grand
+                  6-Room 36×22 for 9–16p), <strong>1–4 Seekers</strong>, and{" "}
+                  <strong>18–38 NPCs</strong>!
                 </li>
                 <li>
-                  <strong>Random Shared Guest Pool &amp; Zero Gadgets:</strong> Hiders share outfits
-                  with dozens of NPCs and blend in by Sitting, Sipping, Browsing, and Waving — pure
-                  behavioral observation!
+                  <strong>Café Callout &amp; Room Clues:</strong> Seekers trigger{" "}
+                  <strong>Café Callout</strong> to freeze nearby NPCs and force Hiders to match a
+                  shuffled 4-emote prompt in 2.2s, while task completions, sprint dust trails, and
+                  Final 30s Last Call drop room-level clues!
                 </li>
                 <li>
-                  <strong>5 Shared Strikes &amp; Venue Jail:</strong> 1 Seeker (2–5p) or 2 Seekers
-                  (6–8p) send caught Hiders straight behind bars until round end, while wrong NPC
-                  arrests burn a Strike!
+                  <strong>Individual Seeker Hearts &amp; ✓ Cleared NPCs:</strong> Each Seeker gets{" "}
+                  <strong>6–7 personal Hearts</strong> (+1♥ &amp; +20s per real capture; wrong NPC
+                  grabs permanently clear that guest with ✓ — hit 0♥ to go Off-Duty while teammates
+                  clutch!).
                 </li>
               </ul>
             </div>
