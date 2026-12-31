@@ -53,6 +53,7 @@ import {
 import { Dialog } from "./Dialog";
 import type { TvOverlayModeProps } from "./TvControllerShell";
 import { WS_BASE_URL, getStoredToken } from "@/lib/api";
+import { bgmEngine } from "@/lib/bgm";
 import { buildNightTrialGuide } from "@/lib/guidedTutorials";
 import { NIGHT_TRIAL_PRELOAD_KEYS, soundEngine } from "@/lib/sound";
 import { FullscreenToggleButton } from "./FullscreenControls";
@@ -294,6 +295,20 @@ function TrialTable({
     const interval = setInterval(tick, 350);
     return () => clearInterval(interval);
   }, [phaseEndsAt]);
+
+  // Crossfade Night Trial BGM smoothly by scenario (Midnight / Town Square / On Trial)
+  useEffect(() => {
+    const track =
+      phase === "ROLE_REVEAL" || phase === "NIGHT"
+        ? "night-trial-night"
+        : phase === "TRIAL_DEFENSE" ||
+            phase === "JUDGEMENT" ||
+            phase === "LAST_WORDS" ||
+            phase === "EXILE_REVEAL"
+          ? "night-trial-trial"
+          : "night-trial-day";
+    bgmEngine.setTrack(track);
+  }, [phase]);
 
   // Play iron jail lock clank when detained inside the Warden's Lantern Cell at Night
   const prevJailedRef = useRef(false);

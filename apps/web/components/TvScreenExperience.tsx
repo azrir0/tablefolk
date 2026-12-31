@@ -171,10 +171,12 @@ export function TvScreenExperience() {
     };
   }, []);
 
+  const hasTvSession = Boolean(session);
+  const activeGameSlug = activeGame?.gameSlug ?? null;
   useEffect(() => {
-    if (!session) return;
-    bgmEngine.setTrack(activeGame ? activeGame.gameSlug : "lobby");
-  }, [session, activeGame]);
+    if (!hasTvSession) return;
+    bgmEngine.setTrack(activeGameSlug ?? "lobby");
+  }, [hasTvSession, activeGameSlug]);
 
   const syncTableFromRoomState = useCallback(
     (roomState: any, tableId: string) => {

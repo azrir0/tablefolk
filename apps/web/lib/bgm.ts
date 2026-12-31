@@ -103,8 +103,23 @@ export const BGM_TRACKS: Record<string, BgmTrackInfo> = {
   },
   "night-trial": {
     key: "night-trial",
-    url: "/audio/bgm/bgm-lantern-watch.mp3",
-    label: "Night Trial",
+    url: "/audio/bgm/bgm-night-trial-night.mp3",
+    label: "Night Trial — Midnight",
+  },
+  "night-trial-day": {
+    key: "night-trial-day",
+    url: "/audio/bgm/bgm-night-trial-day.mp3",
+    label: "Night Trial — Town Square",
+  },
+  "night-trial-night": {
+    key: "night-trial-night",
+    url: "/audio/bgm/bgm-night-trial-night.mp3",
+    label: "Night Trial — Midnight",
+  },
+  "night-trial-trial": {
+    key: "night-trial-trial",
+    url: "/audio/bgm/bgm-night-trial-trial.mp3",
+    label: "Night Trial — On Trial",
   },
 };
 
@@ -514,8 +529,17 @@ class CozyBgmEngine {
 
     const info = resolveTrackInfo(trackKey);
 
-    // Already on this track: ensure playing if unmuted, don't restart from 0:00.
-    if (this.trackKey === info.key && this.currentSlot && !this.currentSlot.disposed) {
+    // Already playing this exact track or URL: keep playback seamless without restarting.
+    if (
+      (this.trackKey === info.key || this.trackUrl === info.url) &&
+      this.currentSlot &&
+      !this.currentSlot.disposed
+    ) {
+      if (this.trackKey !== info.key || this.trackLabel !== info.label) {
+        this.trackKey = info.key;
+        this.trackLabel = info.label;
+        this.emit();
+      }
       if (!this.muted && this.currentSlot.audio.paused) {
         this.startPlayback(this.currentSlot);
       }
