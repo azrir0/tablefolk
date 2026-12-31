@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -29,6 +29,7 @@ import {
   validateDisplayName,
   validateSafeText,
   type FriendPresenceDTO,
+  type PlayerAchievementsSummaryDTO,
   type PlayerProfileStatsDTO,
   type UserProfileDTO,
 } from "@tablefolk/shared";
@@ -38,7 +39,10 @@ import {
   changeAccountPassword,
   clearStoredToken,
   deleteMyAccount,
+  fetchEconomySummary,
+  fetchMyAchievements,
   fetchMyProfile,
+  fetchPlayerAchievements,
   fetchPlayerProfileStats,
   getStoredToken,
   removeFriend,
@@ -47,6 +51,12 @@ import {
   sendFriendRequest,
   updateMyProfile,
 } from "@/lib/api";
+import {
+  getAvatarFrameStyle,
+  getEquippedTitleMeta,
+} from "@/lib/cosmeticVisuals";
+import { TrophyShowcase } from "./AchievementRewards";
+import { AchievementsModal } from "./AchievementsModal";
 import { AvatarCustomizerModal } from "./AvatarCustomizerModal";
 import { Dialog } from "./Dialog";
 import { GameIcon, gameSlugToIconName } from "./GameIcons";
@@ -110,6 +120,7 @@ export interface ProfileStatsViewProps {
   userId: string;
   viewer: UserProfileDTO | null;
   currentCafeRoomId?: string;
+  onEconomyChanged?: () => void;
   onProfileUpdated?: (updated: UserProfileDTO) => void;
   onCustomizeAvatar?: () => void;
   onJoinFriendCafe?: (presence: FriendPresenceDTO) => void;
@@ -124,6 +135,7 @@ export function ProfileStatsView({
   userId,
   viewer,
   currentCafeRoomId,
+  onEconomyChanged,
   onProfileUpdated,
   onCustomizeAvatar,
   onJoinFriendCafe,
@@ -153,6 +165,9 @@ export function ProfileStatsView({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
+  const [ownBeans, setOwnBeans] = useState<number | null>(null);
+  const [achievements, setAchievements] = useState<PlayerAchievementsSummaryDTO | null>(null);
+  const [showTrophyCase, setShowTrophyCase] = useState(false);
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -176,6 +191,34 @@ export function ProfileStatsView({
   const isOwnProfile = Boolean(
     data && (data.friendshipStatus === "self" || viewer?.userId === data.userId)
   );
+
+  const notifyEconomy = useRef(onEconomyChanged);
+  useEffect(() => { notifyEconomy.current = onEconomyChanged; }, [onEconomyChanged]);
+  const playerId = data?.userId;
+  const guest = data?.isGuest;
+  useEffect(() => {
+    setAchievements(null);
+    setOwnBeans(null);
+    setShowTrophyCase(false);
+    if (!playerId) return;
+    let cancelled = false;
+    const sync = isOwnProfile && !guest && Boolean(getStoredToken());
+    const request = sync ? fetchMyAchievements() : fetchPlayerAchievements(playerId);
+    request.then(result => {
+      if (cancelled) return;
+      setAchievements(result);
+      if (sync && result.newlyUnlockedIds.length) notifyEconomy.current?.();
+    }).catch(() => {
+      // The full case offers a retry even if the showcase is unavailable.
+    }).finally(() => {
+      // History sync can award Beans. Read the wallet only after that transaction.
+      if (!sync || cancelled) return;
+      fetchEconomySummary().then(wallet => {
+        if (!cancelled) setOwnBeans(wallet.wallet.beans);
+      }).catch(() => {});
+    });
+    return () => { cancelled = true; };
+  }, [isOwnProfile, playerId, guest]);
 
   function showTempNotice(msg: string) {
     setNotice(msg);
@@ -407,6 +450,9 @@ export function ProfileStatsView({
         : Boolean(data.presence.cafeRoomId))
   );
 
+  const avatarFrame = getAvatarFrameStyle(data.avatarConfig.frame);
+  const equippedTitle = getEquippedTitleMeta(data.avatarConfig.title);
+
   return (
     <div className={standalone ? "space-y-6" : "space-y-5"}>
       {notice && (
@@ -421,11 +467,18 @@ export function ProfileStatsView({
       {/* Hero Profile Card */}
       <div className="rounded-3xl border border-oat-300 bg-white p-5 shadow-sm">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-          {/* Avatar Medallion */}
+          {/* Avatar Medallion (with equipped cosmetic Frame) */}
           <div className="flex flex-col items-center gap-2 sm:shrink-0">
-            <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-b from-[#f3f5d1] to-[#dbe8ce] ring-4 ring-oat-100">
+            <div
+              className={`relative flex h-24 w-24 items-center justify-center rounded-full transition-all ${avatarFrame.containerClass}`}
+            >
               <AvatarSvg config={data.avatarConfig} size={86} />
             </div>
+            {avatarFrame.badgeText && (
+              <span className="rounded-full bg-oat-100 px-2.5 py-0.5 text-[10px] font-extrabold text-espresso-muted">
+                {avatarFrame.badgeText}
+              </span>
+            )}
             {isOwnProfile && onCustomizeAvatar && (
               <button
                 type="button"
@@ -443,6 +496,15 @@ export function ProfileStatsView({
               <h2 className="truncate font-display text-2xl font-bold text-espresso">
                 {data.displayName}
               </h2>
+              {equippedTitle && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold shadow-sm"
+                  style={equippedTitle.style}
+                >
+                  <span>{equippedTitle.icon}</span>
+                  <span>{equippedTitle.label}</span>
+                </span>
+              )}
               {data.isGuest ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amberwarm-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amberwarm-600">
                   Guest
@@ -450,6 +512,12 @@ export function ProfileStatsView({
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-sage-100 px-2.5 py-0.5 text-[11px] font-extrabold text-sage-700">
                   <ShieldCheck className="h-3.5 w-3.5" /> Registered
+                </span>
+              )}
+              {isOwnProfile && ownBeans !== null && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amberwarm-400 bg-amberwarm-100 px-2.5 py-0.5 text-[11px] font-extrabold text-espresso">
+                  <Coffee className="h-3 w-3 text-amberwarm-600" />
+                  {ownBeans.toLocaleString()} Beans
                 </span>
               )}
             </div>
@@ -697,6 +765,19 @@ export function ProfileStatsView({
           </div>
         </div>
       </div>
+
+      <TrophyShowcase summary={achievements} own={isOwnProfile} onOpen={() => setShowTrophyCase(true)} />
+      {showTrophyCase && (
+        <AchievementsModal
+          profile={viewer}
+          targetUserId={data.userId}
+          targetDisplayName={data.displayName}
+          initialSummary={achievements ?? undefined}
+          onEconomyChanged={onEconomyChanged}
+          onOpenUpgradeModal={onOpenUpgradeModal}
+          onClose={() => setShowTrophyCase(false)}
+        />
+      )}
 
       {/* Per-Game Stats Table */}
       <section className="rounded-3xl border border-oat-300 bg-white p-4 shadow-sm sm:p-5">
@@ -1066,6 +1147,7 @@ export interface ProfileStatsModalProps {
   userId: string;
   viewer: UserProfileDTO | null;
   currentCafeRoomId?: string;
+  onEconomyChanged?: () => void;
   onProfileUpdated?: (updated: UserProfileDTO) => void;
   onCustomizeAvatar?: () => void;
   onJoinFriendCafe?: (presence: FriendPresenceDTO) => void;
@@ -1079,6 +1161,7 @@ export function ProfileStatsModal({
   userId,
   viewer,
   currentCafeRoomId,
+  onEconomyChanged,
   onProfileUpdated,
   onCustomizeAvatar,
   onJoinFriendCafe,
@@ -1109,6 +1192,7 @@ export function ProfileStatsModal({
             userId={userId}
             viewer={viewer}
             currentCafeRoomId={currentCafeRoomId}
+            onEconomyChanged={onEconomyChanged}
             onProfileUpdated={onProfileUpdated}
             onCustomizeAvatar={onCustomizeAvatar}
             onJoinFriendCafe={onJoinFriendCafe}

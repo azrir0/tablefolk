@@ -15,6 +15,8 @@ import {
   type ChromaState,
 } from "@tablefolk/game-chroma-flip";
 import { verifyAuthToken } from "../services/auth.js";
+import { createWsRateLimiter } from "../middleware/wsRateLimit.js";
+import { distributeMatchBeans } from "./roomRewards.js";
 import {
   notifyCafeTableFinished,
   notifyCafeTableRestarted,
@@ -81,10 +83,13 @@ export class ChromaFlipRoom extends Room {
   private completedIdleTimer: ReturnType<typeof setTimeout> | null = null;
   private persistedFinish = false;
   private aborted = false;
+  private matchStartedAt = Date.now();
+  private wsLimiter = createWsRateLimiter();
 
   async onCreate(options: ChromaFlipRoomCreateOptions) {
     this.autoDispose = false;
     void this.setPrivate(true);
+    this.matchStartedAt = Date.now();
 
     this.cafeRoomId = options.cafeRoomId;
     this.tableId = options.tableId;
@@ -241,6 +246,7 @@ export class ChromaFlipRoom extends Room {
   }
 
   onLeave(client: Client) {
+    this.wsLimiter.clearSession(client.sessionId);
     const auth = client.auth as ChromaAuthedClient | undefined;
     if (!auth) return;
 
@@ -284,12 +290,17 @@ export class ChromaFlipRoom extends Room {
   }
 
   onDispose() {
+    this.wsLimiter.dispose();
     this.clearAllTimers();
     unregisterGameRoom(this.roomId);
   }
 
   private registerMessageHandlers() {
     this.onMessage("game.action", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "action")) {
+        client.send("game.error", { message: "Slow down a moment before sending more actions." });
+        return;
+      }
       const auth = client.auth as ChromaAuthedClient | undefined;
       if (!auth || auth.isSpectator || this.aborted) return;
 
@@ -313,6 +324,10 @@ export class ChromaFlipRoom extends Room {
     });
 
     this.onMessage("game.chat", (client, raw: { message?: string; quickIndex?: number }) => {
+      if (!this.wsLimiter.allow(client.sessionId, "chat")) {
+        client.send("game.error", { message: "Slow down a bit — chat rate limit reached." });
+        return;
+      }
       const auth = client.auth as ChromaAuthedClient | undefined;
       if (!auth) return;
 
@@ -349,6 +364,7 @@ export class ChromaFlipRoom extends Room {
     });
 
     this.onMessage("game.rematch", (client) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const auth = client.auth as ChromaAuthedClient | undefined;
       if (!auth || auth.isSpectator || this.gameState.phase !== "FINISHED") return;
 
@@ -520,6 +536,7 @@ export class ChromaFlipRoom extends Room {
     this.rematchVotes.clear();
     this.catchCheckedKey = "";
     this.persistedFinish = false;
+    this.matchStartedAt = Date.now();
     this.sessionId = `cf_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
     const rngSeed = crypto.randomInt(1, 2_000_000_000);
@@ -704,6 +721,22 @@ export class ChromaFlipRoom extends Room {
             })
             .onConflictDoNothing();
         }
+        await distributeMatchBeans({
+          sessionId: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          isTutorial: this.isTutorial,
+          matchStartedAt: this.matchStartedAt,
+          players: results.players,
+          botUserIds: this.botUserIds,
+          userIdToClient: this.userIdToClient,
+          matchFeatsByUser: Object.fromEntries(
+            this.gameState.players.map((sp) => [
+              sp.userId,
+              { score: sp.score },
+            ])
+          ),
+        });
       }
     } catch (err) {
       console.error("[ChromaFlipRoom] persistFinalResults error:", err);

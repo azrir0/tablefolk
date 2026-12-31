@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { BookOpen, Eye, EyeOff, Maximize2, MonitorPlay, Tv } from "lucide-react";
+import { FullscreenToggleButton } from "./FullscreenControls";
 
 export interface TvOverlayModeProps {
   /**
@@ -95,6 +96,7 @@ export function TvControllerShell({
 
         <div className="flex shrink-0 items-center gap-1.5">
           {headerMeta}
+          <FullscreenToggleButton variant="match" mobileOnly />
           {onToggleFullView && (
             <button
               type="button"

@@ -67,6 +67,18 @@ export function hasResources(
   return true;
 }
 
+function isValidResourcePool(pool: unknown): pool is ResourcePool {
+  if (!pool || typeof pool !== "object") return false;
+  const record = pool as Record<string, unknown>;
+  for (const r of RESOURCES) {
+    const v = record[r];
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 99) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function spendResources(
   pool: ResourcePool,
   cost: Partial<Record<ResourceType, number>>
@@ -412,6 +424,13 @@ export const HarborreachModule: GameModule<
       if (!state.pendingDiscardUserIds.includes(playerId)) {
         return { valid: false, code: "ALREADY_DISCARDED", message: "You do not need to discard." };
       }
+      if (!isValidResourcePool(action.resources)) {
+        return {
+          valid: false,
+          code: "INVALID_RESOURCE_POOL",
+          message: "Discard counts must be whole non-negative numbers.",
+        };
+      }
       const needed = Math.floor(countResources(player.resources) / 2);
       const given = countResources(action.resources);
       if (given !== needed) {
@@ -444,12 +463,22 @@ export const HarborreachModule: GameModule<
       if (state.activeTrade.declinedByUserIds.includes(playerId)) {
         return { valid: false, code: "ALREADY_DECLINED", message: "You already declined this offer." };
       }
-      if (action.accept && !hasResources(player.resources, state.activeTrade.want)) {
-        return {
-          valid: false,
-          code: "CANNOT_FULFILL_TRADE",
-          message: "You don't hold the requested resources for this trade.",
-        };
+      if (action.accept) {
+        if (!hasResources(player.resources, state.activeTrade.want)) {
+          return {
+            valid: false,
+            code: "CANNOT_FULFILL_TRADE",
+            message: "You don't hold the requested resources for this trade.",
+          };
+        }
+        const proposer = state.players.find((p) => p.userId === state.activeTrade!.fromUserId);
+        if (!proposer || !hasResources(proposer.resources, state.activeTrade.give)) {
+          return {
+            valid: false,
+            code: "PROPOSER_INSUFFICIENT_RESOURCES",
+            message: "Trade proposer no longer holds the offered resources.",
+          };
+        }
       }
       return { valid: true };
     }
@@ -497,7 +526,7 @@ export const HarborreachModule: GameModule<
       if (action.type !== "MOVE_BANDIT") {
         return { valid: false, code: "MUST_MOVE_BANDIT", message: "Move the Bandit Fox to another land hex!" };
       }
-      if (action.hexId < 0 || action.hexId >= state.board.hexes.length) {
+      if (!Number.isInteger(action.hexId) || action.hexId < 0 || action.hexId >= state.board.hexes.length) {
         return { valid: false, code: "INVALID_HEX", message: "Choose a valid island hex." };
       }
       if (action.hexId === state.banditHexId) {
@@ -597,6 +626,9 @@ export const HarborreachModule: GameModule<
       case "PLAY_SCROLL":
         return validatePlayScroll(state, active, action, false);
       case "BANK_TRADE": {
+        if (!RESOURCES.includes(action.give) || !RESOURCES.includes(action.receive)) {
+          return { valid: false, code: "INVALID_RESOURCE", message: "Choose valid resources to swap." };
+        }
         if (action.give === action.receive) {
           return { valid: false, code: "SAME_RESOURCE", message: "Choose two different resources to swap." };
         }
@@ -612,6 +644,13 @@ export const HarborreachModule: GameModule<
         return { valid: true };
       }
       case "OFFER_TRADE": {
+        if (!isValidResourcePool(action.give) || !isValidResourcePool(action.want)) {
+          return {
+            valid: false,
+            code: "INVALID_RESOURCE_POOL",
+            message: "Trade amounts must be whole non-negative numbers.",
+          };
+        }
         const giveTotal = countResources(action.give);
         const wantTotal = countResources(action.want);
         if (giveTotal <= 0 || wantTotal <= 0) {

@@ -183,7 +183,13 @@ export function Welcome({ onAuthenticated, inviteCode, roomId, tutorial, initial
               </h2>
               {(practice || inviteCode || roomId) && mode !== "forgot" && (
                 <p className="entry-destination">
-                  {practice ? `Guided practice · ${practice.title}` : inviteCode ? `Private café · ${inviteCode}` : "You’ve been invited to a café"}
+                  {practice
+                    ? `Guided practice · ${practice.title}`
+                    : inviteCode
+                      ? `Private café · ${inviteCode}`
+                      : /^[A-Za-z0-9]{6}$/.test(roomId || "")
+                        ? `Personal Room · ${roomId!.toUpperCase()}`
+                        : "You’ve been invited to a café"}
                 </p>
               )}
               <fieldset disabled={busy}>

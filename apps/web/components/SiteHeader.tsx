@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   Armchair,
@@ -10,6 +10,7 @@ import {
   Dices,
   HelpCircle,
   Menu,
+  Shield,
   Trophy,
   Tv,
   UserCircle2,
@@ -17,14 +18,35 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { fetchEconomySummary, getStoredToken } from "@/lib/api";
 import { Dialog } from "./Dialog";
 
 export function SiteHeader({ page, onLogin }: {
-  page: "home" | "games" | "leaderboard" | "profile" | "privacy";
+  page: "home" | "games" | "leaderboard" | "profile" | "privacy" | "admin";
   onLogin?: () => void;
 }) {
   const [help, setHelp] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    const token = getStoredToken();
+    if (!token) {
+      setIsAdmin(false);
+      return;
+    }
+    let cancelled = false;
+    fetchEconomySummary()
+      .then((summary) => {
+        if (!cancelled) setIsAdmin(Boolean(summary.isAdmin));
+      })
+      .catch(() => {
+        if (!cancelled) setIsAdmin(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const links = (
     <>
       <Link onClick={() => setMenu(false)} href="/" aria-current={page === "home" ? "page" : undefined} className="nav-home">
@@ -53,6 +75,16 @@ export function SiteHeader({ page, onLogin }: {
       >
         <Tv /> <span>TV Mode</span>
       </Link>
+      {isAdmin && (
+        <Link
+          onClick={() => setMenu(false)}
+          href="/admin"
+          aria-current={page === "admin" ? "page" : undefined}
+          aria-label="Admin dashboard"
+        >
+          <Shield /> <span>Admin</span>
+        </Link>
+      )}
       <button
         onClick={() => { setMenu(false); setHelp(true); }}
         aria-label="How to play"

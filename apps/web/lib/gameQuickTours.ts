@@ -83,7 +83,11 @@ export type QuickTourVisualId =
   | "ch-crowd"
   | "ch-blend"
   | "ch-jail"
-  | "ch-venues";
+  | "ch-venues"
+  | "nt-roles"
+  | "nt-night"
+  | "nt-casebook"
+  | "nt-trial";
 
 export interface QuickTourFeatureBullet {
   label: string;
@@ -1810,6 +1814,103 @@ export const GAME_QUICK_TOURS: Record<SupportedGameSlug, GameQuickTourConfig> = 
       },
     ],
   },
+  "night-trial": {
+    slug: "night-trial",
+    title: "Night Trial",
+    subtitle: "From your first night to the verdict",
+    estimatedSec: 40,
+    icon: "game-night",
+    steps: [
+      {
+        id: "nt-step-1",
+        targetId: "nt-header",
+        badge: "Know your role",
+        title: "Start with your secret role",
+        icon: "game-night",
+        accent: "sage",
+        summary:
+          "Check who you play for and how to win. The Town needs to find the Syndicate. The Syndicate needs to control the vote.",
+        features: [
+          {
+            label: "Classic Trial",
+            detail: "Five to sixteen players. Look under Roles for the exact mix at your table.",
+          },
+          {
+            label: "Chaos Square",
+            detail: "Six or more players can add a Lone Wolf who hunts both sides.",
+          },
+        ],
+        tryItHint: "Select your role badge to check your power in private.",
+        visualId: "nt-roles",
+      },
+      {
+        id: "nt-step-2",
+        targetId: "nt-square",
+        badge: "Night",
+        title: "Pick a target",
+        icon: "lw-spyglass",
+        accent: "amber",
+        summary:
+          "Check the action labels on the Square. As the Inspector, select Mae to learn whether she seems suspicious at dawn.",
+        features: [
+          {
+            label: "Changing your mind",
+            detail: "Select a different player before the night ends. Select the same player to cancel.",
+          },
+          {
+            label: "Lantern Cell",
+            detail: "The Warden picks a prisoner during the day. If detained at night, open Chat to speak privately with the Warden.",
+          },
+        ],
+        tryItHint: "If your role has no night action, take notes or tap Ready.",
+        visualId: "nt-night",
+      },
+      {
+        id: "nt-step-3",
+        targetId: "nt-casebook",
+        badge: "Dawn",
+        title: "Keep a Casebook",
+        icon: "game-trails",
+        accent: "sage",
+        summary:
+          "Read the Morning Gazette. Open a fallen player’s card to read their notes. In your own Casebook, select a suggested clue to save it.",
+        features: [
+          {
+            label: "Private until you fall",
+            detail: "Your saved entries and final note become public on elimination or when the match ends.",
+          },
+          {
+            label: "Sharing a lead",
+            detail: "Preview post shows up to five recent entries. Only Post to Square sends the excerpt to everyone.",
+          },
+        ],
+        tryItHint: "Compare your result with another player’s story before sharing it.",
+        visualId: "nt-casebook",
+      },
+      {
+        id: "nt-step-4",
+        targetId: "nt-square",
+        badge: "Trial",
+        title: "Hear the defense",
+        icon: "vm-magistrate",
+        accent: "terracotta",
+        summary:
+          "Accuse a suspect to put them on trial. Listen to their defense, then vote Guilty to exile them, Innocent to spare them or Abstain to sit out.",
+        features: [
+          {
+            label: "Mayor",
+            detail: "A Mayor can reveal in public to gain three votes but loses the Healer’s protection.",
+          },
+          {
+            label: "Ghost Lounge",
+            detail: "After elimination, chat with other ghosts and bet on up to two suspected Syndicate members or a Lone Wolf.",
+          },
+        ],
+        tryItHint: "The Trickster wins by getting exiled. A guilty verdict may be exactly what they want.",
+        visualId: "nt-trial",
+      },
+    ],
+  },
 };
 
 export function getGameQuickTour(slug?: string): GameQuickTourConfig {
@@ -1826,6 +1927,7 @@ export function getGameQuickTour(slug?: string): GameQuickTourConfig {
   if (slug === "bistro-pass") return GAME_QUICK_TOURS["bistro-pass"];
   if (slug === "skillet-rush") return GAME_QUICK_TOURS["skillet-rush"];
   if (slug === "crowd-hunt") return GAME_QUICK_TOURS["crowd-hunt"];
+  if (slug === "night-trial") return GAME_QUICK_TOURS["night-trial"];
   return GAME_QUICK_TOURS["treasure-trails"];
 }
 

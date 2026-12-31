@@ -49,6 +49,7 @@ import {
   getActiveGameForUser,
   lookupPrivateCafeRoom,
 } from "../services/roomRegistry.js";
+import { getPersonalRoomByCode } from "../services/personalRooms.js";
 import { cafeCapacityQueue } from "../services/capacityQueue.js";
 import { resolveVoiceIceServers } from "../services/voiceIce.js";
 import {
@@ -98,6 +99,18 @@ const privateCafeLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   maxRequests: 10,
   message: "Too many private cafés created recently. Please wait a moment.",
+});
+
+const privateCodeResolveLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 30,
+  message: "Too many access code lookups. Please wait a few minutes.",
+});
+
+const profileWriteLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 45,
+  message: "Too many profile updates recently. Please wait a moment.",
 });
 
 const reportLimiter = createRateLimiter({
@@ -196,7 +209,7 @@ const PrivateCafeCreateSchema = z.object({
 });
 
 const ReportSchema = z.object({
-  targetUserId: z.string().min(1),
+  targetUserId: z.string().trim().min(1).max(64),
   reason: z.string().trim().min(3).max(300),
   context: z.record(z.unknown()).optional(),
 });
@@ -210,6 +223,12 @@ async function requireAuth(req: Request, res: Response): Promise<string | null> 
   }
   try {
     const payload = await verifyAuthToken(token);
+    if (payload.isTvDisplay) {
+      res.status(403).json({
+        error: "TV display tokens are read-only room spectators and cannot access player endpoints.",
+      });
+      return null;
+    }
     return payload.sub;
   } catch {
     res.status(401).json({ error: "Invalid or expired session token." });
@@ -223,6 +242,7 @@ async function getOptionalAuth(req: Request): Promise<string | null> {
   if (!token) return null;
   try {
     const payload = await verifyAuthToken(token);
+    if (payload.isTvDisplay) return null;
     return payload.sub;
   } catch {
     return null;
@@ -262,7 +282,10 @@ function sendRouteError(res: Response, err: unknown, fallbackStatus = 400): void
     res.status(503).json({ error: DB_UNAVAILABLE_MSG });
     return;
   }
-  res.status(fallbackStatus).json({ error: (err as Error).message || "Request failed." });
+  console.error("[TableFolk API] Unexpected error:", err);
+  res.status(fallbackStatus).json({
+    error: fallbackStatus >= 500 ? "Internal server error." : "Request failed.",
+  });
 }
 
 export function createApiRouter(): Router {
@@ -336,14 +359,23 @@ export function createApiRouter(): Router {
 
   // Split auth rate limiters so 30–50+ friends on shared event Wi-Fi can enter as Guests
   // or Google Sign-In cleanly while keeping strict brute-force protection on passwords.
+  router.use("/auth", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  });
   router.use("/auth/login", passwordAuthLimiter);
   router.use("/auth/register", passwordAuthLimiter);
   router.use("/auth/upgrade", passwordAuthLimiter);
   router.use("/auth/password", passwordAuthLimiter);
+  router.use("/auth/reset-password", passwordAuthLimiter);
+  router.use("/auth/change-password", passwordAuthLimiter);
+  router.use("/auth/revoke-sessions", passwordAuthLimiter);
+  router.use("/auth/account", passwordAuthLimiter);
   router.use("/auth/guest", partyAuthLimiter);
   router.use("/auth/google", partyAuthLimiter);
   router.use("/auth/me", profileReadLimiter);
   router.use("/cafes/private", privateCafeLimiter);
+  router.use("/cafes/resolve-code", privateCodeResolveLimiter);
   router.use("/reports", reportLimiter);
 
   router.post("/auth/guest", async (req, res) => {
@@ -469,7 +501,7 @@ export function createApiRouter(): Router {
         emailDeliveryEnabled: result.emailDeliveryEnabled,
         message: result.emailDeliveryEnabled
           ? "If an account matches that email, a password reset link is on its way (valid for 30 minutes)."
-          : "Reset request recorded. Email delivery is not configured on this server yet (set MAIL_WEBHOOK_URL or RESEND_API_KEY on Render to send reset emails).",
+          : "Reset request recorded. Email delivery is not enabled on this server yet.",
         ...(result.devResetUrl ? { devResetUrl: result.devResetUrl } : {}),
       });
     } catch (err) {
@@ -545,7 +577,8 @@ export function createApiRouter(): Router {
 
   // --- Profile, Stats & Avatar ---
 
-  router.get("/me", async (req, res) => {
+  router.get("/me", profileReadLimiter, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     const userId = await requireAuth(req, res);
     if (!userId) return;
     try {
@@ -560,7 +593,8 @@ export function createApiRouter(): Router {
     }
   });
 
-  router.get("/me/active-game", async (req, res) => {
+  router.get("/me/active-game", profileReadLimiter, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     const userId = await requireAuth(req, res);
     if (!userId) return;
     res.json({ activeGame: getActiveGameForUser(userId) });
@@ -591,10 +625,10 @@ export function createApiRouter(): Router {
     }
   };
 
-  router.patch("/me/avatar", handleAvatarUpdate);
-  router.patch("/profile/avatar", handleAvatarUpdate);
+  router.patch("/me/avatar", profileWriteLimiter, handleAvatarUpdate);
+  router.patch("/profile/avatar", profileWriteLimiter, handleAvatarUpdate);
 
-  router.patch("/profile", async (req, res) => {
+  router.patch("/profile", profileWriteLimiter, async (req, res) => {
     const userId = await requireAuth(req, res);
     if (!userId) return;
     const parsed = ProfileUpdatePayloadSchema.safeParse(req.body ?? {});
@@ -630,8 +664,8 @@ export function createApiRouter(): Router {
     }
   });
 
-  router.get("/profile/:userId", async (req, res) => {
-    const targetUserId = (req.params.userId || "").trim();
+  router.get("/profile/:userId", profileReadLimiter, async (req, res) => {
+    const targetUserId = String(req.params.userId || "").trim();
     if (!targetUserId) {
       res.status(400).json({ error: "User ID required." });
       return;
@@ -647,7 +681,8 @@ export function createApiRouter(): Router {
 
   // --- Friendlist & Player Search ---
 
-  router.get("/friends", async (req, res) => {
+  router.get("/friends", profileReadLimiter, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     const userId = await requireAuth(req, res);
     if (!userId) return;
     try {
@@ -658,7 +693,8 @@ export function createApiRouter(): Router {
     }
   });
 
-  router.get("/users/search", async (req, res) => {
+  router.get("/users/search", profileReadLimiter, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     const userId = await requireAuth(req, res);
     if (!userId) return;
     const q = typeof req.query.q === "string" ? req.query.q : "";
@@ -724,7 +760,7 @@ export function createApiRouter(): Router {
 
   // --- Leaderboard (STRICTLY REGISTERED USERS ONLY) ---
 
-  router.get("/leaderboard", async (req, res) => {
+  router.get("/leaderboard", profileReadLimiter, async (req, res) => {
     const game = typeof req.query.game === "string" ? req.query.game : "all";
     const limitParam =
       typeof req.query.limit === "string" ? Number.parseInt(req.query.limit, 10) : 50;
@@ -967,12 +1003,35 @@ export function createApiRouter(): Router {
         return;
       }
 
-      const isPrivate = Boolean(roomInfo.private || code);
+      const isPersonalRoom = Boolean(roomInfo.metadata?.isPersonalRoom);
+      const isPrivate = Boolean(
+        roomInfo.private || roomInfo.metadata?.isPrivate || isPersonalRoom || code
+      );
       if (isPrivate && !code) {
         res.status(403).json({
           error: "Private cafés require the room access code to cast to TV.",
         });
         return;
+      }
+
+      if (isPersonalRoom) {
+        const personalCode =
+          typeof roomInfo.metadata?.personalRoomCode === "string"
+            ? roomInfo.metadata.personalRoomCode.trim().toUpperCase()
+            : "";
+        if (!personalCode || !code || code !== personalCode) {
+          res.status(403).json({
+            error: "TV display cannot attach to this Personal Room without a matching open room code.",
+          });
+          return;
+        }
+        const livePersonalRoom = await getPersonalRoomByCode(personalCode, null);
+        if (!livePersonalRoom || livePersonalRoom.accessMode !== "open") {
+          res.status(403).json({
+            error: "TV display cannot attach to a locked or friends-only Personal Room.",
+          });
+          return;
+        }
       }
 
       const { token: tvToken } = await signTvDisplayToken(roomInfo.roomId);
@@ -1009,6 +1068,15 @@ export function createApiRouter(): Router {
       res.status(400).json({ error: "Provide target and reason." });
       return;
     }
+    if (parsed.data.targetUserId === userId) {
+      res.status(400).json({ error: "You cannot submit a report against yourself." });
+      return;
+    }
+    const safeContext = parsed.data.context ?? {};
+    if (JSON.stringify(safeContext).length > 4096) {
+      res.status(400).json({ error: "Report context payload is too large." });
+      return;
+    }
     try {
       const db = await getDb();
       await db.insert(playerReports).values({
@@ -1016,7 +1084,7 @@ export function createApiRouter(): Router {
         reporterId: userId,
         targetId: parsed.data.targetUserId,
         reason: parsed.data.reason,
-        contextJson: parsed.data.context ?? {},
+        contextJson: safeContext,
       });
       res.json({ ok: true });
     } catch (err) {

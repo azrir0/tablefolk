@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" fill="none">
+  <defs>
+    <linearGradient id="nt-sky" x1="0" y1="0" x2="0" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E1329"/>
+      <stop offset="55%" stop-color="#1A2242"/>
+      <stop offset="100%" stop-color="#271E35"/>
+    </linearGradient>
+    <radialGradient id="nt-moon-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#FEF3C7" stop-opacity="0.55"/>
+      <stop offset="65%" stop-color="#F59E0B" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0E1329" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nt-lantern" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#FDE68A" stop-opacity="0.72"/>
+      <stop offset="70%" stop-color="#F59E0B" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Starry midnight sky -->
+  <rect width="640" height="400" fill="url(#nt-sky)"/>
+  <g fill="#FEF3C7" opacity="0.75">
+    <circle cx="72" cy="46" r="2.2"/>
+    <circle cx="136" cy="88" r="1.6"/>
+    <circle cx="210" cy="38" r="2.4"/>
+    <circle cx="424" cy="52" r="2"/>
+    <circle cx="516" cy="96" r="1.7"/>
+    <circle cx="578" cy="44" r="2.3"/>
+    <circle cx="372" cy="28" r="1.5"/>
+    <circle cx="268" cy="72" r="1.5"/>
+  </g>
+
+  <!-- Luminous crescent moon -->
+  <circle cx="320" cy="96" r="126" fill="url(#nt-moon-glow)"/>
+  <path d="M338 42A54 54 0 1 0 368 134A42 42 0 1 1 338 42Z" fill="#FDE68A" stroke="#3B2B26" stroke-width="3.5" stroke-linejoin="round"/>
+
+  <!-- Cobblestone village square -->
+  <ellipse cx="320" cy="340" rx="340" ry="135" fill="#2A263C" stroke="#181525" stroke-width="4"/>
+  <ellipse cx="320" cy="328" rx="225" ry="74" fill="#37324F" stroke="#4D466D" stroke-width="2.5" stroke-dasharray="10 8"/>
+
+  <!-- Ring of cozy medieval timber cottages around the square -->
+  <!-- Left cottage -->
+  <g stroke="#14101D" stroke-width="3.5" stroke-linejoin="round">
+    <rect x="44" y="182" width="118" height="96" rx="6" fill="#463A59"/>
+    <path d="M30 188L103 122L176 188Z" fill="#6F3748"/>
+    <rect x="64" y="210" width="26" height="30" rx="4" fill="#FDE68A"/>
+    <rect x="114" y="210" width="26" height="30" rx="4" fill="#231D30"/>
+    <path d="M77 210V240M64 225H90" stroke="#463A59" stroke-width="2.5"/>
+  </g>
+  <!-- Right cottage -->
+  <g stroke="#14101D" stroke-width="3.5" stroke-linejoin="round">
+    <rect x="478" y="182" width="118" height="96" rx="6" fill="#463A59"/>
+    <path d="M464 188L537 122L610 188Z" fill="#31526B"/>
+    <rect x="498" y="210" width="26" height="30" rx="4" fill="#231D30"/>
+    <rect x="548" y="210" width="26" height="30" rx="4" fill="#FDE68A"/>
+    <path d="M561 210V240M548 225H574" stroke="#463A59" stroke-width="2.5"/>
+  </g>
+
+  <!-- Hanging lantern posts -->
+  <circle cx="192" cy="214" r="46" fill="url(#nt-lantern)"/>
+  <circle cx="448" cy="214" r="46" fill="url(#nt-lantern)"/>
+  <g stroke="#14101D" stroke-width="3" stroke-linecap="round">
+    <path d="M180 288V186H194"/>
+    <rect x="186" y="198" width="14" height="22" rx="4" fill="#FDE68A"/>
+    <path d="M460 288V186H446"/>
+    <rect x="440" y="198" width="14" height="22" rx="4" fill="#FDE68A"/>
+  </g>
+
+  <!-- Townfolk & Cloaked Syndicate silhouettes around the square -->
+  <g stroke="#14101D" stroke-width="3">
+    <!-- Left Townfolk (Inspector) -->
+    <circle cx="152" cy="306" r="18" fill="#3B82A6"/>
+    <circle cx="152" cy="278" r="15" fill="#F3C6A5"/>
+    <path d="M135 273L169 273L164 260Q152 252 140 260Z" fill="#1E3A5F"/>
+    <!-- Left-mid hooded figure -->
+    <circle cx="222" cy="336" r="18" fill="#336B58"/>
+    <circle cx="222" cy="308" r="15" fill="#E5AA7B"/>
+    <path d="M206 306C206 289 238 289 238 306Z" fill="#4A312C"/>
+    <!-- Right-mid Syndicate shadow -->
+    <circle cx="418" cy="336" r="18" fill="#8E2438"/>
+    <circle cx="418" cy="308" r="15" fill="#FDE7D6"/>
+    <path d="M401 304C401 286 435 286 435 304Z" fill="#23192D"/>
+    <rect x="407" y="302" width="22" height="6" rx="3" fill="#14101D"/>
+    <!-- Right Townfolk (Warden / Lantern) -->
+    <circle cx="488" cy="306" r="18" fill="#B57B2E"/>
+    <circle cx="488" cy="278" r="15" fill="#C88456"/>
+    <path d="M472 276C472 258 504 258 504 276Z" fill="#2D243A"/>
+  </g>
+
+  <!-- Central Oak Trial Stand & Golden Gavel -->
+  <g stroke="#14101D" stroke-width="3.5" stroke-linejoin="round">
+    <rect x="242" y="256" width="156" height="44" rx="10" fill="#7A4C2E"/>
+    <rect x="256" y="242" width="128" height="22" rx="6" fill="#A66D42"/>
+    <!-- Open Casebook Ledger on podium -->
+    <path d="M276 232L320 226L364 232V250L320 246L276 250Z" fill="#FAF2E1"/>
+    <line x1="320" y1="226" x2="320" y2="246" stroke="#8E6743" stroke-width="2.5"/>
+    <!-- Golden Trial Gavel raised above podium -->
+    <g transform="translate(320 198) rotate(-26)">
+      <rect x="-6" y="-4" width="12" height="54" rx="4" fill="#B87A3D"/>
+      <rect x="-32" y="-20" width="64" height="24" rx="7" fill="#F4C145"/>
+      <rect x="-36" y="-23" width="12" height="30" rx="4" fill="#D99326"/>
+      <rect x="24" y="-23" width="12" height="30" rx="4" fill="#D99326"/>
+    </g>
+  </g>
+
+  <!-- Subtle glowing verdict tags -->
+  <g font-family="system-ui, sans-serif" font-weight="800" font-size="13">
+    <rect x="244" y="318" width="68" height="24" rx="12" fill="#BE123C" stroke="#FDA4AF" stroke-width="1.5"/>
+    <text x="278" y="334" text-anchor="middle" fill="#FFF5F7">GUILTY</text>
+    <rect x="328" y="318" width="76" height="24" rx="12" fill="#047857" stroke="#6EE7B7" stroke-width="1.5"/>
+    <text x="366" y="334" text-anchor="middle" fill="#ECFDF5">INNOCENT</text>
+  </g>
+</svg>

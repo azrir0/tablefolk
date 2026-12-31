@@ -3,9 +3,11 @@ import { eq, executeRawQuery, friendships, getDb, users } from "@tablefolk/db";
 import {
   AvatarConfigSchema,
   DEFAULT_AVATAR_CONFIG,
+  createOfflinePresence,
   getGameDisplayName,
   type AvatarConfig,
   type FriendItemDTO,
+  type FriendPresenceDTO,
   type FriendsOverviewDTO,
   type FriendshipStatus,
   type LeaderboardEntryDTO,
@@ -53,6 +55,34 @@ function escapeIlikePattern(input: string): string {
   return input.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
+/**
+ * Redacts private café room IDs and access codes for non-friends / pending / blocked / unauthenticated viewers
+ * so strangers can never scrape private room codes from profiles, search, or pending friend requests.
+ */
+function sanitizePresenceForRelationship(
+  presence: FriendPresenceDTO,
+  relationship: RelationshipStatus
+): FriendPresenceDTO {
+  if (relationship === "blocked") {
+    return createOfflinePresence(presence.updatedAt);
+  }
+  if (relationship !== "friends" && relationship !== "self" && presence.isPrivateCafe) {
+    return {
+      ...presence,
+      cafeRoomId: null,
+      cafeName: "Private Café",
+      accessCode: null,
+      label:
+        presence.status === "in-game"
+          ? presence.gameTitle
+            ? `Playing ${presence.gameTitle}`
+            : "In a Match"
+          : "In a Private Café",
+    };
+  }
+  return presence;
+}
+
 async function assertRegisteredUser(userId: string): Promise<{ id: string; isGuest: boolean }> {
   const db = await getDb();
   const [row] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
@@ -89,6 +119,15 @@ function mapFriendshipRow(viewerUserId: string, row: RawFriendshipJoinRow): Frie
         ? "incoming"
         : "outgoing";
 
+  const relationship: RelationshipStatus =
+    status === "ACCEPTED"
+      ? "friends"
+      : status === "BLOCKED"
+        ? "blocked"
+        : direction === "incoming"
+          ? "incoming"
+          : "outgoing";
+
   return {
     friendshipId: row.friendship_id,
     userId: row.other_user_id,
@@ -97,7 +136,7 @@ function mapFriendshipRow(viewerUserId: string, row: RawFriendshipJoinRow): Frie
     avatarConfig: parseAvatar(row.other_avatar_config),
     status,
     direction,
-    presence: getUserPresence(row.other_user_id),
+    presence: sanitizePresenceForRelationship(getUserPresence(row.other_user_id), relationship),
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at),
   };
@@ -276,18 +315,21 @@ export async function searchRegisteredUsers(
     [viewerUserId, containsPattern, prefixPattern]
   );
 
-  return rows.map((row) => ({
-    userId: row.user_id,
-    displayName: row.display_name || "Explorer",
-    bio: row.bio ?? "",
-    avatarConfig: parseAvatar(row.avatar_config),
-    presence: getUserPresence(row.user_id),
-    relationship: resolveRelationship(viewerUserId, row.user_id, {
+  return rows.map((row) => {
+    const relationship = resolveRelationship(viewerUserId, row.user_id, {
       requester_id: row.requester_id,
       status: row.f_status,
-    }),
-    friendshipId: row.friendship_id ?? null,
-  }));
+    });
+    return {
+      userId: row.user_id,
+      displayName: row.display_name || "Explorer",
+      bio: row.bio ?? "",
+      avatarConfig: parseAvatar(row.avatar_config),
+      presence: sanitizePresenceForRelationship(getUserPresence(row.user_id), relationship),
+      relationship,
+      friendshipId: row.friendship_id ?? null,
+    };
+  });
 }
 
 interface RawFriendshipRow extends Record<string, unknown> {
@@ -800,7 +842,7 @@ export async function getPlayerProfileStats(
     isGuest: Boolean(user.is_guest),
     createdAt: toIsoString(user.created_at),
     avatarConfig: parseAvatar(user.avatar_config),
-    presence: getUserPresence(user.user_id),
+    presence: sanitizePresenceForRelationship(getUserPresence(user.user_id), friendshipStatus),
     friendshipStatus,
     friendshipId,
     overall: {

@@ -308,6 +308,9 @@ export const TreasureTrailsModule: GameModule<
       if (state.phase !== "ROUND_END") {
         return { valid: false, code: "NOT_ROUND_END", message: "Round is still active." };
       }
+      if (!state.players.some((p) => p.userId === playerId)) {
+        return { valid: false, code: "UNKNOWN_PLAYER", message: "Only seated players can advance the round." };
+      }
       return { valid: true };
     }
 
@@ -322,6 +325,17 @@ export const TreasureTrailsModule: GameModule<
 
     switch (action.type) {
       case "PLACE_PATH": {
+        if (
+          !Number.isInteger(action.x) ||
+          !Number.isInteger(action.y) ||
+          (action.rotation !== 0 && action.rotation !== 180)
+        ) {
+          return {
+            valid: false,
+            code: "INVALID_PLACEMENT",
+            message: "Path coordinates must be whole grid numbers and rotation must be 0 or 180.",
+          };
+        }
         if (hasAnyBrokenGear(activePlayer.gear)) {
           return {
             valid: false,
@@ -386,6 +400,9 @@ export const TreasureTrailsModule: GameModule<
       }
 
       case "PLAY_SPYGLASS": {
+        if (!Number.isInteger(action.x) || !Number.isInteger(action.y)) {
+          return { valid: false, code: "INVALID_VAULT", message: "Vault coordinates must be integers." };
+        }
         const card = activePlayer.hand.find((c) => c.id === action.cardId);
         if (!card || card.kind !== "SPYGLASS") {
           return { valid: false, code: "INVALID_CARD", message: "Selected card is not a Peek Vault card." };
@@ -402,6 +419,9 @@ export const TreasureTrailsModule: GameModule<
       }
 
       case "PLAY_BOULDER_CLEAR": {
+        if (!Number.isInteger(action.x) || !Number.isInteger(action.y)) {
+          return { valid: false, code: "INVALID_TARGET", message: "Target coordinates must be integers." };
+        }
         const card = activePlayer.hand.find((c) => c.id === action.cardId);
         if (!card || card.kind !== "BOULDER_CLEAR") {
           return { valid: false, code: "INVALID_CARD", message: "Selected card is not a Blast Tile card." };

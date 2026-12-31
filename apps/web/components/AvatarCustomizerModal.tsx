@@ -111,7 +111,15 @@ export function AvatarCustomizerModal({
             />
             <button
               type="button"
-              onClick={() => setConfig(generateRandomAvatarConfig(Date.now()))}
+              onClick={() =>
+                setConfig((prev) => ({
+                  ...generateRandomAvatarConfig(Date.now()),
+                  ...(prev.hat ? { hat: prev.hat } : {}),
+                  ...(prev.aura ? { aura: prev.aura } : {}),
+                  ...(prev.frame ? { frame: prev.frame } : {}),
+                  ...(prev.title ? { title: prev.title } : {}),
+                }))
+              }
               className="inline-flex items-center gap-1.5 rounded-xl bg-oat-200 px-3.5 py-2 text-xs font-bold text-espresso hover:bg-oat-300"
             >
               <Shuffle className="h-3.5 w-3.5" /> Surprise Me

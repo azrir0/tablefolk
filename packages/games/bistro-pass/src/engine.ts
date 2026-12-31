@@ -14,6 +14,8 @@ import {
   WAVE_NAMES,
 } from "./recipes.js";
 import {
+  BISTRO_SHOUT_KEYS,
+  INGREDIENT_IDS,
   MAX_COUNTER_SLOTS,
   MAX_KITCHEN_HEARTS,
   SHOUT_DURATION_MS,
@@ -878,6 +880,13 @@ export const BistroPassModule: GameModule<
     }
 
     if (action.type === "TICK") {
+      if (playerId !== "system") {
+        return {
+          valid: false,
+          code: "FORBIDDEN",
+          message: "TICK is server-only.",
+        };
+      }
       if (!Number.isFinite(action.dtMs) || action.dtMs <= 0) {
         return {
           valid: false,
@@ -900,6 +909,23 @@ export const BistroPassModule: GameModule<
     const player = state.players[playerIdx]!;
 
     if (action.type === "SHOUT") {
+      if (!BISTRO_SHOUT_KEYS.includes(action.shoutKey)) {
+        return {
+          valid: false,
+          code: "INVALID_SHOUT",
+          message: "Unknown kitchen shout.",
+        };
+      }
+      if (
+        action.ingredientId !== undefined &&
+        !INGREDIENT_IDS.includes(action.ingredientId)
+      ) {
+        return {
+          valid: false,
+          code: "INVALID_INGREDIENT",
+          message: "Unknown ingredient.",
+        };
+      }
       return { valid: true };
     }
 
@@ -962,6 +988,13 @@ export const BistroPassModule: GameModule<
     }
 
     if (action.type === "PASS_INGREDIENT") {
+      if (action.direction !== "left" && action.direction !== "right") {
+        return {
+          valid: false,
+          code: "INVALID_DIRECTION",
+          message: "Choose left or right to pass an ingredient.",
+        };
+      }
       const item = player.counter.find((c) => c.id === action.itemId);
       if (!item) {
         return {

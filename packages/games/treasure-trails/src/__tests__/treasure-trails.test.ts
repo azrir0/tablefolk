@@ -304,4 +304,38 @@ describe("Treasure Trails — Board Rules, Action Cards & Field-Patch", () => {
     }).state;
     expect(nextRound.players.map((p) => p.color)).toEqual(colors);
   });
+
+  it("rejects unseated players on ADVANCE_ROUND and fractional coordinates or invalid rotations", () => {
+    const state = TreasureTrailsModule.createInitialState(FOUR_PLAYERS, { totalRounds: 3 }, 717);
+    const ended: TreasureTrailsState = { ...state, phase: "ROUND_END" };
+
+    expect(
+      TreasureTrailsModule.validateAction(ended, "outsider_99", {
+        type: "ADVANCE_ROUND",
+      }).valid
+    ).toBe(false);
+
+    const pathCard = state.players[0]!.hand.find((c) => c.kind === "PATH");
+    if (pathCard) {
+      expect(
+        TreasureTrailsModule.validateAction(state, "p1", {
+          type: "PLACE_PATH",
+          cardId: pathCard.id,
+          x: 1.5,
+          y: 2,
+          rotation: 0,
+        }).valid
+      ).toBe(false);
+
+      expect(
+        TreasureTrailsModule.validateAction(state, "p1", {
+          type: "PLACE_PATH",
+          cardId: pathCard.id,
+          x: 1,
+          y: 2,
+          rotation: 90 as never,
+        }).valid
+      ).toBe(false);
+    }
+  });
 });

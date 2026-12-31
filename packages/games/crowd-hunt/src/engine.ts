@@ -241,6 +241,20 @@ function isSpotOccupiedByOther(
   return false;
 }
 
+function canSnapToSpot(
+  venue: CrowdVenueMap,
+  fromX: number,
+  fromY: number,
+  spot: { x: number; y: number }
+): boolean {
+  const dist = Math.hypot(spot.x - fromX, spot.y - fromY);
+  const swept = sweepMoveValidated(venue, fromX, fromY, spot.x, spot.y, dist + 0.1, {
+    allowGuardGate: false,
+    insideJail: false,
+  });
+  return Math.hypot(swept.x - spot.x, swept.y - spot.y) <= 0.15;
+}
+
 function findNearestAvailableActivitySpot(
   venue: CrowdVenueMap,
   x: number,
@@ -1413,6 +1427,12 @@ export const CrowdHuntModule: GameModule<
     action: CrowdAction
   ): ActionValidationResult {
     if (action.type === "TICK") {
+      if (playerId !== "system") {
+        return { valid: false, code: "FORBIDDEN", message: "TICK is server-only." };
+      }
+      if (!Number.isFinite(action.dtMs) || action.dtMs <= 0) {
+        return { valid: false, code: "INVALID_TICK", message: "Tick duration must be positive." };
+      }
       return state.phase === "FINISHED"
         ? { valid: false, code: "GAME_OVER", message: "Match already finished." }
         : { valid: true };
@@ -1531,12 +1551,41 @@ export const CrowdHuntModule: GameModule<
       return { valid: true };
     }
 
+    if (action.type === "MOVE_INPUT") {
+      if (!Number.isFinite(action.dx) || !Number.isFinite(action.dy)) {
+        return { valid: false, code: "INVALID_INPUT", message: "Movement vector must be finite." };
+      }
+      if (
+        (action.x !== undefined && !Number.isFinite(action.x)) ||
+        (action.y !== undefined && !Number.isFinite(action.y)) ||
+        (action.seq !== undefined && !Number.isFinite(action.seq))
+      ) {
+        return { valid: false, code: "INVALID_INPUT", message: "Movement coordinates must be finite." };
+      }
+      return { valid: true };
+    }
+
     if (action.type === "BLEND_ACTION") {
+      if (state.phase !== "HEAD_START" && state.phase !== "HUNTING") {
+        return {
+          valid: false,
+          code: "WRONG_PHASE",
+          message: "Blend actions are only available during Head Start and Hunting.",
+        };
+      }
       if (player.role !== "hider" || player.jailed) {
         return {
           valid: false,
           code: "CANNOT_BLEND",
           message: "Only free Hiders can perform blend activities.",
+        };
+      }
+      const validActivities = new Set(["auto", "none", "sit", "sip", "browse", "wave"]);
+      if (action.activity !== undefined && !validActivities.has(action.activity)) {
+        return {
+          valid: false,
+          code: "INVALID_ACTIVITY",
+          message: "Unknown blend activity.",
         };
       }
       return { valid: true };
@@ -1556,9 +1605,11 @@ export const CrowdHuntModule: GameModule<
 
     // ==================== MOVE INPUT ====================
     if (action.type === "MOVE_INPUT") {
-      const mag = Math.hypot(action.dx, action.dy);
-      const nx = mag > 1 ? action.dx / mag : action.dx;
-      const ny = mag > 1 ? action.dy / mag : action.dy;
+      const safeDx = Number.isFinite(action.dx) ? action.dx : 0;
+      const safeDy = Number.isFinite(action.dy) ? action.dy : 0;
+      const mag = Math.hypot(safeDx, safeDy);
+      const nx = mag > 1 ? safeDx / mag : safeDx;
+      const ny = mag > 1 ? safeDy / mag : safeDy;
       const movingNow = mag > 0.02;
       const allowGuardGate = state.phase === "HUNTING";
       const activePhase = state.phase === "HEAD_START" || state.phase === "HUNTING";
@@ -1578,7 +1629,7 @@ export const CrowdHuntModule: GameModule<
           };
         }
         const nextSeq =
-          typeof action.seq === "number"
+          typeof action.seq === "number" && Number.isFinite(action.seq)
             ? Math.max(p.lastMoveSeq ?? 0, action.seq)
             : p.lastMoveSeq ?? 0;
         const wantSprint = Boolean(action.sprint) && movingNow && !p.jailed;
@@ -1609,7 +1660,9 @@ export const CrowdHuntModule: GameModule<
         if (
           activePhase &&
           typeof action.x === "number" &&
-          typeof action.y === "number"
+          Number.isFinite(action.x) &&
+          typeof action.y === "number" &&
+          Number.isFinite(action.y)
         ) {
           const swept = sweepMoveValidated(
             venue,
@@ -1683,7 +1736,11 @@ export const CrowdHuntModule: GameModule<
           if (nearTask) {
             const taskSpot =
               venue.activitySpots.find((s) => s.id === nearTask.spotId) ?? null;
-            if (taskSpot && !isSpotOccupiedByOther(taskSpot, activeRefs, p.actorId)) {
+            if (
+              taskSpot &&
+              !isSpotOccupiedByOther(taskSpot, activeRefs, p.actorId) &&
+              canSnapToSpot(venue, p.x, p.y, taskSpot)
+            ) {
               return {
                 ...p,
                 x: taskSpot.x,
@@ -1722,7 +1779,7 @@ export const CrowdHuntModule: GameModule<
             p.actorId,
             1.25
           );
-          if (availSpot) {
+          if (availSpot && canSnapToSpot(venue, p.x, p.y, availSpot)) {
             return {
               ...p,
               x: availSpot.x,
@@ -1780,7 +1837,7 @@ export const CrowdHuntModule: GameModule<
           };
         }
 
-        const snapSpot = findNearestAvailableActivitySpot(
+        const rawSnapSpot = findNearestAvailableActivitySpot(
           venue,
           p.x,
           p.y,
@@ -1789,6 +1846,8 @@ export const CrowdHuntModule: GameModule<
           1.25,
           requested
         );
+        const snapSpot =
+          rawSnapSpot && canSnapToSpot(venue, p.x, p.y, rawSnapSpot) ? rawSnapSpot : null;
         return {
           ...p,
           x: snapSpot ? snapSpot.x : p.x,
@@ -2451,7 +2510,7 @@ export const CrowdHuntModule: GameModule<
         ) {
           lastSprintTrailMs = nextElapsed;
           nextSprintTrails.push({
-            id: `st_${nextElapsed}_${p.seatIndex}`,
+            id: `st_${nextElapsed}_${nextSprintTrails.length}`,
             x: Math.round(x * 100) / 100,
             y: Math.round(y * 100) / 100,
             createdAtMs: nextElapsed,

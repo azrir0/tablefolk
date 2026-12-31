@@ -102,6 +102,7 @@ export const TableStartGamePayloadSchema = z.object({
       z.literal(180),
     ])
     .optional(),
+  nightTrialMode: z.enum(["classic", "chaos"]).default("classic"),
 });
 
 export const TableSpectatePayloadSchema = z.object({
@@ -128,6 +129,7 @@ export const CafeStartTutorialPayloadSchema = z.object({
     "bistro-pass",
     "skillet-rush",
     "crowd-hunt",
+    "night-trial",
   ]),
 });
 
@@ -295,6 +297,7 @@ export interface ChatMessageDTO {
   id: string;
   scope: "cafe" | "table" | "game";
   tableId?: string;
+  senderSessionId?: string;
   senderUserId: string;
   senderName: string;
   message: string;

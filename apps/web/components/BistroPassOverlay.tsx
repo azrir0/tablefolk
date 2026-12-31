@@ -59,6 +59,7 @@ import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { getPrepGestureKind } from "./ChefPassPrepPad";
 import { ChefPassTabletop } from "./ChefPassTabletop";
 import { ConnectionLost, LeaveMatchButton, MatchResults } from "./MatchPanels";
+import { FullscreenToggleButton } from "./FullscreenControls";
 import {
   TvControllerShell,
   type ControllerStatusTone,
@@ -1822,6 +1823,7 @@ export function BistroPassOverlay({
 
         {/* Right: Utility Controls */}
         <div className="flex shrink-0 items-center gap-1.5 short:gap-1">
+          <FullscreenToggleButton variant="match" mobileOnly />
           <button
             type="button"
             onClick={toggleControlMode}

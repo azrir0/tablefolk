@@ -1,6 +1,6 @@
 # TableFolk Sound Effects Attribution
 
-All sound effects in `apps/web/public/audio/sfx/` are sourced from **OpenGameArt.org** under the **CC0 1.0 Universal (Public Domain)** license, trimmed of dead silence, peak-normalized to `-1.5 dBTP`, and encoded to lightweight mono `44.1 kHz / 96 kbps` `.mp3` clips for universal browser & iOS Safari Web Audio compatibility (`41` clips, `~226 KB` total).
+All sound effects in `apps/web/public/audio/sfx/` are sourced from **OpenGameArt.org** under the **CC0 1.0 Universal (Public Domain)** license, trimmed of dead silence, peak-normalized to `-1.5 dBTP`, and encoded to lightweight mono `44.1 kHz / 96 kbps` `.mp3` clips for universal browser & iOS Safari Web Audio compatibility (`51` clips, `~349 KB` total).
 
 ## Source Packs & File Mapping
 
@@ -47,6 +47,16 @@ All sound effects in `apps/web/public/audio/sfx/` are sourced from **OpenGameArt
 | `pencil-stroke.mp3` | `pencil_write.ogg` | Pencil Sounds | NachtmahrTV (Freesound #571800, via OpenGameArt) | CC0 1.0 | https://opengameart.org/content/pencil-sounds |
 | `erase.mp3` | `pencil_erase.ogg` | Pencil Sounds | damsur (Freesound #443241, via OpenGameArt) | CC0 1.0 | https://opengameart.org/content/pencil-sounds |
 | `victory.mp3` | `Win sound.wav` | Win sound effect | OpenGameArt CC0 contributor | CC0 1.0 | https://opengameart.org/content/win-sound-effect |
+| `night-bell.mp3` | `gong_01.ogg` | 100 CC0 SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/100-cc0-sfx |
+| `dawn-bell.mp3` | `bell_01.ogg` | 100 CC0 SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/100-cc0-sfx |
+| `death-toll.mp3` | `gong_02.ogg` | 100 CC0 SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/100-cc0-sfx |
+| `jail-lock.mp3` | `chain_01.ogg` | 80 CC0 RPG SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/80-cc0-rpg-sfx |
+| `sword-draw.mp3` | `blade_01.ogg` | 80 CC0 RPG SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/80-cc0-rpg-sfx |
+| `night-heal.mp3` | `spell_01.ogg` | 80 CC0 RPG SFX | rubberduck | CC0 1.0 | https://opengameart.org/content/80-cc0-rpg-sfx |
+| `casebook-open.mp3` | `bookOpen.ogg` | 50 RPG sound effects | Kenney Vleugels (Kenney.nl) | CC0 1.0 | https://opengameart.org/content/50-rpg-sound-effects |
+| `mayor-fanfare.mp3` | `fanfare_3.ogg` | Classic fanfare lick | fvcalderan | CC0 1.0 | https://opengameart.org/content/classic-fanfare-lick |
+| `trickster-laugh.mp3` | `evil_cackle_laugh_2.ogg` | Evil Cackle Laugh 2 | Nocturnal_Vanguard | CC0 1.0 | https://opengameart.org/content/evil-cackle-laugh-2 |
+| `ghost-whisper.mp3` | `ghostbreath.flac` | Ghost breath | qubodup | CC0 1.0 | https://opengameart.org/content/ghost-breath |
 
 ## License Note
 

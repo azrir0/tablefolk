@@ -519,4 +519,39 @@ describe("BistroPassModule", () => {
       expect(results!.players.every((p) => p.isWinner)).toBe(true);
     }
   });
+
+  it("rejects client-injected TICK actions, unknown shouts, and invalid pass directions", () => {
+    const state = BistroPassModule.createInitialState(makeChefs(3), {}, 515);
+
+    expect(
+      BistroPassModule.validateAction(state, "chef_1", {
+        type: "TICK",
+        dtMs: 1000,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      BistroPassModule.validateAction(state, "chef_1", {
+        type: "SHOUT",
+        shoutKey: "bad_key" as never,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      BistroPassModule.validateAction(state, "chef_1", {
+        type: "SHOUT",
+        shoutKey: "need_ingredient",
+        ingredientId: "unicorn_dust" as never,
+      }).valid
+    ).toBe(false);
+
+    const itemId = state.players[0]!.counter[0]!.id;
+    expect(
+      BistroPassModule.validateAction(state, "chef_1", {
+        type: "PASS_INGREDIENT",
+        itemId,
+        direction: "up" as never,
+      }).valid
+    ).toBe(false);
+  });
 });

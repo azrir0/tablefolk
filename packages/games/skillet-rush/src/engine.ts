@@ -37,6 +37,7 @@ import {
   PLATE_RETURN_DELAY_MS,
   PREVIEW_DURATION_MS,
   SHOUT_DURATION_MS,
+  SKILLET_ROLE_IDS,
   SKILLET_SHOUT_TEXT,
   THROW_MAX_DISTANCE,
   THROW_SPEED_TILES_PER_SEC,
@@ -1304,6 +1305,9 @@ export const SkilletRushModule: GameModule<
       if (playerId !== "system") {
         return { valid: false, code: "FORBIDDEN", message: "TICK is server-only." };
       }
+      if (!Number.isFinite(action.dtMs) || action.dtMs <= 0) {
+        return { valid: false, code: "INVALID_TICK", message: "Tick duration must be finite and positive." };
+      }
       return { valid: true };
     }
     if (state.phase === "FINISHED") {
@@ -1312,6 +1316,30 @@ export const SkilletRushModule: GameModule<
     const chef = state.chefs.find((c) => c.userId === playerId);
     if (!chef) {
       return { valid: false, code: "NOT_PLAYER", message: "You are not a chef in this kitchen." };
+    }
+    if (action.type === "INPUT") {
+      if (!Number.isFinite(action.moveX) || !Number.isFinite(action.moveY)) {
+        return { valid: false, code: "INVALID_INPUT", message: "Movement input must be finite." };
+      }
+      if (
+        (action.x !== undefined && !Number.isFinite(action.x)) ||
+        (action.y !== undefined && !Number.isFinite(action.y)) ||
+        (action.seq !== undefined && !Number.isFinite(action.seq))
+      ) {
+        return { valid: false, code: "INVALID_INPUT", message: "Position input must be finite." };
+      }
+    } else if (action.type === "SHOUT") {
+      if (!Object.prototype.hasOwnProperty.call(SKILLET_SHOUT_TEXT, action.key)) {
+        return { valid: false, code: "INVALID_SHOUT", message: "Unknown kitchen shout." };
+      }
+    } else if (action.type === "PING_TILE") {
+      if (!Number.isInteger(action.x) || !Number.isInteger(action.y)) {
+        return { valid: false, code: "INVALID_TILE", message: "Ping coordinates must be whole integers." };
+      }
+    } else if (action.type === "SET_ROLE") {
+      if (action.role !== null && !SKILLET_ROLE_IDS.includes(action.role)) {
+        return { valid: false, code: "INVALID_ROLE", message: "Unknown kitchen role." };
+      }
     }
     return { valid: true };
   },

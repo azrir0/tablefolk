@@ -17,11 +17,13 @@ CREATE TABLE IF NOT EXISTS users (
   google_sub TEXT UNIQUE,
   token_version INTEGER NOT NULL DEFAULT 1,
   is_guest BOOLEAN NOT NULL DEFAULT TRUE,
+  is_admin BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_idx
   ON users (google_sub) WHERE google_sub IS NOT NULL;
 
@@ -156,6 +158,135 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 
 CREATE INDEX IF NOT EXISTS password_reset_tokens_user_id_idx
   ON password_reset_tokens (user_id);
+
+CREATE TABLE IF NOT EXISTS user_wallets (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  beans INTEGER NOT NULL DEFAULT 150,
+  lifetime_earned INTEGER NOT NULL DEFAULT 150,
+  daily_earned_date TEXT,
+  daily_earned_beans INTEGER NOT NULL DEFAULT 0,
+  last_daily_bonus_date TEXT,
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS bean_ledger (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  delta INTEGER NOT NULL,
+  balance_after INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  meta_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS bean_ledger_user_created_idx
+  ON bean_ledger (user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_cosmetics (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'shop',
+  acquired_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS user_cosmetics_user_item_idx
+  ON user_cosmetics (user_id, item_id);
+
+CREATE INDEX IF NOT EXISTS user_cosmetics_user_id_idx
+  ON user_cosmetics (user_id);
+
+CREATE TABLE IF NOT EXISTS user_equipped_cosmetics (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  hat TEXT,
+  aura TEXT,
+  frame TEXT,
+  title TEXT,
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS personal_rooms (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  room_code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  access_mode TEXT NOT NULL DEFAULT 'open',
+  config_json JSONB NOT NULL,
+  visits_count INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS personal_rooms_room_code_idx
+  ON personal_rooms (room_code);
+
+CREATE TABLE IF NOT EXISTS user_gifts (
+  id TEXT PRIMARY KEY,
+  recipient_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sender_label TEXT NOT NULL DEFAULT 'TableFolk Admin',
+  gift_type TEXT NOT NULL,
+  beans_amount INTEGER NOT NULL DEFAULT 0,
+  item_ids_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  note TEXT NOT NULL DEFAULT '',
+  claimed_at TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS user_gifts_recipient_created_idx
+  ON user_gifts (recipient_user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS promo_codes (
+  code TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  beans_amount INTEGER NOT NULL DEFAULT 0,
+  item_ids_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  max_uses INTEGER NOT NULL DEFAULT 1,
+  uses_count INTEGER NOT NULL DEFAULT 0,
+  expires_at TIMESTAMP,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by_user_id TEXT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS promo_redemptions (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL REFERENCES promo_codes(code) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  redeemed_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS promo_redemptions_code_user_idx
+  ON promo_redemptions (code, user_id);
+
+CREATE INDEX IF NOT EXISTS promo_redemptions_user_id_idx
+  ON promo_redemptions (user_id);
+
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+  id TEXT PRIMARY KEY,
+  admin_user_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_user_id TEXT,
+  details_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS admin_audit_logs_created_idx
+  ON admin_audit_logs (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_achievements (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  achievement_id TEXT NOT NULL,
+  beans_awarded INTEGER NOT NULL DEFAULT 0,
+  cosmetic_awarded TEXT,
+  meta_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  unlocked_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS user_achievements_user_ach_idx
+  ON user_achievements (user_id, achievement_id);
+
+CREATE INDEX IF NOT EXISTS user_achievements_user_id_idx
+  ON user_achievements (user_id);
 `;
 
 export type DbConnectionStatus = "idle" | "connecting" | "ready" | "error";
@@ -195,6 +326,11 @@ export async function pingDb(): Promise<{
   }
 }
 
+export type RawQueryFn = <T extends Record<string, unknown>>(
+  sqlText: string,
+  params?: unknown[]
+) => Promise<T[]>;
+
 export async function executeRawQuery<T extends Record<string, unknown>>(
   sqlText: string,
   params: unknown[] = []
@@ -207,6 +343,38 @@ export async function executeRawQuery<T extends Record<string, unknown>>(
   if (rawPgliteClient) {
     const res = await rawPgliteClient.query<T>(sqlText, params);
     return res.rows;
+  }
+  throw new Error("Database client is not initialized.");
+}
+
+export async function withRawTransaction<T>(
+  fn: (query: RawQueryFn) => Promise<T>
+): Promise<T> {
+  await getDb();
+  if (rawPgPool) {
+    const client = await rawPgPool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await fn(async <R extends Record<string, unknown>>(sqlText: string, params: unknown[] = []) => {
+        const res = await client.query<R>(sqlText, params);
+        return res.rows;
+      });
+      await client.query("COMMIT");
+      return result;
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+  if (rawPgliteClient) {
+    return rawPgliteClient.transaction(async (tx) => {
+      return fn(async <R extends Record<string, unknown>>(sqlText: string, params: unknown[] = []) => {
+        const res = await tx.query<R>(sqlText, params);
+        return res.rows;
+      });
+    });
   }
   throw new Error("Database client is not initialized.");
 }
@@ -509,6 +677,22 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
       estimatedMinutes: 6,
       difficulty: "Easy",
       coverTheme: "from-sky-200 via-teal-100 to-amber-100",
+      isAvailable: true,
+      tutorialAvailable: true,
+    },
+    {
+      id: "game_night_trial",
+      slug: "night-trial",
+      title: "Night Trial",
+      tagline: "Hidden roles by night, courtroom trials by day — expose the Syndicate or fool the Square!",
+      description:
+        "A cozy Town-of-Salem-style social deduction mystery for 5–16 players across 12 distinct roles! Use secret night powers as Inspector, Tracker, Healer, Bodyguard, Warden, Distractor, or Mayor—or strike from the shadows as Syndicate Boss, Enforcer, Framer, Lone Wolf, or chaotic Trickster. Keep a Smart Casebook (Last Will), debate at Dawn, put suspects on the Trial Stand, and vote Guilty or Innocent!",
+      category: "Social Deduction",
+      minPlayers: 5,
+      maxPlayers: 16,
+      estimatedMinutes: 10,
+      difficulty: "Medium",
+      coverTheme: "from-indigo-200 via-violet-100 to-amber-100",
       isAvailable: true,
       tutorialAvailable: true,
     },
@@ -1844,6 +2028,68 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
       ],
       videoUrl: null,
     },
+    {
+      id: "tut_night_trial_en",
+      gameSlug: "night-trial",
+      locale: "en",
+      summary:
+        "Use 12 distinct Night powers, maintain a Smart Casebook (Last Will), debate at Dawn, and put suspects on the Trial Stand in a 5–16 player Town-of-Salem-style mystery!",
+      rulesMarkdown: `### Goal of the Game
+- **Townfolk (Inspector, Tracker, Healer, Bodyguard, Warden, Distractor, Mayor):** Uncover and exile every hidden Syndicate member and Lone Wolf!
+- **Syndicate (Boss, Enforcer, Framer):** Coordinate in private Night chat, ambush Townfolk in the dark, forge fake Casebooks, and take majority control of the Square.
+- **Neutrals:** **Trickster** wins immediately if they bait the Town into exiling them by Trial vote (and haunts a Guilty voter!). **Lone Wolf** hunts solo at night with Basic Defense to be last standing!
+
+### Day / Night Cycle
+1. **Night:** Tap a living player to use your role power. Syndicate shares a secret Night chat; Warden gets a private 1-on-1 Lantern Cell chat with their detainee.
+2. **Dawn Reveal:** Anyone knocked out overnight has their true Role and Casebook (Last Will) published to the Square!
+3. **Discussion & Voting:** Share clues or tap **Post Casebook** in 1 tap. When a suspect hits majority Accusation votes, they step onto the **Trial Stand**.
+4. **Trial Defense & Judgement:** Hear the accused's defense, then vote **Guilty**, **Innocent**, or **Abstain** (revealed Mayors count 3×!).`,
+      cardReferenceJson: [
+        {
+          name: "Smart Casebook (Last Will)",
+          category: "Deduction",
+          icon: "game-night",
+          description:
+            "Log night clues with 1 tap, post your Casebook to Square chat, or forge fake notes as Syndicate—revealed automatically if you fall!",
+        },
+        {
+          name: "12 Iconic Roles",
+          category: "Factions",
+          icon: "vm-mask",
+          description:
+            "7 Town roles, 3 Syndicate roles, plus chaotic Trickster & Lone Wolf across Classic Trial and Chaos Square modes.",
+        },
+        {
+          name: "Trial Stand & Mayor 3×",
+          category: "Day Court",
+          icon: "game-lantern",
+          description:
+            "Accuse suspects onto the stand, listen to their Defense, and vote Guilty or Innocent—revealed Mayors wield triple vote weight!",
+        },
+        {
+          name: "Ghost Lounge & Bets",
+          category: "Afterlife",
+          icon: "bp-heart",
+          description:
+            "Eliminated players stay active in private Ghost Chat and place Ghost Bets on hidden villains for bonus points!",
+        },
+      ],
+      faqJson: [
+        {
+          q: "Can living players see Ghost Chat or Syndicate Chat?",
+          a: "Never! All 4 chat channels (Square, Syndicate Night, Warden Lantern Cell, and Ghost Lounge) are strictly isolated on the server.",
+        },
+        {
+          q: "How does the Warden's Lantern Cell work?",
+          a: "During Day, the Warden picks someone to detain. That night, the detainee is protected from external attacks, blocked from acting, and chats privately with the anonymous 'Warden'—who decides to Spare or Banish them!",
+        },
+        {
+          q: "What happens if the Town exiles a Trickster?",
+          a: "The Trickster wins immediately and gets to Haunt one player who voted Guilty the following night—so watch out for obvious bait!",
+        },
+      ],
+      videoUrl: null,
+    },
   ];
 
   for (const tut of extraTutorials) {
@@ -1861,4 +2107,20 @@ export async function seedDefaultData(db: TableFolkDb): Promise<void> {
         },
       });
   }
+
+  // Seed default cozy welcome promo code (idempotent; admins can deactivate anytime)
+  await db
+    .insert(schema.promoCodes)
+    .values({
+      code: "WELCOME",
+      label: "Welcome to TableFolk Café",
+      beansAmount: 100,
+      itemIdsJson: [],
+      maxUses: 100_000,
+      usesCount: 0,
+      expiresAt: null,
+      isActive: true,
+      createdByUserId: "system",
+    })
+    .onConflictDoNothing();
 }

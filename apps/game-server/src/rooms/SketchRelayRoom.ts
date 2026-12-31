@@ -21,6 +21,8 @@ import {
   type SketchSpeed,
 } from "@tablefolk/game-sketch-relay";
 import { verifyAuthToken } from "../services/auth.js";
+import { createWsRateLimiter } from "../middleware/wsRateLimit.js";
+import { distributeMatchBeans } from "./roomRewards.js";
 import {
   notifyCafeTableFinished,
   notifyCafeTableRestarted,
@@ -92,10 +94,13 @@ export class SketchRelayRoom extends Room {
   private completedIdleTimer: ReturnType<typeof setTimeout> | null = null;
   private persistedFinish = false;
   private aborted = false;
+  private matchStartedAt = Date.now();
+  private wsLimiter = createWsRateLimiter();
 
   async onCreate(options: SketchRelayRoomCreateOptions) {
     this.autoDispose = false;
     void this.setPrivate(true);
+    this.matchStartedAt = Date.now();
 
     this.cafeRoomId = options.cafeRoomId;
     this.tableId = options.tableId;
@@ -247,6 +252,7 @@ export class SketchRelayRoom extends Room {
   }
 
   onLeave(client: Client) {
+    this.wsLimiter.clearSession(client.sessionId);
     const auth = client.auth as SketchAuthedClient | undefined;
     if (!auth) return;
 
@@ -293,12 +299,17 @@ export class SketchRelayRoom extends Room {
   }
 
   onDispose() {
+    this.wsLimiter.dispose();
     this.clearAllTimers();
     unregisterGameRoom(this.roomId);
   }
 
   private registerMessageHandlers() {
     this.onMessage("game.action", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "action")) {
+        client.send("game.error", { message: "Slow down a moment before sending more actions." });
+        return;
+      }
       const auth = client.auth as SketchAuthedClient | undefined;
       if (!auth || auth.isSpectator || this.aborted) return;
 
@@ -339,6 +350,7 @@ export class SketchRelayRoom extends Room {
     });
 
     this.onMessage("game.showcaseAuto", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "sync")) return;
       const auth = client.auth as SketchAuthedClient | undefined;
       if (!auth || auth.isSpectator || this.aborted) return;
       if (auth.userId !== this.gameState.hostUserId) {
@@ -356,6 +368,10 @@ export class SketchRelayRoom extends Room {
     });
 
     this.onMessage("game.chat", (client, raw: { message?: string; quickIndex?: number }) => {
+      if (!this.wsLimiter.allow(client.sessionId, "chat")) {
+        client.send("game.error", { message: "Slow down a bit — chat rate limit reached." });
+        return;
+      }
       const auth = client.auth as SketchAuthedClient | undefined;
       if (!auth) return;
 
@@ -392,6 +408,7 @@ export class SketchRelayRoom extends Room {
     });
 
     this.onMessage("game.rematch", (client) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const auth = client.auth as SketchAuthedClient | undefined;
       if (!auth || auth.isSpectator || this.gameState.phase !== "FINISHED") return;
 
@@ -700,6 +717,7 @@ export class SketchRelayRoom extends Room {
     this.rematchVotes.clear();
     this.botShowcaseChecked.clear();
     this.persistedFinish = false;
+    this.matchStartedAt = Date.now();
     this.sessionId = `sr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
     const rngSeed = crypto.randomInt(1, 2_000_000_000);
@@ -890,6 +908,27 @@ export class SketchRelayRoom extends Room {
             })
             .onConflictDoNothing();
         }
+        const awardWinnerIds = new Set(this.gameState.awards.map((a) => a.winnerId));
+        await distributeMatchBeans({
+          sessionId: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          isTutorial: this.isTutorialRoom,
+          matchStartedAt: this.matchStartedAt,
+          players: results.players,
+          botUserIds: this.botUserIds,
+          userIdToClient: this.userIdToClient,
+          matchFeatsByUser: Object.fromEntries(
+            this.gameState.players.map((sp) => [
+              sp.userId,
+              {
+                hasAward: awardWinnerIds.has(sp.userId),
+                reactionsReceived: sp.reactionsReceived,
+                totalStrokesDrawn: sp.totalStrokesDrawn,
+              },
+            ])
+          ),
+        });
       }
     } catch (err) {
       console.error("[SketchRelayRoom] persistFinalResults error:", err);

@@ -5,14 +5,17 @@ import "./globals.css";
 import "./system.css";
 import "./site.css";
 import "./interface.css";
+import "./boutique.css";
 import "./matches.css";
+import "./achievements.css";
 import "./voice.css";
 import "./tv.css";
+import "./night-trial.css";
 
 export const metadata: Metadata = {
   title: "TableFolk — Virtual Board Game Café",
   description:
-    "Meet friends in a cozy top-down virtual board game café, customize your character, grab a box from the shelf, and play 14 multiplayer games including Crowd Hunt, Chef Pass, Cook Rush and One Card.",
+    "Meet friends in a cozy top-down virtual board game café, customize your character, grab a box from the shelf, and play 15 multiplayer games including Night Trial, Crowd Hunt, Chef Pass, Cook Rush and One Card.",
   applicationName: "TableFolk",
   icons: {
     icon: [
@@ -27,13 +30,14 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "TableFolk",
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
   },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   interactiveWidget: "resizes-content",
   themeColor: "#fff9ee",
 };

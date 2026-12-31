@@ -4,6 +4,7 @@ import { SignJWT, createRemoteJWKSet, jwtVerify } from "jose";
 import {
   avatarConfigs,
   eq,
+  executeRawQuery,
   gamePlayers,
   getDb,
   passwordResetTokens,
@@ -13,12 +14,15 @@ import {
 import {
   DEFAULT_AVATAR_CONFIG,
   generateRandomAvatarConfig,
+  getCosmeticById,
   validateDisplayName,
   validateSafeText,
   type AuthProvidersDTO,
   type AvatarConfig,
+  type AvatarCosmeticSlot,
   type UserProfileDTO,
 } from "@tablefolk/shared";
+import { sanitizeAvatarConfigForUser } from "./economy.js";
 import {
   getPublicWebOrigin,
   isEmailDeliveryConfigured,
@@ -34,6 +38,10 @@ const scryptAsync = promisify(crypto.scrypt);
 const DEV_FALLBACK_SECRET = "tablefolk-local-dev-jwt-secret-change-me";
 const RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
 const TOKEN_VERSION_CACHE_TTL_MS = 15_000;
+const TOKEN_VERSION_CACHE_MAX_SIZE = 10_000;
+// Pre-shaped scrypt hash used for constant-time dummy verification on login misses
+const DUMMY_PASSWORD_HASH =
+  "00112233445566778899aabbccddeeff:" + "00".repeat(64);
 
 const GOOGLE_JWKS = createRemoteJWKSet(
   new URL("https://www.googleapis.com/oauth2/v3/certs")
@@ -43,6 +51,33 @@ const tokenVersionCache = new Map<
   string,
   { version: number; cachedAt: number }
 >();
+
+const AVATAR_COSMETIC_SLOTS: readonly AvatarCosmeticSlot[] = [
+  "hat",
+  "aura",
+  "frame",
+  "title",
+];
+
+/**
+ * Strips non-starter cosmetic slots when creating a brand-new guest or registered user
+ * so clients cannot bootstrap an account with unowned paid/exclusive cosmetics.
+ */
+function sanitizeNewUserAvatarConfig(avatarConfig: AvatarConfig): AvatarConfig {
+  const sanitized: AvatarConfig = { ...avatarConfig };
+  for (const slot of AVATAR_COSMETIC_SLOTS) {
+    const itemId = sanitized[slot];
+    if (!itemId) {
+      delete sanitized[slot];
+      continue;
+    }
+    const item = getCosmeticById(itemId);
+    if (!item || item.category !== slot || !item.isStarter) {
+      delete sanitized[slot];
+    }
+  }
+  return sanitized;
+}
 
 export class AuthValidationError extends Error {
   status: number;
@@ -150,12 +185,25 @@ async function getActiveTokenVersion(userId: string): Promise<number | null> {
     return null;
   }
   const version = row.tokenVersion ?? 1;
-  tokenVersionCache.set(userId, { version, cachedAt: Date.now() });
+  setCachedTokenVersion(userId, version);
   return version;
 }
 
 function setCachedTokenVersion(userId: string, version: number): void {
-  tokenVersionCache.set(userId, { version, cachedAt: Date.now() });
+  const now = Date.now();
+  if (!tokenVersionCache.has(userId) && tokenVersionCache.size >= TOKEN_VERSION_CACHE_MAX_SIZE) {
+    for (const [key, entry] of tokenVersionCache.entries()) {
+      if (now - entry.cachedAt >= TOKEN_VERSION_CACHE_TTL_MS) {
+        tokenVersionCache.delete(key);
+      }
+    }
+    while (tokenVersionCache.size >= TOKEN_VERSION_CACHE_MAX_SIZE) {
+      const oldestKey = tokenVersionCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      tokenVersionCache.delete(oldestKey);
+    }
+  }
+  tokenVersionCache.set(userId, { version, cachedAt: now });
 }
 
 function evictCachedTokenVersion(userId: string): void {
@@ -163,7 +211,9 @@ function evictCachedTokenVersion(userId: string): void {
 }
 
 export async function verifyAuthToken(token: string): Promise<AuthTokenPayload> {
-  const { payload } = await jwtVerify(token, getJwtSecretBytes());
+  const { payload } = await jwtVerify(token, getJwtSecretBytes(), {
+    algorithms: ["HS256"],
+  });
   const sub = payload.sub;
   if (!sub) {
     throw new Error("Token missing subject");
@@ -271,7 +321,9 @@ export async function createGuestAccount(
   const db = await getDb();
   const userId = `usr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   const cleanName = nameCheck.cleaned.slice(0, 24) || "Cozy Guest";
-  const finalAvatar = avatarConfig ?? generateRandomAvatarConfig();
+  const finalAvatar = avatarConfig
+    ? sanitizeNewUserAvatarConfig(avatarConfig)
+    : generateRandomAvatarConfig();
   const createdAt = new Date();
 
   await db.insert(users).values({
@@ -348,7 +400,9 @@ export async function registerAccount(
   const userId = `usr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   const cleanName = nameCheck.cleaned.slice(0, 24) || normalizedEmail.split("@")[0]!;
   const passwordHash = await hashPassword(password);
-  const finalAvatar = avatarConfig ?? generateRandomAvatarConfig();
+  const finalAvatar = avatarConfig
+    ? sanitizeNewUserAvatarConfig(avatarConfig)
+    : generateRandomAvatarConfig();
   const createdAt = new Date();
 
   await db.insert(users).values({
@@ -411,6 +465,8 @@ export async function loginAccount(
     .where(eq(users.email, normalizedEmail))
     .limit(1);
   if (!userRow) {
+    // Perform dummy scrypt check to prevent timing-based account email enumeration
+    await verifyPassword(password, DUMMY_PASSWORD_HASH);
     throw new AuthValidationError("Invalid email or password.", 401);
   }
   if (!userRow.passwordHash) {
@@ -461,6 +517,9 @@ export async function upgradeGuestToAccount(
     .limit(1);
   if (!currentUser) {
     throw new AuthValidationError("User not found.", 404);
+  }
+  if (!currentUser.isGuest) {
+    throw new AuthValidationError("This account is already registered.", 400);
   }
 
   const existing = await db
@@ -573,17 +632,27 @@ export async function completePasswordReset(
   const db = await getDb();
   const tokenHash = hashResetToken(rawToken.trim());
 
-  const [tokenRow] = await db
-    .select()
-    .from(passwordResetTokens)
-    .where(eq(passwordResetTokens.tokenHash, tokenHash))
-    .limit(1);
+  // Atomically claim the reset token first to prevent concurrent replay/TOCTOU races
+  const claimedRows = await executeRawQuery<{
+    id: string;
+    user_id: string;
+    expires_at: Date | string;
+  }>(
+    `
+    UPDATE password_reset_tokens
+    SET used_at = NOW()
+    WHERE token_hash = $1 AND used_at IS NULL
+    RETURNING id, user_id, expires_at
+    `,
+    [tokenHash]
+  );
 
-  if (!tokenRow || tokenRow.usedAt) {
+  const tokenRow = claimedRows[0];
+  if (!tokenRow) {
     throw new AuthValidationError("This password reset link is invalid or already used.", 400);
   }
 
-  const expiresAtMs = new Date(tokenRow.expiresAt).getTime();
+  const expiresAtMs = new Date(tokenRow.expires_at).getTime();
   if (Number.isNaN(expiresAtMs) || expiresAtMs < Date.now()) {
     throw new AuthValidationError(
       "This password reset link has expired. Please request a new one.",
@@ -594,7 +663,7 @@ export async function completePasswordReset(
   const [userRow] = await db
     .select()
     .from(users)
-    .where(eq(users.id, tokenRow.userId))
+    .where(eq(users.id, tokenRow.user_id))
     .limit(1);
   if (!userRow) {
     throw new AuthValidationError("Account not found.", 404);
@@ -611,11 +680,6 @@ export async function completePasswordReset(
       tokenVersion: nextVersion,
     })
     .where(eq(users.id, userRow.id));
-
-  await db
-    .update(passwordResetTokens)
-    .set({ usedAt: new Date() })
-    .where(eq(passwordResetTokens.id, tokenRow.id));
 
   setCachedTokenVersion(userRow.id, nextVersion);
 
@@ -816,6 +880,9 @@ let activeGoogleTokenVerifier: GoogleTokenVerifier = defaultVerifyGoogleIdToken;
 
 /** Test-only hook allowing unit/integration tests to verify Google auth without live network calls. */
 export function setGoogleTokenVerifierForTests(verifier: GoogleTokenVerifier | null): void {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("setGoogleTokenVerifierForTests cannot be used in production.");
+  }
   activeGoogleTokenVerifier = verifier ?? defaultVerifyGoogleIdToken;
 }
 
@@ -898,7 +965,9 @@ export async function signInWithGoogle(
   // 3. Brand-new Google registration
   const userId = `usr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   const cleanName = sanitizeGoogleDisplayName(googleUser.name);
-  const finalAvatar = avatarConfig ?? generateRandomAvatarConfig();
+  const finalAvatar = avatarConfig
+    ? sanitizeNewUserAvatarConfig(avatarConfig)
+    : generateRandomAvatarConfig();
   const createdAt = new Date();
 
   await db.insert(users).values({
@@ -1073,6 +1142,7 @@ export async function updateUserProfileAndAvatar(
   }
 
   if (updates.avatarConfig) {
+    const safeAvatarConfig = await sanitizeAvatarConfigForUser(userId, updates.avatarConfig);
     const existing = await db
       .select()
       .from(avatarConfigs)
@@ -1081,13 +1151,13 @@ export async function updateUserProfileAndAvatar(
     if (existing.length > 0) {
       await db
         .update(avatarConfigs)
-        .set({ configJson: updates.avatarConfig, updatedAt: new Date() })
+        .set({ configJson: safeAvatarConfig, updatedAt: new Date() })
         .where(eq(avatarConfigs.id, existing[0]!.id));
     } else {
       await db.insert(avatarConfigs).values({
         id: `av_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
         userId,
-        configJson: updates.avatarConfig,
+        configJson: safeAvatarConfig,
         isActive: true,
       });
     }

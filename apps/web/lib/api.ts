@@ -1,17 +1,33 @@
 import type {
+  AdminAuditLogDTO,
+  AdminCreatePromoPayload,
+  AdminGiftPayload,
+  AdminUserInspectDTO,
+  AdminUserSummaryDTO,
   AuthProvidersDTO,
   AvatarConfig,
+  AvatarCosmeticSlot,
+  BeanLedgerEntryDTO,
   CafeInstanceSummaryDTO,
   CafeQueueStatusDTO,
+  CosmeticItemDTO,
+  EconomySummaryDTO,
+  EquippedCosmeticsDTO,
   FriendItemDTO,
   FriendsOverviewDTO,
   GameCatalogueItemDTO,
   GameTutorialDTO,
+  GiftDTO,
   LeaderboardResponseDTO,
+  PersonalRoomDTO,
+  PersonalRoomUpdatePayload,
+  PlayerAchievementsSummaryDTO,
   PlayerProfileStatsDTO,
   PlayerSearchResultDTO,
+  PromoCodeDTO,
   TvSessionDTO,
   UserProfileDTO,
+  WalletDTO,
 } from "@tablefolk/shared";
 
 export const API_BASE_URL = (
@@ -574,4 +590,281 @@ export async function fetchCafeCapacity(): Promise<{
   queueLength: number;
 }> {
   return apiFetch("/api/queue/capacity");
+}
+
+// ============================================================================
+// Café Beans Economy, Boutique Shop, Wardrobe, Gifts, Personal Rooms & Admin
+// ============================================================================
+
+export async function fetchEconomySummary(): Promise<EconomySummaryDTO> {
+  return apiFetch<EconomySummaryDTO>("/api/economy/me", { cache: "no-store" }, true);
+}
+
+export async function fetchMyAchievements(): Promise<PlayerAchievementsSummaryDTO> {
+  return apiFetch<PlayerAchievementsSummaryDTO>(
+    "/api/achievements/me",
+    { cache: "no-store" },
+    true
+  );
+}
+
+export async function fetchPlayerAchievements(
+  userId: string
+): Promise<PlayerAchievementsSummaryDTO> {
+  return apiFetch<PlayerAchievementsSummaryDTO>(
+    `/api/achievements/user/${encodeURIComponent(userId)}`,
+    { cache: "no-store" }
+  );
+}
+
+export async function claimDailyBonus(): Promise<{
+  awarded: number;
+  wallet: WalletDTO;
+}> {
+  return apiFetch<{ awarded: number; wallet: WalletDTO }>(
+    "/api/economy/daily-bonus",
+    { method: "POST" },
+    true
+  );
+}
+
+export async function fetchBeanLedger(limit = 40): Promise<BeanLedgerEntryDTO[]> {
+  const res = await apiFetch<{ entries: BeanLedgerEntryDTO[] }>(
+    `/api/economy/ledger?limit=${encodeURIComponent(String(limit))}`,
+    { cache: "no-store" },
+    true
+  );
+  return res.entries;
+}
+
+export interface ShopCatalogResponseDTO {
+  wallet: WalletDTO | null;
+  equipped: EquippedCosmeticsDTO;
+  items: CosmeticItemDTO[];
+}
+
+export async function fetchShopCatalog(): Promise<ShopCatalogResponseDTO> {
+  return apiFetch<ShopCatalogResponseDTO>("/api/shop/catalog", {
+    cache: "no-store",
+  });
+}
+
+export async function buyCosmetic(itemId: string): Promise<{
+  item: CosmeticItemDTO;
+  wallet: WalletDTO;
+  ownedItemIds: string[];
+}> {
+  return apiFetch<{
+    item: CosmeticItemDTO;
+    wallet: WalletDTO;
+    ownedItemIds: string[];
+  }>(
+    "/api/shop/buy",
+    {
+      method: "POST",
+      body: JSON.stringify({ itemId }),
+    },
+    true
+  );
+}
+
+export async function equipCosmeticItem(
+  slot: AvatarCosmeticSlot,
+  itemId: string | null
+): Promise<{
+  equipped: EquippedCosmeticsDTO;
+  avatarConfig: AvatarConfig;
+}> {
+  return apiFetch<{
+    equipped: EquippedCosmeticsDTO;
+    avatarConfig: AvatarConfig;
+  }>(
+    "/api/cosmetics/equip",
+    {
+      method: "POST",
+      body: JSON.stringify({ slot, itemId }),
+    },
+    true
+  );
+}
+
+export async function fetchMyGifts(): Promise<GiftDTO[]> {
+  const res = await apiFetch<{ gifts: GiftDTO[] }>(
+    "/api/gifts",
+    { cache: "no-store" },
+    true
+  );
+  return res.gifts;
+}
+
+export async function claimMyGift(giftId: string): Promise<{
+  gift: GiftDTO;
+  wallet: WalletDTO;
+  unlockedItemIds: string[];
+  ownedItemIds: string[];
+}> {
+  return apiFetch<{
+    gift: GiftDTO;
+    wallet: WalletDTO;
+    unlockedItemIds: string[];
+    ownedItemIds: string[];
+  }>(
+    `/api/gifts/${encodeURIComponent(giftId)}/claim`,
+    { method: "POST" },
+    true
+  );
+}
+
+export interface RedeemPromoResponseDTO {
+  code: string;
+  label: string;
+  beansAwarded: number;
+  unlockedItemIds: string[];
+  wallet: WalletDTO;
+  ownedItemIds: string[];
+}
+
+export async function redeemPromoCodeApi(
+  code: string
+): Promise<RedeemPromoResponseDTO> {
+  return apiFetch<RedeemPromoResponseDTO>(
+    "/api/economy/redeem",
+    {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    },
+    true
+  );
+}
+
+export async function fetchMyPersonalRoom(): Promise<PersonalRoomDTO> {
+  const res = await apiFetch<{ room: PersonalRoomDTO }>(
+    "/api/rooms/personal/me",
+    { cache: "no-store" },
+    true
+  );
+  return res.room;
+}
+
+export async function updateMyPersonalRoom(
+  patch: PersonalRoomUpdatePayload
+): Promise<PersonalRoomDTO> {
+  const res = await apiFetch<{ room: PersonalRoomDTO }>(
+    "/api/rooms/personal/me",
+    {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    },
+    true
+  );
+  return res.room;
+}
+
+export async function fetchPersonalRoomByCode(
+  code: string
+): Promise<PersonalRoomDTO> {
+  const res = await apiFetch<{ room: PersonalRoomDTO }>(
+    `/api/rooms/personal/${encodeURIComponent(code.trim().toUpperCase())}`,
+    { cache: "no-store" }
+  );
+  return res.room;
+}
+
+export interface JoinPersonalRoomResponseDTO {
+  roomId: string;
+  roomCode: string;
+  accessCode: string;
+  room: PersonalRoomDTO;
+}
+
+export async function joinPersonalRoomByCode(
+  code: string
+): Promise<JoinPersonalRoomResponseDTO> {
+  return apiFetch<JoinPersonalRoomResponseDTO>(
+    `/api/rooms/personal/${encodeURIComponent(code.trim().toUpperCase())}/join`,
+    { method: "POST" },
+    true
+  );
+}
+
+export async function adminSearchUsersApi(
+  q = ""
+): Promise<AdminUserSummaryDTO[]> {
+  const qs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+  const res = await apiFetch<{ users: AdminUserSummaryDTO[] }>(
+    `/api/admin/users${qs}`,
+    { cache: "no-store" },
+    true
+  );
+  return res.users;
+}
+
+export async function adminInspectUserApi(
+  userId: string
+): Promise<AdminUserInspectDTO> {
+  const res = await apiFetch<{ user: AdminUserInspectDTO }>(
+    `/api/admin/users/${encodeURIComponent(userId)}`,
+    { cache: "no-store" },
+    true
+  );
+  return res.user;
+}
+
+export async function adminSendGiftApi(
+  payload: AdminGiftPayload
+): Promise<GiftDTO> {
+  const res = await apiFetch<{ gift: GiftDTO }>(
+    "/api/admin/gifts",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+  return res.gift;
+}
+
+export async function adminListPromosApi(): Promise<PromoCodeDTO[]> {
+  const res = await apiFetch<{ promos: PromoCodeDTO[] }>(
+    "/api/admin/promos",
+    { cache: "no-store" },
+    true
+  );
+  return res.promos;
+}
+
+export async function adminCreatePromoApi(
+  payload: AdminCreatePromoPayload
+): Promise<PromoCodeDTO> {
+  const res = await apiFetch<{ promo: PromoCodeDTO }>(
+    "/api/admin/promos",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+  return res.promo;
+}
+
+export async function adminDeactivatePromoApi(
+  code: string
+): Promise<PromoCodeDTO> {
+  const res = await apiFetch<{ promo: PromoCodeDTO }>(
+    `/api/admin/promos/${encodeURIComponent(code.trim().toUpperCase())}/deactivate`,
+    { method: "PATCH" },
+    true
+  );
+  return res.promo;
+}
+
+export async function adminListAuditLogsApi(
+  limit = 60
+): Promise<AdminAuditLogDTO[]> {
+  const res = await apiFetch<{ logs: AdminAuditLogDTO[] }>(
+    `/api/admin/audit-logs?limit=${encodeURIComponent(String(limit))}`,
+    { cache: "no-store" },
+    true
+  );
+  return res.logs;
 }

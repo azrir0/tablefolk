@@ -7,9 +7,12 @@ import {
   COZY_CAFE_MAP,
   CafeStartTutorialPayloadSchema,
   ChatSendPayloadSchema,
+  DEFAULT_PERSONAL_ROOM_CONFIG,
+  PersonalRoomUpdatePayloadSchema,
   PlayerCarryGamePayloadSchema,
   PlayerEmotePayloadSchema,
   PlayerMovePayloadSchema,
+  ProfileUpdateAvatarPayloadSchema,
   TableQuickSeatPayloadSchema,
   TableReadyPayloadSchema,
   TableReserveSeatPayloadSchema,
@@ -19,12 +22,32 @@ import {
   censorChatMessage,
   isWalkableWorldPos,
   type ChatMessageDTO,
+  type PersonalRoomAccessMode,
+  type PersonalRoomConfig,
 } from "@tablefolk/shared";
 import {
   CAFE_QUEUE_REQUIRED_CODE,
   cafeCapacityQueue,
 } from "../services/capacityQueue.js";
-import { getUserProfile, verifyAuthToken } from "../services/auth.js";
+import {
+  AuthValidationError,
+  getUserProfile,
+  updateUserProfileAndAvatar,
+  verifyAuthToken,
+} from "../services/auth.js";
+import {
+  sanitizeAvatarConfigForUser,
+  validateAvatarCosmeticsOwnership,
+} from "../services/economy.js";
+import {
+  PersonalRoomError,
+  canUserEnterPersonalRoom,
+  getPersonalRoomByCode,
+  registerActivePersonalRoom,
+  unregisterActivePersonalRoom,
+  updatePersonalRoom,
+} from "../services/personalRooms.js";
+import { createWsRateLimiter } from "../middleware/wsRateLimit.js";
 import {
   abortGameRoom,
   clearActiveGameForUser,
@@ -58,6 +81,7 @@ const PLAYABLE_GAME_LIMITS: Record<
   "bistro-pass": { title: "Chef Pass", minPlayers: 2, maxPlayers: 8, tutorialBots: 3 },
   "skillet-rush": { title: "Cook Rush", minPlayers: 2, maxPlayers: 4, tutorialBots: 1 },
   "crowd-hunt": { title: "Crowd Hunt", minPlayers: 2, maxPlayers: 16, tutorialBots: 3 },
+  "night-trial": { title: "Night Trial", minPlayers: 5, maxPlayers: 16, tutorialBots: 5 },
 };
 
 let publicInstanceCounter = 0;
@@ -66,6 +90,11 @@ interface CafeJoinOptions {
   token?: string;
   accessCode?: string;
   isPrivate?: boolean;
+  isPersonalRoom?: boolean;
+  personalRoomCode?: string;
+  roomCode?: string;
+  roomAccessMode?: PersonalRoomAccessMode;
+  roomConfig?: PersonalRoomConfig;
   cafeName?: string;
   ownerUserId?: string;
   maxPlayers?: number;
@@ -105,9 +134,19 @@ const VoiceStatusPayloadSchema = z.object({
   speaking: z.boolean(),
 });
 
+const RoomKickPlayerPayloadSchema = z
+  .object({
+    targetUserId: z.string().trim().min(1).max(64).optional(),
+    targetSessionId: z.string().trim().min(1).max(64).optional(),
+  })
+  .refine((v) => Boolean(v.targetUserId || v.targetSessionId), {
+    message: "Specify targetUserId or targetSessionId.",
+  });
+
 export class CafeRoom extends Room<CafeRoomState> {
-  private chatTimestamps = new Map<string, number[]>();
+  private wsLimiter = createWsRateLimiter();
   private lastMoveAt = new Map<string, number>();
+  private kickedUntilByUserId = new Map<string, number>();
   private voicePeers = new Map<string, VoicePeerEntry>();
   private tvDisplayClients = new Set<string>();
   private tvDisplayTableBySession = new Map<string, string>();
@@ -116,12 +155,37 @@ export class CafeRoom extends Room<CafeRoomState> {
 
   onCreate(options: CafeJoinOptions) {
     const state = new CafeRoomState();
-    const isPrivate = Boolean(options.isPrivate);
+    const isPersonalRoom = Boolean(options.isPersonalRoom);
+    const isPrivate = Boolean(options.isPrivate || isPersonalRoom);
 
     state.isPrivate = isPrivate;
+    state.isPersonalRoom = isPersonalRoom;
     state.mapId = COZY_CAFE_MAP.id;
 
-    if (isPrivate) {
+    if (isPersonalRoom) {
+      const code = (
+        options.personalRoomCode ||
+        options.roomCode ||
+        options.accessCode ||
+        crypto.randomBytes(3).toString("hex")
+      )
+        .trim()
+        .toUpperCase();
+      state.cafeName = (options.cafeName || "Personal Café").slice(0, 40);
+      state.instanceLabel = "Personal Room";
+      state.roomCode = code;
+      state.accessCode = code;
+      state.ownerUserId = options.ownerUserId || "";
+      state.roomAccessMode = options.roomAccessMode || "open";
+      state.roomThemeJson = JSON.stringify(
+        options.roomConfig ?? DEFAULT_PERSONAL_ROOM_CONFIG
+      );
+      this.maxClients = Math.min(Math.max(options.maxPlayers || 20, 4), 30);
+      this.autoDispose = false;
+      void this.setPrivate(true);
+      registerActivePersonalRoom(code, this.roomId);
+      this.schedulePrivateExpiry(5 * 60 * 1000);
+    } else if (isPrivate) {
       state.cafeName = (options.cafeName || "Private Board Game Café").slice(0, 40);
       state.instanceLabel = "Private Room";
       state.accessCode = (
@@ -172,6 +236,9 @@ export class CafeRoom extends Room<CafeRoomState> {
       cafeName: state.cafeName,
       instanceLabel: state.instanceLabel,
       isPrivate: state.isPrivate,
+      isPersonalRoom: state.isPersonalRoom,
+      personalRoomCode: state.isPersonalRoom ? state.roomCode : undefined,
+      ownerUserId: state.isPersonalRoom ? state.ownerUserId : undefined,
     });
 
     registerCafeRoom(
@@ -186,6 +253,14 @@ export class CafeRoom extends Room<CafeRoomState> {
         cafeName: state.cafeName,
         isPrivateCafe: state.isPrivate,
         accessCode: state.isPrivate ? state.accessCode : null,
+      },
+      (userId, payload) => {
+        for (const [sid, player] of this.state.players.entries()) {
+          if (player.userId === userId) {
+            const target = this.clients.find((c) => c.sessionId === sid);
+            target?.send("cafe.matchRewards", payload);
+          }
+        }
       }
     );
 
@@ -207,11 +282,53 @@ export class CafeRoom extends Room<CafeRoomState> {
       throw new Error("Authentication token required.");
     }
     const verified = await verifyAuthToken(options.token);
-    if (this.state.isPrivate) {
+    const allowedByTvRoom = Boolean(
+      verified.isTvDisplay && verified.tvRoomId === this.roomId
+    );
+
+    if (this.state.isPersonalRoom) {
+      // Authoritative live DB check so locked / friends-only settings cannot be bypassed via direct roomId or TV token!
+      const liveRoom = this.state.roomCode
+        ? await getPersonalRoomByCode(
+            this.state.roomCode,
+            verified.isTvDisplay ? null : verified.sub
+          )
+        : null;
+      if (liveRoom) {
+        this.state.cafeName = liveRoom.name;
+        this.state.roomAccessMode = liveRoom.accessMode;
+        this.state.roomThemeJson = JSON.stringify(liveRoom.config);
+        this.state.ownerUserId = liveRoom.userId;
+      }
+
+      const effectiveAccessMode = liveRoom?.accessMode ?? this.state.roomAccessMode;
+
+      if (verified.isTvDisplay) {
+        if (!allowedByTvRoom || effectiveAccessMode !== "open") {
+          throw new Error("TV display cannot join a locked or friends-only Personal Room.");
+        }
+      } else {
+        const kickedUntil = this.kickedUntilByUserId.get(verified.sub);
+        if (kickedUntil && kickedUntil > Date.now() && verified.sub !== this.state.ownerUserId) {
+          throw new Error("You were recently removed from this Personal Room by the host.");
+        }
+        if (kickedUntil && kickedUntil <= Date.now()) {
+          this.kickedUntilByUserId.delete(verified.sub);
+        }
+
+        const access = await canUserEnterPersonalRoom(
+          {
+            userId: liveRoom?.userId ?? this.state.ownerUserId,
+            accessMode: effectiveAccessMode,
+          },
+          verified.sub
+        );
+        if (!access.allowed) {
+          throw new Error(access.reason || "You do not have access to this Personal Room.");
+        }
+      }
+    } else if (this.state.isPrivate) {
       const provided = (options.accessCode || "").trim().toUpperCase();
-      const allowedByTvRoom = Boolean(
-        verified.isTvDisplay && verified.tvRoomId === this.roomId
-      );
       if (
         provided !== this.state.accessCode &&
         verified.sub !== this.state.ownerUserId &&
@@ -250,10 +367,15 @@ export class CafeRoom extends Room<CafeRoomState> {
       throw new Error("Player profile not found.");
     }
 
+    const safeAvatar = await sanitizeAvatarConfigForUser(
+      profile.userId,
+      profile.avatarConfig
+    );
+
     return {
       userId: profile.userId,
       displayName: profile.displayName,
-      avatarJson: JSON.stringify(profile.avatarConfig),
+      avatarJson: JSON.stringify(safeAvatar),
       isGuest: profile.isGuest,
     };
   }
@@ -327,7 +449,7 @@ export class CafeRoom extends Room<CafeRoomState> {
 
         this.removeVoicePeer(sid);
         this.state.players.delete(sid);
-        this.chatTimestamps.delete(sid);
+        this.wsLimiter.clearSession(sid);
         this.lastMoveAt.delete(sid);
       }
     }
@@ -396,6 +518,7 @@ export class CafeRoom extends Room<CafeRoomState> {
 
   async onLeave(client: Client, consented: boolean) {
     if (this.tvDisplayClients.delete(client.sessionId)) {
+      this.wsLimiter.clearSession(client.sessionId);
       if (this.tvDisplayTableBySession.delete(client.sessionId)) {
         this.refreshTvDisplayFlags();
       }
@@ -406,7 +529,10 @@ export class CafeRoom extends Room<CafeRoomState> {
     }
 
     const player = this.state.players.get(client.sessionId);
-    if (!player) return;
+    if (!player) {
+      this.wsLimiter.clearSession(client.sessionId);
+      return;
+    }
 
     if (!consented) {
       try {
@@ -419,12 +545,15 @@ export class CafeRoom extends Room<CafeRoomState> {
 
     // Re-check in case a newer socket already replaced this player entry
     const currentPlayer = this.state.players.get(client.sessionId);
-    if (!currentPlayer) return;
+    if (!currentPlayer) {
+      this.wsLimiter.clearSession(client.sessionId);
+      return;
+    }
 
     this.removeVoicePeer(client.sessionId);
     this.releasePlayerSeat(currentPlayer, false);
     this.state.players.delete(client.sessionId);
-    this.chatTimestamps.delete(client.sessionId);
+    this.wsLimiter.clearSession(client.sessionId);
     this.lastMoveAt.delete(client.sessionId);
 
     const stillInRoom = Array.from(this.state.players.values()).some(
@@ -450,21 +579,42 @@ export class CafeRoom extends Room<CafeRoomState> {
 
   onDispose() {
     if (this.privateExpireTimer) clearTimeout(this.privateExpireTimer);
+    this.wsLimiter.dispose();
     for (const uid of this.countedCapacityUsers) {
       cafeCapacityQueue.markUserLeftCafe(uid);
     }
     this.countedCapacityUsers.clear();
-    unregisterCafeRoom(this.roomId, this.state.accessCode);
+    if (this.state.isPersonalRoom && this.state.roomCode) {
+      unregisterActivePersonalRoom(this.state.roomCode, this.roomId);
+    }
+    unregisterCafeRoom(
+      this.roomId,
+      this.state.isPersonalRoom ? undefined : this.state.accessCode
+    );
+  }
+
+  private canControlTable(client: Client, table: TableSchema): boolean {
+    if (this.tvDisplayClients.has(client.sessionId)) {
+      return (
+        this.state.isPrivate &&
+        !this.state.isPersonalRoom &&
+        this.tvDisplayTableBySession.get(client.sessionId) === table.tableId
+      );
+    }
+    const player = this.state.players.get(client.sessionId);
+    return Boolean(player && table.hostUserId === player.userId);
   }
 
   private registerMessageHandlers() {
     // 0. Liveness ping so mobile browsers waking from background detect zombie half-open sockets
     this.onMessage("cafe.ping", (client) => {
+      if (!this.wsLimiter.allow(client.sessionId, "sync")) return;
       client.send("cafe.pong", { ts: Date.now() });
     });
 
-    // 1. Movement with server-side speed & walkability validation
+    // 1. Movement with server-side speed, rate-limit & walkability validation
     this.onMessage("player.move", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "move")) return;
       const player = this.state.players.get(client.sessionId);
       if (!player || player.seatedTableId) return;
 
@@ -473,7 +623,7 @@ export class CafeRoom extends Room<CafeRoomState> {
 
       const now = Date.now();
       const prevTime = this.lastMoveAt.get(client.sessionId) ?? now - 100;
-      const dtSec = Math.max((now - prevTime) / 1000, 0.016);
+      const dtSec = Math.min(Math.max((now - prevTime) / 1000, 0.016), 0.5);
 
       const { x, y, facing, isMoving } = parsed.data;
       const dist = Math.hypot(x - player.x, y - player.y);
@@ -490,6 +640,7 @@ export class CafeRoom extends Room<CafeRoomState> {
 
     // 2. Character Emotes
     this.onMessage("player.emote", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "emote")) return;
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
       const parsed = PlayerEmotePayloadSchema.safeParse(raw);
@@ -506,6 +657,7 @@ export class CafeRoom extends Room<CafeRoomState> {
 
     // 3. Wardrobe: Carry selected game box
     this.onMessage("player.carryGame", async (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "sync")) return;
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
       const parsed = PlayerCarryGamePayloadSchema.safeParse(raw);
@@ -535,14 +687,19 @@ export class CafeRoom extends Room<CafeRoomState> {
       });
     });
 
-    // 4. Refresh avatar & displayName live after saving in Avatar Customizer / Profile
+    // 4. Refresh avatar & displayName live after saving in Avatar Customizer / Profile / Shop
     this.onMessage("player.refreshProfile", async (client) => {
+      if (!this.wsLimiter.allow(client.sessionId, "sync")) return;
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
       const profile = await getUserProfile(player.userId);
       if (!profile) return;
+      const safeAvatar = await sanitizeAvatarConfigForUser(
+        player.userId,
+        profile.avatarConfig
+      );
       player.displayName = profile.displayName;
-      player.avatarJson = JSON.stringify(profile.avatarConfig);
+      player.avatarJson = JSON.stringify(safeAvatar);
       if (player.seatedTableId && player.seatIndex >= 0) {
         const seat = this.state.tables.get(player.seatedTableId)?.seats.at(player.seatIndex);
         if (seat && seat.occupantSessionId === client.sessionId) {
@@ -551,8 +708,174 @@ export class CafeRoom extends Room<CafeRoomState> {
       }
     });
 
+    // 4b. Direct Avatar Update with strict server-side cosmetic ownership enforcement
+    this.onMessage("profile.updateAvatar", async (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "sync")) {
+        client.send("cafe.error", {
+          message: "Please wait a moment before updating your avatar again.",
+        });
+        return;
+      }
+      const player = this.state.players.get(client.sessionId);
+      if (!player) return;
+
+      const parsed = ProfileUpdateAvatarPayloadSchema.safeParse(raw);
+      if (!parsed.success) {
+        client.send("cafe.error", { message: "Invalid avatar configuration." });
+        return;
+      }
+
+      try {
+        const ownership = await validateAvatarCosmeticsOwnership(
+          player.userId,
+          parsed.data.avatarConfig
+        );
+        if (!ownership.ok) {
+          client.send("cafe.error", {
+            message: "You can only equip cosmetics that you own.",
+          });
+          return;
+        }
+
+        const updated = await updateUserProfileAndAvatar(player.userId, {
+          avatarConfig: ownership.sanitized,
+          displayName: parsed.data.displayName,
+        });
+
+        player.displayName = updated.displayName;
+        player.avatarJson = JSON.stringify(ownership.sanitized);
+        if (player.seatedTableId && player.seatIndex >= 0) {
+          const seat = this.state.tables.get(player.seatedTableId)?.seats.at(player.seatIndex);
+          if (seat && seat.occupantSessionId === client.sessionId) {
+            seat.occupantName = updated.displayName;
+          }
+        }
+        client.send("profile.avatarUpdated", {
+          displayName: updated.displayName,
+          avatarConfig: ownership.sanitized,
+        });
+      } catch (err) {
+        const msg =
+          err instanceof AuthValidationError
+            ? err.message
+            : "Could not save avatar changes right now.";
+        client.send("cafe.error", { message: msg });
+      }
+    });
+
+    // 4c. Personal Room Live Customization (owner updates name / accessMode / decor live!)
+    this.onMessage("room.updateConfig", async (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) {
+        client.send("cafe.error", {
+          message: "Slow down a bit before updating room settings again.",
+        });
+        return;
+      }
+      const player = this.state.players.get(client.sessionId);
+      if (!player) return;
+      if (!this.state.isPersonalRoom || player.userId !== this.state.ownerUserId) {
+        client.send("cafe.error", {
+          message: "Only the Personal Room owner can customize this room.",
+        });
+        return;
+      }
+
+      const parsed = PersonalRoomUpdatePayloadSchema.safeParse(raw);
+      if (!parsed.success) {
+        client.send("cafe.error", {
+          message: parsed.error.issues[0]?.message || "Invalid Personal Room settings.",
+        });
+        return;
+      }
+
+      try {
+        const updated = await updatePersonalRoom(player.userId, parsed.data);
+        this.state.cafeName = updated.name;
+        this.state.roomAccessMode = updated.accessMode;
+        this.state.roomThemeJson = JSON.stringify(updated.config);
+        void this.setMetadata({
+          cafeName: this.state.cafeName,
+          instanceLabel: this.state.instanceLabel,
+          isPrivate: this.state.isPrivate,
+          isPersonalRoom: true,
+          personalRoomCode: this.state.roomCode,
+          ownerUserId: this.state.ownerUserId,
+        });
+
+        this.broadcast("room.configUpdated", {
+          roomCode: updated.roomCode,
+          name: updated.name,
+          accessMode: updated.accessMode,
+          config: updated.config,
+        });
+      } catch (err) {
+        const msg =
+          err instanceof PersonalRoomError
+            ? err.message
+            : "Could not update Personal Room settings right now.";
+        client.send("cafe.error", { message: msg });
+      }
+    });
+
+    // 4d. Personal Room Host Kick (owner can remove an unwanted guest from their Personal Room!)
+    this.onMessage("room.kickPlayer", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
+      const player = this.state.players.get(client.sessionId);
+      if (!player) return;
+      if (!this.state.isPersonalRoom || player.userId !== this.state.ownerUserId) {
+        client.send("cafe.error", {
+          message: "Only the Personal Room host can remove guests.",
+        });
+        return;
+      }
+
+      const parsed = RoomKickPlayerPayloadSchema.safeParse(raw);
+      if (!parsed.success) return;
+
+      const { targetUserId, targetSessionId } = parsed.data;
+      const matchingSessions: Array<{ sid: string; userId: string; displayName: string }> = [];
+      for (const [sid, p] of this.state.players.entries()) {
+        const matches =
+          (targetSessionId && sid === targetSessionId) ||
+          (targetUserId && p.userId === targetUserId);
+        if (matches && p.userId !== this.state.ownerUserId) {
+          matchingSessions.push({ sid, userId: p.userId, displayName: p.displayName });
+        }
+      }
+
+      if (matchingSessions.length === 0) {
+        client.send("cafe.error", { message: "Guest not found in this Personal Room." });
+        return;
+      }
+
+      const kickedNames = new Set<string>();
+      for (const target of matchingSessions) {
+        this.kickedUntilByUserId.set(target.userId, Date.now() + 5 * 60 * 1000);
+        kickedNames.add(target.displayName);
+
+        const targetPlayer = this.state.players.get(target.sid);
+        if (targetPlayer) {
+          this.releasePlayerSeat(targetPlayer, true);
+        }
+        const targetClient = this.clients.find((c) => c.sessionId === target.sid);
+        if (targetClient) {
+          targetClient.send("room.kicked", {
+            roomCode: this.state.roomCode,
+            reason: "You were removed from this Personal Room by the host.",
+          });
+          targetClient.leave(4003, "Removed by room host");
+        }
+      }
+
+      const label = Array.from(kickedNames).join(", ");
+      client.send("cafe.notice", {
+        message: `Removed ${label} from your Personal Room.`,
+      });
+    });
+
     // 5. Hybrid Table Seating: Atomic Seat Reservation
     this.onMessage("table.reserveSeat", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
       const parsed = TableReserveSeatPayloadSchema.safeParse(raw);
@@ -647,6 +970,7 @@ export class CafeRoom extends Room<CafeRoomState> {
 
     // 5b. Instant Phone QR Join / Quick Seat (teleports directly into first open chair at target table)
     this.onMessage("table.quickSeat", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
       const parsed = TableQuickSeatPayloadSchema.safeParse(raw);
@@ -724,22 +1048,21 @@ export class CafeRoom extends Room<CafeRoomState> {
 
     // 6. Stand up / Leave Table
     this.onMessage("table.releaseSeat", (client) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const player = this.state.players.get(client.sessionId);
       if (!player || !player.seatedTableId) return;
       this.releasePlayerSeat(player, true);
     });
 
-    // 7. Quick Game Switcher at Table (Host OR attached TV Display)
+    // 7. Quick Game Switcher at Table (Host OR authorized private-room TV Display)
     this.onMessage("table.setGame", (client, raw) => {
-      const isTv = this.tvDisplayClients.has(client.sessionId);
-      const player = this.state.players.get(client.sessionId);
-      if (!player && !isTv) return;
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const parsed = TableSetGamePayloadSchema.safeParse(raw);
       if (!parsed.success) return;
 
       const table = this.state.tables.get(parsed.data.tableId);
       if (!table || table.status === "IN_PROGRESS") return;
-      if (!isTv && (!player || table.hostUserId !== player.userId)) return;
+      if (!this.canControlTable(client, table)) return;
       const meta = PLAYABLE_GAME_LIMITS[parsed.data.gameSlug];
       if (!meta) {
         client.send("cafe.error", { message: "That board game is coming soon!" });
@@ -756,6 +1079,7 @@ export class CafeRoom extends Room<CafeRoomState> {
 
     // 7b. Spectate any live in-progress table (or resume if already a participant!)
     this.onMessage("table.spectate", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
       const parsed = TableSpectatePayloadSchema.safeParse(raw);
@@ -787,6 +1111,7 @@ export class CafeRoom extends Room<CafeRoomState> {
 
     // 8. Ready Up Toggle
     this.onMessage("table.ready", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const player = this.state.players.get(client.sessionId);
       if (!player || !player.seatedTableId) return;
       const parsed = TableReadyPayloadSchema.safeParse(raw);
@@ -802,14 +1127,13 @@ export class CafeRoom extends Room<CafeRoomState> {
       seat.isReady = parsed.data.ready;
     });
 
-    // 9. Practice Bot Controls (Host OR attached TV Display can fill empty chairs with Café Bots!)
+    // 9. Practice Bot Controls (Host OR authorized private-room TV Display can fill empty chairs with Café Bots!)
     this.onMessage("table.addBot", (client, raw: { tableId?: string }) => {
-      const isTv = this.tvDisplayClients.has(client.sessionId);
-      const player = this.state.players.get(client.sessionId);
-      if ((!player && !isTv) || !raw?.tableId) return;
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
+      if (!raw?.tableId) return;
       const table = this.state.tables.get(raw.tableId);
       if (!table || table.status === "IN_PROGRESS") return;
-      if (!isTv && (!player || table.hostUserId !== player.userId)) return;
+      if (!this.canControlTable(client, table)) return;
 
       const occupiedCount = table.seats.filter((s) => s.status !== "AVAILABLE").length;
       const maxForGame = PLAYABLE_GAME_LIMITS[table.selectedGameSlug]?.maxPlayers ?? 8;
@@ -841,12 +1165,11 @@ export class CafeRoom extends Room<CafeRoomState> {
     });
 
     this.onMessage("table.removeBot", (client, raw: { tableId?: string; seatIndex?: number }) => {
-      const isTv = this.tvDisplayClients.has(client.sessionId);
-      const player = this.state.players.get(client.sessionId);
-      if ((!player && !isTv) || !raw?.tableId) return;
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
+      if (!raw?.tableId) return;
       const table = this.state.tables.get(raw.tableId);
       if (!table || table.status === "IN_PROGRESS") return;
-      if (!isTv && (!player || table.hostUserId !== player.userId)) return;
+      if (!this.canControlTable(client, table)) return;
 
       const targetSeat =
         typeof raw.seatIndex === "number"
@@ -860,9 +1183,7 @@ export class CafeRoom extends Room<CafeRoomState> {
 
     // 10. Start Board Game Session (Spawns dedicated GameRoom while keeping avatars seated!)
     this.onMessage("table.startGame", async (client, raw) => {
-      const isTv = this.tvDisplayClients.has(client.sessionId);
-      const player = this.state.players.get(client.sessionId);
-      if (!player && !isTv) return;
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const parsed = TableStartGamePayloadSchema.safeParse(raw);
       if (!parsed.success) return;
 
@@ -888,11 +1209,12 @@ export class CafeRoom extends Room<CafeRoomState> {
         skilletShiftSeconds,
         crowdRounds,
         crowdHuntSeconds,
+        nightTrialMode,
       } = parsed.data;
       const table = this.state.tables.get(tableId);
       if (!table || table.status === "IN_PROGRESS") return;
 
-      if (!isTv && (!player || table.hostUserId !== player.userId)) {
+      if (!this.canControlTable(client, table)) {
         client.send("cafe.error", { message: "Only the table host can start the game." });
         return;
       }
@@ -1092,7 +1414,19 @@ export class CafeRoom extends Room<CafeRoomState> {
                                       },
                                       players: seatedPlayers,
                                     })
-                                  : await matchMaker.createRoom("game", {
+                                  : slug === "night-trial"
+                                    ? await matchMaker.createRoom("night-trial", {
+                                        cafeRoomId: this.roomId,
+                                        tableId: table.tableId,
+                                        gameSlug: "night-trial",
+                                        config: {
+                                          mode: nightTrialMode,
+                                          discussionSeconds: 30,
+                                          nightSeconds: 28,
+                                        },
+                                        players: seatedPlayers,
+                                      })
+                                    : await matchMaker.createRoom("game", {
                                   cafeRoomId: this.roomId,
                                   tableId: table.tableId,
                                   gameSlug: "treasure-trails",
@@ -1135,6 +1469,10 @@ export class CafeRoom extends Room<CafeRoomState> {
 
     // 10b. Launch Guided Bot Practice Tutorial (1 Human + Smart Café Bots, zero table lock!)
     this.onMessage("cafe.startTutorial", async (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) {
+        client.send("cafe.error", { message: "Please wait a moment before starting another tutorial." });
+        return;
+      }
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
       const parsed = CafeStartTutorialPayloadSchema.safeParse(raw);
@@ -1317,7 +1655,20 @@ export class CafeRoom extends Room<CafeRoomState> {
                                       },
                                       players: tutorialPlayers,
                                     })
-                                  : await matchMaker.createRoom("game", {
+                                  : slug === "night-trial"
+                                    ? await matchMaker.createRoom("night-trial", {
+                                        cafeRoomId: this.roomId,
+                                        tableId: tutorialTableId,
+                                        gameSlug: "night-trial",
+                                        config: {
+                                          mode: "classic",
+                                          discussionSeconds: 30,
+                                          nightSeconds: 28,
+                                          isTutorial: true,
+                                        },
+                                        players: tutorialPlayers,
+                                      })
+                                    : await matchMaker.createRoom("game", {
                                   cafeRoomId: this.roomId,
                                   tableId: tutorialTableId,
                                   gameSlug: "treasure-trails",
@@ -1338,6 +1689,7 @@ export class CafeRoom extends Room<CafeRoomState> {
 
     // 10c. Cleanly abort solo tutorial room when user exits guided practice
     this.onMessage("cafe.endTutorial", (client) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
       const active = getActiveGameForUser(player.userId);
@@ -1354,16 +1706,11 @@ export class CafeRoom extends Room<CafeRoomState> {
       const parsed = ChatSendPayloadSchema.safeParse(raw);
       if (!parsed.success) return;
 
-      const now = Date.now();
-      const recent = (this.chatTimestamps.get(client.sessionId) ?? []).filter(
-        (t) => now - t < 5000
-      );
-      if (recent.length >= 5) {
+      if (!this.wsLimiter.allow(client.sessionId, "chat")) {
         client.send("cafe.error", { message: "Slow down a bit — chat rate limit reached." });
         return;
       }
-      recent.push(now);
-      this.chatTimestamps.set(client.sessionId, recent);
+      const now = Date.now();
 
       const modResult = censorChatMessage(parsed.data.message);
       if (modResult.blocked) {
@@ -1375,13 +1722,20 @@ export class CafeRoom extends Room<CafeRoomState> {
 
       const cleanText = modResult.censored.trim().slice(0, 240);
       if (!cleanText) return;
-      player.speechText = cleanText.slice(0, 80);
-      player.speechSeq += 1;
+
+      const isTableChat = parsed.data.scope === "table" && Boolean(player.seatedTableId);
+
+      // Keep private table chat off public PlayerSchema state so non-tablemates never see it
+      if (!isTableChat) {
+        player.speechText = cleanText.slice(0, 140);
+        player.speechSeq += 1;
+      }
 
       const msg: ChatMessageDTO = {
         id: `msg_${crypto.randomUUID().slice(0, 10)}`,
-        scope: parsed.data.scope,
-        tableId: parsed.data.scope === "table" ? player.seatedTableId || undefined : undefined,
+        scope: isTableChat ? "table" : "cafe",
+        tableId: isTableChat ? player.seatedTableId || undefined : undefined,
+        senderSessionId: client.sessionId,
         senderUserId: player.userId,
         senderName: player.displayName,
         message: cleanText,
@@ -1389,7 +1743,7 @@ export class CafeRoom extends Room<CafeRoomState> {
         timestamp: now,
       };
 
-      if (parsed.data.scope === "table" && player.seatedTableId) {
+      if (isTableChat && player.seatedTableId) {
         const table = this.state.tables.get(player.seatedTableId);
         if (table) {
           for (const seat of table.seats) {
@@ -1407,6 +1761,7 @@ export class CafeRoom extends Room<CafeRoomState> {
 
     // 12. Built-In WebRTC Table, Team & Proximity Café Voice Signaling ($0/mo P2P mesh)
     this.onMessage("voice.join", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "voice")) return;
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
       const parsed = VoiceJoinPayloadSchema.safeParse(raw);
@@ -1473,10 +1828,12 @@ export class CafeRoom extends Room<CafeRoomState> {
     });
 
     this.onMessage("voice.leave", (client) => {
+      if (!this.wsLimiter.allow(client.sessionId, "voice")) return;
       this.removeVoicePeer(client.sessionId);
     });
 
     this.onMessage("voice.signal", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "voice")) return;
       const sender = this.voicePeers.get(client.sessionId);
       if (!sender) return;
       const parsed = VoiceSignalPayloadSchema.safeParse(raw);
@@ -1504,6 +1861,7 @@ export class CafeRoom extends Room<CafeRoomState> {
     });
 
     this.onMessage("voice.status", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "voice")) return;
       const entry = this.voicePeers.get(client.sessionId);
       if (!entry) return;
       const parsed = VoiceStatusPayloadSchema.safeParse(raw);

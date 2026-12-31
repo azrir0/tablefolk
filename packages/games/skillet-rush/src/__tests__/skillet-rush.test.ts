@@ -458,4 +458,55 @@ describe("Skillet Rush — Automated AI Sous-Chef Bot Full Matches", () => {
     const afterCheat = state.chefs.find((c) => c.userId === chef.userId)!;
     expect(afterCheat.x - updated.x).toBeLessThanOrEqual(1.15);
   });
+
+  it("rejects NaN/Infinity movement inputs, non-finite ticks, invalid shouts, and invalid ping/role payloads", () => {
+    const state = SkilletRushModule.createInitialState(makePlayers(2), { mode: "coop", shiftSeconds: 120 }, 616);
+
+    expect(
+      SkilletRushModule.validateAction(state, "system", {
+        type: "TICK",
+        dtMs: Number.NaN,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      SkilletRushModule.validateAction(state, "chef_1", {
+        type: "INPUT",
+        moveX: Number.NaN,
+        moveY: 0,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      SkilletRushModule.validateAction(state, "chef_1", {
+        type: "INPUT",
+        moveX: 1,
+        moveY: 0,
+        x: Number.POSITIVE_INFINITY,
+        y: 2,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      SkilletRushModule.validateAction(state, "chef_1", {
+        type: "SHOUT",
+        key: "__proto__" as never,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      SkilletRushModule.validateAction(state, "chef_1", {
+        type: "PING_TILE",
+        x: 1.5,
+        y: 2,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      SkilletRushModule.validateAction(state, "chef_1", {
+        type: "SET_ROLE",
+        role: "admin" as never,
+      }).valid
+    ).toBe(false);
+  });
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { TrialLesson } from "./NightTrialIntro";
+
 import React, { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
@@ -1820,6 +1822,13 @@ function StepInteractiveStage({ visualId }: { visualId: QuickTourVisualId }) {
           <div className="rounded-xl bg-white px-2.5 py-1.5 shadow-sm">Botanical Art Gallery</div>
         </div>
       );
+
+    /* ========================= NIGHT TRIAL ========================= */
+    case "nt-roles":
+    case "nt-night":
+    case "nt-casebook":
+    case "nt-trial":
+      return <TrialLesson step={["nt-roles", "nt-night", "nt-casebook", "nt-trial"].indexOf(visualId) + 1} />;
   }
 }
 

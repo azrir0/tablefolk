@@ -15,6 +15,8 @@ import {
   type CrowdHuntState,
 } from "@tablefolk/game-crowd-hunt";
 import { verifyAuthToken } from "../services/auth.js";
+import { createWsRateLimiter } from "../middleware/wsRateLimit.js";
+import { distributeMatchBeans } from "./roomRewards.js";
 import {
   notifyCafeTableFinished,
   notifyCafeTableRestarted,
@@ -82,11 +84,14 @@ export class CrowdHuntRoom extends Room {
   private lastTickAt = 0;
   private persistedFinish = false;
   private aborted = false;
+  private matchStartedAt = Date.now();
+  private wsLimiter = createWsRateLimiter();
 
   async onCreate(options: CrowdHuntRoomCreateOptions) {
     this.autoDispose = false;
     this.maxClients = 32;
     void this.setPrivate(true);
+    this.matchStartedAt = Date.now();
 
     this.cafeRoomId = options.cafeRoomId;
     this.tableId = options.tableId;
@@ -254,6 +259,7 @@ export class CrowdHuntRoom extends Room {
   }
 
   onLeave(client: Client) {
+    this.wsLimiter.clearSession(client.sessionId);
     const auth = client.auth as CrowdAuthedClient | undefined;
     if (!auth) return;
 
@@ -302,6 +308,7 @@ export class CrowdHuntRoom extends Room {
 
   onDispose() {
     this.aborted = true;
+    this.wsLimiter.dispose();
     if (this.botInterval) {
       clearInterval(this.botInterval);
       this.botInterval = null;
@@ -321,6 +328,14 @@ export class CrowdHuntRoom extends Room {
 
   private registerMessageHandlers() {
     this.onMessage("game.action", (client, raw) => {
+      const isMoveInput =
+        Boolean(raw && typeof raw === "object" && (raw as { type?: unknown }).type === "MOVE_INPUT");
+      if (!this.wsLimiter.allow(client.sessionId, isMoveInput ? "move" : "action")) {
+        if (!isMoveInput) {
+          client.send("game.error", { message: "Slow down a moment before sending more actions." });
+        }
+        return;
+      }
       const auth = client.auth as CrowdAuthedClient | undefined;
       if (!auth || auth.isSpectator || this.aborted) return;
 
@@ -356,6 +371,10 @@ export class CrowdHuntRoom extends Room {
     });
 
     this.onMessage("game.chat", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "chat")) {
+        client.send("game.error", { message: "Slow down a bit — chat rate limit reached." });
+        return;
+      }
       const auth = client.auth as CrowdAuthedClient | undefined;
       if (!auth || this.aborted) return;
       const parsed = ChatPayloadSchema.safeParse(raw);
@@ -390,6 +409,7 @@ export class CrowdHuntRoom extends Room {
     });
 
     const handleRematch = (client: Client) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const auth = client.auth as CrowdAuthedClient | undefined;
       if (!auth || auth.isSpectator || this.aborted) return;
       if (this.gameState.phase !== "FINISHED") return;
@@ -453,6 +473,7 @@ export class CrowdHuntRoom extends Room {
     this.rematchVotes.clear();
     this.persistedFinish = false;
     this.tickCounter = 0;
+    this.matchStartedAt = Date.now();
     this.sessionId = `ch_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
     const nextSeed = crypto.randomInt(1, 2_000_000_000);
@@ -652,6 +673,27 @@ export class CrowdHuntRoom extends Room {
             })
             .onConflictDoNothing();
         }
+        await distributeMatchBeans({
+          sessionId: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          isTutorial: this.isTutorial,
+          matchStartedAt: this.matchStartedAt,
+          players: results.players,
+          botUserIds: this.botUserIds,
+          userIdToClient: this.userIdToClient,
+          matchFeatsByUser: Object.fromEntries(
+            this.gameState.players.map((sp) => [
+              sp.userId,
+              {
+                captures: sp.stats.captures,
+                falseArrests: sp.stats.falseArrests,
+                escapes: sp.stats.escapes,
+                timesJailed: sp.stats.timesJailed,
+              },
+            ])
+          ),
+        });
       }
     } catch {
       // Non-fatal

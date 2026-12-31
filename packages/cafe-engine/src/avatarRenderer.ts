@@ -16,6 +16,7 @@ import {
   drawEllipse,
   drawLine,
   drawRoundedRect,
+  drawSoftGlow,
   drawTriangle,
   ensureSmoothTexture,
   getSceneSmoothScale,
@@ -63,6 +64,78 @@ function ensureAvatarShadowTexture(scene: Phaser.Scene, scale: number): void {
     drawEllipse(ctx, 22, 11, 23, 8, "#45241935");
   });
 }
+
+const AURA_TEX_W = 68;
+const AURA_TEX_H = 38;
+
+function ensureAvatarAuraTexture(scene: Phaser.Scene, auraId: string, scale: number): string | null {
+  if (
+    auraId !== "steam-swirl" &&
+    auraId !== "cozy-stars" &&
+    auraId !== "sakura-petals" &&
+    auraId !== "golden-sparkle"
+  ) {
+    return null;
+  }
+  const key = `cafe-avatar-aura-${auraId}`;
+  ensureSmoothTexture(scene, key, AURA_TEX_W, AURA_TEX_H, scale, (ctx) => {
+    const cx = AURA_TEX_W / 2;
+    const cy = AURA_TEX_H / 2 + 1;
+    if (auraId === "steam-swirl") {
+      drawSoftGlow(ctx, cx, cy, 26, "rgba(245, 230, 208, 0.42)", "rgba(245, 230, 208, 0)");
+      drawEllipse(ctx, cx, cy, 52, 24, "rgba(245, 230, 208, 0.16)", "rgba(212, 180, 140, 0.72)", 1.6);
+      ctx.save();
+      ctx.setLineDash([7, 5]);
+      drawEllipse(ctx, cx, cy, 42, 18, null, "rgba(255, 248, 236, 0.85)", 1.3);
+      ctx.restore();
+    } else if (auraId === "cozy-stars") {
+      drawSoftGlow(ctx, cx, cy, 28, "rgba(246, 211, 101, 0.40)", "rgba(246, 211, 101, 0)");
+      drawEllipse(ctx, cx, cy, 54, 25, "rgba(253, 234, 168, 0.16)", "rgba(246, 211, 101, 0.82)", 1.6);
+      for (const [sx, sy, r] of [
+        [-22, -4, 3.2],
+        [23, 3, 2.8],
+        [-11, 10, 2.4],
+        [13, -10, 2.6],
+      ] as const) {
+        drawCircle(ctx, cx + sx, cy + sy, r * 0.55, "#FFF9DF", "#D9A436", 0.9);
+      }
+    } else if (auraId === "sakura-petals") {
+      drawSoftGlow(ctx, cx, cy, 28, "rgba(247, 168, 192, 0.42)", "rgba(247, 168, 192, 0)");
+      drawEllipse(ctx, cx, cy, 54, 25, "rgba(252, 225, 234, 0.18)", "rgba(247, 168, 192, 0.82)", 1.6);
+      for (const [px, py, col] of [
+        [-23, 1, "#F7A8C0"],
+        [22, -3, "#FCE1EA"],
+        [-12, 10, "#FCE1EA"],
+        [11, 9, "#F7A8C0"],
+        [0, -11, "#F7A8C0"],
+      ] as const) {
+        drawEllipse(ctx, cx + px, cy + py, 6.2, 3.6, col, "rgba(184, 86, 116, 0.65)", 0.8);
+      }
+    } else {
+      // golden-sparkle
+      drawSoftGlow(ctx, cx, cy, 30, "rgba(245, 184, 65, 0.48)", "rgba(245, 184, 65, 0)");
+      drawEllipse(ctx, cx, cy, 56, 26, "rgba(255, 233, 166, 0.2)", "rgba(245, 184, 65, 0.92)", 1.9);
+      drawEllipse(ctx, cx, cy, 44, 19, null, "rgba(255, 246, 206, 0.85)", 1.15);
+      for (const [gx, gy, r] of [
+        [-25, -1, 2.4],
+        [25, 1, 2.4],
+        [-14, -10, 1.9],
+        [15, 10, 1.9],
+        [0, 12, 2.1],
+      ] as const) {
+        drawCircle(ctx, cx + gx, cy + gy, r, "#FFF9DE", "#D99426", 0.85);
+      }
+    }
+  });
+  return key;
+}
+
+const FRAME_NAMEPLATE_STYLES: Record<string, { borderColor: string; dotColor?: string }> = {
+  "sage-leaf": { borderColor: "#6D9E7A", dotColor: "#4F8A5B" },
+  "espresso-gold": { borderColor: "#D9A441", dotColor: "#8C5A2B" },
+  "sakura-blossom": { borderColor: "#E88AA8", dotColor: "#D9668A" },
+  "royal-velvet": { borderColor: "#8D5CB5", dotColor: "#F2C14E" },
+};
 
 function ensureEmoteTexture(scene: Phaser.Scene, emoteId: EmoteId, scale: number): string {
   const key = `cafe-emote-${emoteId}`;
@@ -158,6 +231,7 @@ export class PaperDollAvatar {
   public readonly root: Phaser.GameObjects.Container;
   private readonly bodyContainer: Phaser.GameObjects.Container;
   private readonly shadowImg: Phaser.GameObjects.Image;
+  private readonly auraImg: Phaser.GameObjects.Image;
   private readonly leftFootImg: Phaser.GameObjects.Image;
   private readonly rightFootImg: Phaser.GameObjects.Image;
   private readonly leftArmImg: Phaser.GameObjects.Image;
@@ -190,6 +264,8 @@ export class PaperDollAvatar {
   private lastDrawSignature = "";
   private lastDisplayName = "";
   private lastIsLocal = false;
+  private lastFrameId = "";
+  private lastAuraId = "";
   private lastBadgeText = "";
 
   constructor(
@@ -215,6 +291,9 @@ export class PaperDollAvatar {
     ensureAvatarShadowTexture(scene, this.texScale);
     this.shadowImg = createSmoothImage(scene, SHADOW_TEX_KEY, 0, 4, this.texScale);
     this.root.add(this.shadowImg);
+
+    this.auraImg = createSmoothImage(scene, SHADOW_TEX_KEY, 0, 2, this.texScale).setVisible(false);
+    this.root.add(this.auraImg);
 
     this.bodyContainer = scene.add.container(0, 0);
     this.leftFootImg = createSmoothImage(
@@ -269,7 +348,8 @@ export class PaperDollAvatar {
     this.root.add(this.bodyContainer);
 
     // Crisp overhead rounded-pill nameplate floating cleanly above the character's head
-    this.renderNameTagTexture(initial.displayName, initial.isLocal);
+    this.lastFrameId = initial.config?.frame ?? "";
+    this.renderNameTagTexture(initial.displayName, initial.isLocal, this.lastFrameId);
     this.nameTagImg = createSmoothImage(scene, this.nameTagKey, 0, -72, this.texScale).setOrigin(
       0.5,
       1
@@ -305,20 +385,49 @@ export class PaperDollAvatar {
     );
     this.root.add(this.emoteImg);
 
+    this.placeOverheadLabels();
+    this.syncAuraVisual(initial.config?.aura ?? "");
     this.redrawStaticParts();
     this.syncBadges();
   }
 
-  private renderNameTagTexture(displayName: string, isLocal: boolean) {
+  // Tall hats reach 74 units above the feet, then rise again during a stride.
+  private get overheadLift() {
+    return this.state.config?.hat ? 10 : 0;
+  }
+
+  private placeOverheadLabels() {
+    this.nameTagImg.setY(-72 - this.overheadLift);
+    this.statusBadgeImg.setY(-94 - this.overheadLift);
+    this.speechContainer.setY(-96 - this.overheadLift);
+  }
+
+  private syncAuraVisual(auraId: string) {
+    if (auraId === this.lastAuraId) return;
+    this.lastAuraId = auraId;
+    const key = auraId ? ensureAvatarAuraTexture(this.scene, auraId, this.texScale) : null;
+    if (key) {
+      this.auraImg
+        .setTexture(key)
+        .setScale(1 / this.texScale)
+        .setAlpha(0.9)
+        .setVisible(true);
+    } else {
+      this.auraImg.setVisible(false);
+    }
+  }
+
+  private renderNameTagTexture(displayName: string, isLocal: boolean, frameId = "") {
+    const frameStyle = frameId ? FRAME_NAMEPLATE_STYLES[frameId] : undefined;
     renderSmoothPillTexture(this.scene, this.nameTagKey, this.texScale, {
       text: displayName || "Guest",
       fontSize: 10.5,
       fontWeight: isLocal ? "800" : "700",
       textColor: isLocal ? "#245437" : "#44322A",
       bgColor: isLocal ? "rgba(235, 249, 239, 0.96)" : "rgba(255, 250, 242, 0.94)",
-      borderColor: isLocal ? "#88BA97" : "#DCC6AD",
-      borderWidth: 1.25,
-      dotColor: isLocal ? "#4DA36D" : undefined,
+      borderColor: frameStyle?.borderColor ?? (isLocal ? "#88BA97" : "#DCC6AD"),
+      borderWidth: frameStyle ? 1.8 : 1.25,
+      dotColor: frameStyle?.dotColor ?? (isLocal ? "#4DA36D" : undefined),
       padX: 7,
       padY: 3,
       maxWidth: 132,
@@ -374,11 +483,19 @@ export class PaperDollAvatar {
       refreshName = true;
     }
 
+    const nextFrameId = this.state.config?.frame ?? "";
+    if (nextFrameId !== this.lastFrameId) {
+      this.lastFrameId = nextFrameId;
+      refreshName = true;
+    }
+
     if (refreshName) {
-      this.renderNameTagTexture(this.state.displayName, this.state.isLocal);
+      this.renderNameTagTexture(this.state.displayName, this.state.isLocal, this.lastFrameId);
       this.nameTagImg.setTexture(this.nameTagKey).setScale(1 / this.texScale);
     }
 
+    if (partial.config) this.placeOverheadLabels();
+    this.syncAuraVisual(this.state.config?.aura ?? "");
     this.syncBadges();
   }
 
@@ -446,16 +563,16 @@ export class PaperDollAvatar {
     this.emoteImg
       .setTexture(key)
       .setVisible(true)
-      .setY(-96)
+      .setY(-96 - this.overheadLift)
       .setScale(0.55 / this.texScale);
     this.emoteHideAt = this.scene.time.now + 2600;
     if (motion?.matches) {
-      this.emoteImg.setY(-112).setScale(1 / this.texScale);
+      this.emoteImg.setY(-112 - this.overheadLift).setScale(1 / this.texScale);
       return;
     }
     this.scene.tweens.add({
       targets: this.emoteImg,
-      y: -112,
+      y: -112 - this.overheadLift,
       scale: 1.08 / this.texScale,
       duration: 320,
       ease: "Back.easeOut",
@@ -568,6 +685,17 @@ export class PaperDollAvatar {
 
     // Horizontal flip for west vs east side view
     this.bodyContainer.scaleX = this.state.facing === "west" ? -1 : 1;
+
+    // Soft pulsing ground aura ring animation (reduced-motion safe, pure GPU transform)
+    if (this.auraImg.visible) {
+      if (motion?.matches) {
+        this.auraImg.setScale(invScale, invScale).setAlpha(0.88);
+      } else {
+        const pulse = Math.sin(this.animPhase * 0.65);
+        const auraScale = (0.96 + pulse * 0.05) * invScale;
+        this.auraImg.setScale(auraScale, auraScale).setAlpha(0.76 + pulse * 0.18);
+      }
+    }
 
     // Only redraw vector atlas when facing, blink, outfit, or carry state changes
     this.redrawStaticParts();

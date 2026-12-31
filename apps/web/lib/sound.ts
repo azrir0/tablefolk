@@ -1,5 +1,5 @@
 /**
- * Hybrid Web Audio foley engine for TableFolk's 14 tabletop & party games.
+ * Hybrid Web Audio foley engine for TableFolk's 15 tabletop & party games.
  *
  * - Plays real CC0 / CC-BY OpenGameArt audio samples from `/audio/sfx/*` via
  *   Web Audio `AudioBuffer` caching with subtle organic pitch jitter (±4-6%)
@@ -48,6 +48,18 @@ export const SFX_FILES = {
   woodBuild: "/audio/sfx/wood-build.mp3",
   gavel: "/audio/sfx/gavel.mp3",
 
+  // Night Trial (Social Deduction)
+  nightBell: "/audio/sfx/night-bell.mp3",
+  dawnBell: "/audio/sfx/dawn-bell.mp3",
+  deathToll: "/audio/sfx/death-toll.mp3",
+  jailLock: "/audio/sfx/jail-lock.mp3",
+  swordDraw: "/audio/sfx/sword-draw.mp3",
+  nightHeal: "/audio/sfx/night-heal.mp3",
+  casebookOpen: "/audio/sfx/casebook-open.mp3",
+  mayorFanfare: "/audio/sfx/mayor-fanfare.mp3",
+  tricksterLaugh: "/audio/sfx/trickster-laugh.mp3",
+  ghostWhisper: "/audio/sfx/ghost-whisper.mp3",
+
   // Cards, Social Deduction, Drawing & Core
   cardFlip: "/audio/sfx/card-flip.mp3",
   cardWhoosh: "/audio/sfx/card-whoosh.mp3",
@@ -65,6 +77,27 @@ export const SFX_FILES = {
 } as const;
 
 export type SfxKey = keyof typeof SFX_FILES;
+
+export const NIGHT_TRIAL_PRELOAD_KEYS: readonly SfxKey[] = [
+  "nightBell",
+  "dawnBell",
+  "deathToll",
+  "jailLock",
+  "swordDraw",
+  "nightHeal",
+  "casebookOpen",
+  "mayorFanfare",
+  "tricksterLaugh",
+  "ghostWhisper",
+  "gavel",
+  "voteCast",
+  "pencilStroke",
+  "erase",
+  "pageTurn",
+  "missionSuccess",
+  "victory",
+  "defeat",
+];
 
 const CORE_PRELOAD_KEYS: readonly SfxKey[] = [
   "countdownTick",
@@ -1044,6 +1077,128 @@ export class CozySoundEngine {
     this.playCue("pageTurn", 140, "pageTurn", { volume: 0.52, jitter: 0.05 }, () => {
       this.playNoise(0.16, 1800, "bandpass", 0.065, 0, 2900, 1.0);
       this.playNoise(0.09, 2600, "highpass", 0.035, 0.07);
+    });
+  }
+
+  // =========================================================================
+  // NIGHT TRIAL (Moonlit Social Deduction — OpenGameArt CC0 Foley)
+  // =========================================================================
+
+  /** Deep resonant midnight bell toll when Night Falls */
+  public playNightBell() {
+    this.playCue("nightBell", 350, "nightBell", { volume: 0.56, jitter: 0.02 }, () => {
+      this.playTone(146.83, 0.65, "triangle", 0.1, 0, 138.59);
+      this.playTone(293.66, 0.55, "sine", 0.06, 0.02, 277.18);
+      this.playTone(440.0, 0.38, "sine", 0.03, 0.04);
+    });
+  }
+
+  /** Warm village morning bell when Dawn breaks over the Square */
+  public playDawnBell() {
+    this.playCue("dawnBell", 350, "dawnBell", { volume: 0.54, jitter: 0.02 }, () => {
+      this.playTone(587.33, 0.28, "sine", 0.075, 0);
+      this.playTone(880.0, 0.36, "sine", 0.07, 0.08);
+      this.playTone(1174.66, 0.45, "triangle", 0.05, 0.16);
+    });
+  }
+
+  /** Heavy ominous doom gong for Dawn eliminations or Guilty exile */
+  public playDeathToll(delaySec = 0) {
+    this.playCue("deathToll", 350, "deathToll", { volume: 0.62, jitter: 0.02, delay: delaySec }, () => {
+      this.playTone(110.0, 0.72, "sawtooth", 0.065, delaySec, 82.41);
+      this.playTone(164.81, 0.55, "triangle", 0.06, delaySec + 0.03, 130.81);
+      this.playNoise(0.25, 420, "lowpass", 0.06, delaySec);
+    });
+  }
+
+  /** Heavy iron jail chain clank when Warden detains or jails a suspect */
+  public playJailLock() {
+    this.playCue("jailLock", 160, "jailLock", { volume: 0.56, jitter: 0.05 }, () => {
+      this.playNoise(0.09, 2400, "bandpass", 0.08, 0, 1400, 2.2);
+      this.playTone(210, 0.12, "square", 0.055, 0.04, 120);
+      this.playNoise(0.07, 3200, "highpass", 0.05, 0.09);
+    });
+  }
+
+  /** Crisp steel blade draw for Syndicate/Lone Wolf Night Strike or Warden Banish */
+  public playSwordDraw() {
+    this.playCue("swordDraw", 130, "swordDraw", { volume: 0.54, jitter: 0.05 }, () => {
+      this.playNoise(0.14, 3400, "bandpass", 0.075, 0, 5600, 3.0);
+      this.playTone(980, 0.12, "sine", 0.045, 0.02, 1680);
+    });
+  }
+
+  /** Shimmering protective chime for Healer / Bodyguard night ward */
+  public playNightHeal() {
+    this.playCue("nightHeal", 150, "nightHeal", { volume: 0.52, jitter: 0.04 }, () => {
+      this.playTone(523.25, 0.18, "sine", 0.06, 0);
+      this.playTone(659.25, 0.22, "sine", 0.06, 0.06);
+      this.playTone(783.99, 0.28, "triangle", 0.065, 0.12);
+    });
+  }
+
+  /** Leather Casebook / dossier opening thump */
+  public playCasebookOpen() {
+    this.playCue("casebookOpen", 100, "casebookOpen", { volume: 0.48, jitter: 0.05 }, () => {
+      this.playNoise(0.09, 1400, "bandpass", 0.055, 0, 2100);
+      this.playTone(240, 0.07, "triangle", 0.06, 0, 140);
+    });
+  }
+
+  /** Regal brass horn fanfare when the Mayor reveals 3x vote power */
+  public playMayorFanfare() {
+    this.playCue("mayorFanfare", 450, "mayorFanfare", { volume: 0.62, jitter: 0.01 }, () => {
+      this.playTone(392.0, 0.15, "sawtooth", 0.055, 0);
+      this.playTone(523.25, 0.16, "sawtooth", 0.06, 0.13);
+      this.playTone(659.25, 0.22, "sawtooth", 0.065, 0.27);
+      this.playTone(783.99, 0.45, "triangle", 0.08, 0.42);
+    });
+  }
+
+  /** Wicked jester cackle when Trickster gets exiled & prepares a Haunt */
+  public playTricksterLaugh() {
+    this.playCue("tricksterLaugh", 450, "tricksterLaugh", { volume: 0.62, jitter: 0.02 }, () => {
+      const notes = [622.25, 554.37, 622.25, 466.16, 415.3];
+      notes.forEach((freq, i) => {
+        this.playTone(freq, 0.11, "triangle", 0.075, i * 0.1, freq * 0.92);
+      });
+    });
+  }
+
+  /** Eerie hushed ghost breath for Ghost Lounge chat & Ghost Bets */
+  public playGhostWhisper(volume = 0.44) {
+    this.playCue("ghostWhisper", 240, "ghostWhisper", { volume, jitter: 0.04 }, () => {
+      this.playNoise(0.28, 950, "bandpass", 0.04, 0, 520, 2.2);
+      this.playTone(392, 0.26, "sine", 0.03, 0.03, 311.13);
+    });
+  }
+
+  /** Dramatic courtroom double-tap gavel when a suspect takes the Trial Stand */
+  public playTrialGavel() {
+    this.playCue("trialGavel", 350, null, {}, () => {
+      const hit1 = this.playSample("gavel", { volume: 0.64, playbackRate: 0.96, jitter: 0.02, delay: 0 });
+      const hit2 = this.playSample("gavel", { volume: 0.68, playbackRate: 0.92, jitter: 0.02, delay: 0.17 });
+      if (!hit1 || !hit2) {
+        this.playTone(185, 0.11, "triangle", 0.13, 0, 84);
+        this.playTone(175, 0.14, "triangle", 0.14, 0.17, 78);
+      }
+    });
+  }
+
+  /** Subtle channel-aware incoming chat cue for Night Trial's 4 isolated chats */
+  public playNightTrialChatPing(channel: "square" | "syndicate" | "jail" | "ghost") {
+    if (channel === "ghost") {
+      this.playGhostWhisper(0.28);
+      return;
+    }
+    if (channel === "syndicate" || channel === "jail") {
+      this.playCue("ntChatSecret", 260, "cardFlip", { volume: 0.26, playbackRate: 0.86, jitter: 0.05 }, () => {
+        this.playTone(320, 0.06, "sine", 0.03, 0, 260);
+      });
+      return;
+    }
+    this.playCue("ntChatSquare", 220, "itemPickup", { volume: 0.24, playbackRate: 1.06, jitter: 0.06 }, () => {
+      this.playTone(540, 0.045, "sine", 0.03, 0, 680);
     });
   }
 }

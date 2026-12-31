@@ -4,6 +4,7 @@ const config: Config = {
   content: [
     "./app/**/*.{ts,tsx}",
     "./components/**/*.{ts,tsx}",
+    "./lib/cosmeticVisuals.ts",
     "../../packages/ui/src/**/*.{ts,tsx}",
   ],
   theme: {

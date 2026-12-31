@@ -1,5 +1,6 @@
 "use client";
 
+import { isTrialRole, RoleSeal } from "./NightTrialArt";
 import React from "react";
 import { EMOTE_LIST, type EmoteId } from "@tablefolk/shared";
 import type { GearType } from "@tablefolk/game-treasure-trails";
@@ -21,6 +22,7 @@ export type GameIconName =
   | "game-bistro"
   | "game-skillet"
   | "game-crowd"
+  | "game-night"
   // Treasure Trails Tools (1-to-1 shared between player gear slots & Break/Fix cards)
   | "tool-lantern"
   | "tool-compass"
@@ -200,6 +202,7 @@ export function gameSlugToIconName(slug: string): GameIconName {
   if (slug === "bistro-pass") return "game-bistro";
   if (slug === "skillet-rush") return "game-skillet";
   if (slug === "crowd-hunt") return "game-crowd";
+  if (slug === "night-trial") return "game-night";
   return "game-trails";
 }
 
@@ -1494,6 +1497,21 @@ export function renderIconArt(name: GameIconName): React.ReactNode {
         </g>
       );
 
+    /* ===================== NIGHT TRIAL (SOCIAL DEDUCTION) ===================== */
+    case "game-night":
+      return (
+        <g>
+          <rect x="3" y="3" width="26" height="26" rx="7" fill="#1E2547" stroke={INK} strokeWidth="2" />
+          <path d="M14 6a10 10 0 0 0 5 19A11 11 0 0 1 14 6" fill="#fff2c7" />
+          <path d="m18 5 1 2 2.3 1-2.3.9-1 2.1-.9-2.1L15 8l2.1-1Z" fill="#ffd479" />
+          <g transform="rotate(-36 21 15)" fill="#efa753" stroke="#382334" strokeWidth="1.2">
+            <rect x="19" y="15" width="3.8" height="11" rx="1.9" />
+            <rect x="15" y="12" width="12" height="6" rx="1.5" />
+            <path d="M17.5 13v4M24.5 13v4" stroke="#ffe6a0" />
+          </g>
+        </g>
+      );
+
     /* ===================== SKILLET RUSH (PROCEDURAL KITCHEN) ===================== */
     case "game-skillet":
       return (
@@ -1880,6 +1898,7 @@ const TUTORIAL_ICON_MAP: Record<string, GameIconName> = {
   "bp-heart": "bp-heart",
   "game-skillet": "game-skillet",
   "game-crowd": "game-crowd",
+  "game-night": "game-night",
   "vm-mask": "game-masque",
   "tt-map": "game-trails",
   "srush-skillet": "srush-skillet",
@@ -1938,6 +1957,9 @@ export function TutorialCardIcon({
   gameSlug?: string;
   className?: string;
 }) {
+  if (gameSlug === "night-trial" && isTrialRole(icon)) {
+    return <RoleSeal role={icon} />;
+  }
   if (icon === "break-pickaxe") {
     return <ToolCardArt kind="HAZARD" gears={["grapple"]} size="sm" />;
   }

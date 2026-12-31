@@ -311,4 +311,40 @@ describe("Sunstone Guild Engine", () => {
       expect(topScore).toBeGreaterThanOrEqual(targetPrestige);
     }
   });
+
+  it("rejects taking >3 gems, taking 0 gems, taking wild gold directly, and invalid discard/deck inputs", () => {
+    const state = SunstoneGuildModule.createInitialState(makePlayers(2), {}, 404);
+
+    // Attempt to steal 5 gems in one turn
+    expect(
+      SunstoneGuildModule.validateAction(state, "u1", {
+        type: "TAKE_GEMS",
+        gems: ["ruby", "sapphire", "emerald", "amethyst", "pearl"] as never,
+      }).valid
+    ).toBe(false);
+
+    // Attempt to pass with 0 gems
+    expect(
+      SunstoneGuildModule.validateAction(state, "u1", {
+        type: "TAKE_GEMS",
+        gems: [],
+      }).valid
+    ).toBe(false);
+
+    // Attempt to take wild gold directly via TAKE_GEMS
+    expect(
+      SunstoneGuildModule.validateAction(state, "u1", {
+        type: "TAKE_GEMS",
+        gems: ["gold", "gold"] as never,
+      }).valid
+    ).toBe(false);
+
+    // Attempt to reserve from an invalid tier
+    expect(
+      SunstoneGuildModule.validateAction(state, "u1", {
+        type: "RESERVE_DECK",
+        tier: 99 as never,
+      }).valid
+    ).toBe(false);
+  });
 });

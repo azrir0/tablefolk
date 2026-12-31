@@ -91,6 +91,10 @@ export const AvatarConfigSchema = z.object({
   shoeStyle: z.enum(["sneakers", "boots", "loafers"]),
   shoeColor: hexColorSchema,
   accessory: z.enum(["none", "glasses", "headphones", "beret", "scarf", "star_pin"]),
+  hat: z.string().trim().max(64).optional(),
+  aura: z.string().trim().max(64).optional(),
+  frame: z.string().trim().max(64).optional(),
+  title: z.string().trim().max(64).optional(),
 });
 
 export type AvatarConfig = z.infer<typeof AvatarConfigSchema>;

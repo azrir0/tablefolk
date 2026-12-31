@@ -428,6 +428,20 @@ export const HearthvaleModule: GameModule<
           message: "Finish placing or skipping your Folk token first.",
         };
       }
+      if (
+        !Number.isInteger(action.x) ||
+        !Number.isInteger(action.y) ||
+        (action.rotation !== 0 &&
+          action.rotation !== 90 &&
+          action.rotation !== 180 &&
+          action.rotation !== 270)
+      ) {
+        return {
+          valid: false,
+          code: "INVALID_PLACEMENT",
+          message: "Tile coordinates must be whole grid numbers and rotation must be a quarter turn.",
+        };
+      }
       const tile = active.hand.find((t) => t.id === action.tileId);
       if (!tile) {
         return { valid: false, code: "TILE_NOT_IN_HAND", message: "That tile is not in your hand." };
@@ -452,6 +466,9 @@ export const HearthvaleModule: GameModule<
     if (action.type === "CLAIM_FEATURE") {
       if (state.turnStep !== "PLACE_FOLK" || !state.pendingTileCoord) {
         return { valid: false, code: "WRONG_STEP", message: "Place a tile first." };
+      }
+      if (action.folkKind !== "VILLAGER" && action.folkKind !== "MAYOR") {
+        return { valid: false, code: "INVALID_FOLK", message: "Choose a Villager or Mayor token." };
       }
       if (action.folkKind === "VILLAGER" && active.villagersLeft <= 0) {
         return { valid: false, code: "NO_VILLAGERS", message: "No Villagers left in your supply." };

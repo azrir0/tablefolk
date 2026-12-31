@@ -25,6 +25,9 @@ export function avatarArt(c: AvatarConfig, view: "front" | "side" | "back" = "fr
   const back = view === "back", side = view === "side";
   const carrying = Boolean(carriedGame) && !back;
   const hair = c.hairColor, skin = c.skinTone, accent = c.topAccent;
+  const hat = c.hat || "";
+  const aura = c.aura || "";
+  const hasHat = Boolean(hat);
   let part: DollPart = "doll", mirror = false;
   function shape(d: string, fill: string, stroke = ink, width = 1.55) {
     layers[part].push({ d, fill, stroke, width, mirror });
@@ -32,6 +35,15 @@ export function avatarArt(c: AvatarConfig, view: "front" | "side" | "back" = "fr
   const line = (d: string, color = ink, width = 1.25) => shape(d, "none", color, width);
   function oval(x: number, y: number, rx: number, ry: number, color: string, stroke = "none", width = 1.45) {
     shape(`M${x-rx} ${y}a${rx} ${ry} 0 1 0 ${2*rx} 0a${rx} ${ry} 0 1 0 ${-2*rx} 0Z`, color, stroke, width);
+  }
+  function star4(cx: number, cy: number, r: number, fill: string, stroke = "none", width = 0.8) {
+    const m = r * 0.34;
+    shape(
+      `M${cx} ${cy-r}Q${cx+m} ${cy-m} ${cx+r} ${cy}Q${cx+m} ${cy+m} ${cx} ${cy+r}Q${cx-m} ${cy+m} ${cx-r} ${cy}Q${cx-m} ${cy-m} ${cx} ${cy-r}Z`,
+      fill,
+      stroke,
+      width
+    );
   }
 
   for (const right of [false, true]) {
@@ -50,6 +62,21 @@ export function avatarArt(c: AvatarConfig, view: "front" | "side" | "back" = "fr
   }
   part = "doll";
   mirror = false;
+
+  // Subtle background aura accents (drawn first in doll layer so they frame the silhouette cleanly)
+  if (aura === "steam-swirl") {
+    line("M-19-16Q-23-26-18-35Q-15-42-20-51", "#d4b48ca8", 2.1);
+    line("M-19-16Q-23-26-18-35Q-15-42-20-51", "#fff6e8cc", 1.0);
+    line("M19-20Q23-30 18-39Q15-46 20-55", "#d4b48ca8", 2.1);
+    line("M19-20Q23-30 18-39Q15-46 20-55", "#fff6e8cc", 1.0);
+  } else if (aura === "golden-sparkle") {
+    oval(0, -34, 21.5, 29, "#f5b8411f", "#f5b84158", 1.1);
+  } else if (aura === "cozy-stars") {
+    oval(0, -34, 21, 28, "#f6d36518", "#f6d36544", 1.0);
+  } else if (aura === "sakura-petals") {
+    oval(0, -34, 21, 28, "#f7a8c018", "#f7a8c048", 1.0);
+  }
+
   shape("M-9-16L-10-5H-2L0-10L2-5H10L9-16Z", c.bottomStyle === "jeans" ? c.bottomColor : skin);
   if (c.bottomStyle === "skirt") {
     shape("M-9-17L-13-8Q0-5 13-8L9-17Z", c.bottomColor);
@@ -90,7 +117,7 @@ export function avatarArt(c: AvatarConfig, view: "front" | "side" | "back" = "fr
     line("M7-19L10-20",light);
   }
 
-  if (c.hairStyle === "bun" && c.accessory !== "beret") {
+  if (c.hairStyle === "bun" && c.accessory !== "beret" && !hasHat) {
     oval(-3,-62,8,7,hair,ink);
     line("M-8-63Q-7-67-2-67","#ffffff55",1.8);
     line("M-8-60L3-61",accent,2);
@@ -128,17 +155,21 @@ export function avatarArt(c: AvatarConfig, view: "front" | "side" | "back" = "fr
       line(`M${mid-3.5}-35q3.5 5.4 7 0`,ink,1.5);
     } else line(`M${mid-2.6}-35q2.6 3 5.2 0`,ink,1.5);
   }
-  shape(c.accessory === "beret" ? fringe.parted : fringe[c.hairStyle],hair);
+  const usePartedFringe =
+    c.accessory === "beret" || (hasHat && (c.hairStyle === "beanie" || c.hairStyle === "spiky"));
+  shape(usePartedFringe ? fringe.parted : fringe[c.hairStyle], hair);
   line("M-12-54Q-10-58-5-58M-2-59H0","#fff6d750",1.8);
-  if (c.accessory === "beret") {
-    shape("M-16-54C-22-63 12-71 17-60Q21-55 11-53L-13-51Z","#b84644");
-    line("M2-64L4-67",ink,2);
-    line("M-11-58L-5-60","#ffdca1",1.5);
-  } else if (c.hairStyle === "beanie") {
-    shape("M-16-53Q-16-65 0-65Q16-65 16-53Z",accent);
-    oval(0,-66,4,4,accent,ink);
-    shape("M-17-54Q0-58 17-54L17-48Q0-51-17-48Z",accent);
-    line("M-12-53V-51M-7-54V-52M-2-54V-52M3-54V-52M8-54V-52M13-53V-51","#38262755");
+  if (!hasHat) {
+    if (c.accessory === "beret") {
+      shape("M-16-54C-22-63 12-71 17-60Q21-55 11-53L-13-51Z","#b84644");
+      line("M2-64L4-67",ink,2);
+      line("M-11-58L-5-60","#ffdca1",1.5);
+    } else if (c.hairStyle === "beanie") {
+      shape("M-16-53Q-16-65 0-65Q16-65 16-53Z",accent);
+      oval(0,-66,4,4,accent,ink);
+      shape("M-17-54Q0-58 17-54L17-48Q0-51-17-48Z",accent);
+      line("M-12-53V-51M-7-54V-52M-2-54V-52M3-54V-52M8-54V-52M13-53V-51","#38262755");
+    }
   }
   if (c.accessory === "headphones") {
     line("M-18-44C-21-71 21-71 18-44",ink,3.4);
@@ -147,9 +178,113 @@ export function avatarArt(c: AvatarConfig, view: "front" | "side" | "back" = "fr
     const x = side ? -1 : -7;
     for (const i of [x,side ? 11 : 7]) oval(i,-40,5.15,5,"#fff9e412",ink,1.45);
     line(side ? "M4-41H6M-6-41L-14-43" : "M-2-41H2M-12-41L-16-43M12-41L16-43");
-  } else if (c.accessory === "star_pin" && !back) {
+  } else if (c.accessory === "star_pin" && !back && !hasHat) {
     shape("M10-56L11-53L15-52L12-50L13-46L10-48L7-46L8-50L5-52L9-53Z","#ffd060",ink,1);
   }
+
+  // Equipped Cosmetic Hats (all coordinates stay cleanly inside [-22, 22] x [-73, -48])
+  if (hat === "barista-beret") {
+    const sx = side ? 1.5 : 0;
+    shape(`M${-16+sx}-54C${-22+sx}-64 ${11+sx}-72 ${17+sx}-61Q${21+sx}-55 ${11+sx}-53L${-13+sx}-51Z`, "#5c3a28", ink, 1.55);
+    shape(`M${-13+sx}-52Q${sx}-55 ${12+sx}-53L${11+sx}-50Q${sx}-52 ${-12+sx}-49Z`, "#d9a96a", ink, 1.2);
+    line(`M${2+sx}-65L${4+sx}-69`, ink, 2);
+    line(`M${-10+sx}-59Q${-4+sx}-62 ${2+sx}-61`, "#f7efe2aa", 1.35);
+    if (!back) {
+      oval(side ? 9 : 7, -56.5, 2.2, 1.5, "#d9a96a", ink, 0.9);
+    }
+  } else if (hat === "chef-toque") {
+    const sx = side ? 1.5 : 0;
+    shape(
+      `M${-11+sx}-54L${-11+sx}-59C${-18+sx}-60 ${-16+sx}-71 ${-6+sx}-68C${-4+sx}-73.5 ${4+sx}-73.5 ${6+sx}-68C${16+sx}-71 ${18+sx}-60 ${11+sx}-59L${11+sx}-54Z`,
+      "#fffdf8",
+      ink,
+      1.55
+    );
+    line(`M${-4+sx}-67V-60M${4+sx}-67V-60`, "#e0d3c2", 1.2);
+    shape(`M${-12+sx}-58.5Q${sx}-60.5 ${12+sx}-58.5L${12+sx}-53.5Q${sx}-55.5 ${-12+sx}-53.5Z`, "#c86b52", ink, 1.35);
+    line(`M${-9+sx}-56.5Q${sx}-58 ${9+sx}-56.5`, "#fff4d988", 1.0);
+  } else if (hat === "cat-ears") {
+    line("M-16-51Q0-63 16-51", "#4a3a36", 2.8);
+    // Left & right pointed knitted cat ears
+    shape("M-15-56L-16-71L-4-61Z", "#4a3a36", ink, 1.5);
+    shape("M15-56L16-71L4-61Z", "#4a3a36", ink, 1.5);
+    if (!back) {
+      shape("M-13.2-58.2L-14.2-67.5L-6.8-61.2Z", "#f2a8b5", "none", 0);
+      shape("M13.2-58.2L14.2-67.5L6.8-61.2Z", "#f2a8b5", "none", 0);
+      line("M-12-62L-10-63.5M12-62L10-63.5", "#fff4e6cc", 1.0);
+    }
+  } else if (hat === "detective-cap") {
+    const sx = side ? 2 : 0;
+    // Front/side curved visor brim
+    oval(side ? 6 : 0, -54.5, side ? 13.5 : 17.5, 4.2, "#4d3b2e", ink, 1.45);
+    // Domed tweed crown
+    shape(`M${-14+sx}-55C${-15+sx}-69 ${15+sx}-69 ${14+sx}-55Q${sx}-52 ${-14+sx}-55Z`, "#7d6652", ink, 1.55);
+    line(`M${sx}-66Q${-5+sx}-60 ${-6+sx}-55M${sx}-66Q${5+sx}-60 ${6+sx}-55`, "#4d3b2e88", 1.1);
+    shape(`M${-14+sx}-57.5Q${sx}-55 ${14+sx}-57.5L${14+sx}-54.5Q${sx}-52 ${-14+sx}-54.5Z`, "#4d3b2e", ink, 1.2);
+    oval(sx, -67, 2.2, 1.7, "#d4a857", ink, 1.1);
+    if (!back) {
+      oval(side ? 8 : 0, -56, 2.1, 2.1, "#d4a857", ink, 0.95);
+    }
+  } else if (hat === "flower-crown") {
+    // Botanical woven sage wreath
+    line("M-16-54Q0-62 16-54", "#4e7c52", 3.6);
+    line("M-15-55Q0-62.5 15-55", "#78a87a", 2.0);
+    // Small sculpted leaves along crown
+    oval(-13, -57, 3.6, 2.1, "#6ea372", ink, 1.0);
+    oval(13, -57, 3.6, 2.1, "#6ea372", ink, 1.0);
+    oval(-6, -61, 3.5, 2.0, "#85b887", ink, 1.0);
+    oval(6, -61, 3.5, 2.0, "#85b887", ink, 1.0);
+    // Three signature cozy blossoms (sakura, cream daisy, golden buttercup)
+    for (const [fx, fy, petalCol, centerCol] of [
+      [-9.5, -59.5, "#f5b2c0", "#f5d06b"],
+      [0, -62.5, "#fff7de", "#e8a63c"],
+      [9.5, -59.5, "#f5d06b", "#d97c5e"],
+    ] as const) {
+      oval(fx, fy, 4.1, 3.9, petalCol, ink, 1.15);
+      oval(fx, fy, 1.7, 1.6, centerCol, "none", 0);
+    }
+  } else if (hat === "crown-gold") {
+    const sx = side ? 1 : 0;
+    shape(
+      `M${-11+sx}-55L${-12.5+sx}-68L${-5+sx}-61.5L${sx}-71.5L${5+sx}-61.5L${12.5+sx}-68L${11+sx}-55Q${sx}-53 ${-11+sx}-55Z`,
+      "#f2c14e",
+      ink,
+      1.5
+    );
+    shape(`M${-11+sx}-57.5Q${sx}-55.8 ${11+sx}-57.5L${11+sx}-54.8Q${sx}-53 ${-11+sx}-54.8Z`, "#d18d2a", ink, 1.15);
+    oval(-12.2 + sx, -68.5, 1.8, 1.8, "#fff4d9", ink, 1.0);
+    oval(sx, -71.8, 2.0, 2.0, "#fff4d9", ink, 1.0);
+    oval(12.2 + sx, -68.5, 1.8, 1.8, "#fff4d9", ink, 1.0);
+    if (!back) {
+      oval(sx, -59.5, 2.4, 2.6, "#d95d6f", ink, 0.95);
+      oval(sx - 6, -58.5, 1.4, 1.4, "#7cc493", ink, 0.8);
+      oval(sx + 6, -58.5, 1.4, 1.4, "#7cc493", ink, 0.8);
+    }
+  }
+
+  // Foreground floating aura accents (tiny sparkles / petals / froth droplets framing avatar)
+  if (aura === "steam-swirl") {
+    oval(-20.5, -55, 1.8, 1.4, "#fff6e8e0", "#c9a67a88", 0.7);
+    oval(20.5, -59, 1.6, 1.3, "#fff6e8e0", "#c9a67a88", 0.7);
+    oval(-17.5, -62, 1.2, 1.0, "#f5e6d0cc");
+  } else if (aura === "cozy-stars") {
+    star4(-19.5, -56, 3.6, "#f6d365", "#9c732299", 0.7);
+    star4(19.5, -50, 3.3, "#fdeaa8", "#9c732299", 0.7);
+    star4(-18, -22, 2.8, "#fdeaa8", "#9c732288", 0.65);
+    star4(18.5, -26, 2.6, "#f6d365", "#9c732288", 0.65);
+  } else if (aura === "sakura-petals") {
+    shape("M-20-56Q-23-61-17-61Q-16-56-20-56Z", "#f7a8c0", "#b8567499", 0.8);
+    shape("M19-52Q23-56 22-50Q18-48 19-52Z", "#fce1ea", "#b8567499", 0.8);
+    shape("M-18-24Q-22-28-16-28Q-15-24-18-24Z", "#fce1ea", "#b8567488", 0.75);
+    shape("M19-20Q23-24 21-18Q17-17 19-20Z", "#f7a8c0", "#b8567488", 0.75);
+  } else if (aura === "golden-sparkle") {
+    star4(-20, -58, 3.9, "#ffe9a6", "#9e6d1999", 0.75);
+    star4(20, -54, 3.8, "#f5b841", "#9e6d1999", 0.75);
+    star4(-19, -24, 3.0, "#f5b841", "#9e6d1988", 0.7);
+    star4(19.5, -18, 3.2, "#ffe9a6", "#9e6d1988", 0.7);
+    oval(0, -72.2, 1.5, 1.5, "#ffe9a6");
+  }
+
   if (carrying) {
     shape("M-12-24H12V-10H-12Z", GAME_STAMPS[carriedGame]?.ink ?? "#2d6756");
     line("M-10-21H10","#fbc566",1.8);

@@ -3,13 +3,26 @@ import { paintBooks, paintBox, paintHouseplant, paintNap, paintTable, paintWindo
 import {
   COZY_CAFE_MAP,
   DEFAULT_AVATAR_CONFIG,
+  DEFAULT_PERSONAL_ROOM_CONFIG,
   findGridPath,
   isWalkableWorldPos,
-  type AvatarConfig,
   type Direction,
   type InteractableDefinition,
 } from "@tablefolk/shared";
 import { CafeBotAvatar, PaperDollAvatar } from "./avatarRenderer.js";
+import { FloatingChatBubbleManager } from "./floatingChatBubbles.js";
+import {
+  getRoomThemePalette,
+  paintArcadeShelfProp,
+  paintCatTreeProp,
+  paintEspressoBarProProp,
+  paintFairyLights,
+  paintFloorTexture,
+  paintLightingOverlay,
+  paintMonsteraDeluxeProp,
+  paintThemedRug,
+  paintVinylPlayerProp,
+} from "./roomThemes.js";
 import {
   SMOOTH_SCALE_REGISTRY_KEY,
   createSmoothImage,
@@ -19,65 +32,28 @@ import {
   drawRoundedRect,
   drawSoftGlow,
   ensureSmoothTexture,
+  getClampedTextureScale,
   getSmoothTextureScale,
   renderSmoothPillTexture,
+  renderSmoothTexture,
   toRgba,
 } from "./smoothCanvas.js";
+import type {
+  CafeEngineCallbacks,
+  FloatingChatBubbleInput,
+  PersonalRoomThemeState,
+  SyncedPlayerSnapshot,
+  SyncedSeatSnapshot,
+  SyncedTableSnapshot,
+} from "./types.js";
 
-export interface SyncedPlayerSnapshot {
-  sessionId: string;
-  userId: string;
-  displayName: string;
-  avatarConfig: AvatarConfig;
-  x: number;
-  y: number;
-  facing: Direction;
-  isMoving: boolean;
-  carryingGameSlug: string;
-  seatedTableId: string;
-  seatIndex: number;
-  inGameSessionId: string;
-  emote: string;
-  emoteSeq: number;
-  speechText: string;
-  speechSeq: number;
-}
-
-export interface SyncedSeatSnapshot {
-  seatIndex: number;
-  status: string;
-  occupantUserId: string;
-  occupantName: string;
-  isBot: boolean;
-  isReady: boolean;
-}
-
-export interface SyncedTableSnapshot {
-  tableId: string;
-  name: string;
-  category: string;
-  capacity: number;
-  status: string;
-  selectedGameSlug: string;
-  hostUserId: string;
-  activeGameRoomId: string;
-  hasTvDisplay?: boolean;
-  seats: SyncedSeatSnapshot[];
-}
-
-export interface CafeEngineCallbacks {
-  onLocalMove: (payload: {
-    x: number;
-    y: number;
-    facing: Direction;
-    isMoving: boolean;
-  }) => void;
-  onChairClick: (tableId: string, seatIndex: number) => void;
-  onSpectateTable?: (tableId: string) => void;
-  onInteract: (interactable: InteractableDefinition) => void;
-  onNearbyPromptChange: (prompt: { label: string; subtitle: string; interactableId: string } | null) => void;
-  onFrameRendered?: (nowMs: number) => void;
-}
+export type {
+  CafeEngineCallbacks,
+  PersonalRoomThemeState,
+  SyncedPlayerSnapshot,
+  SyncedSeatSnapshot,
+  SyncedTableSnapshot,
+};
 
 interface ChairVisual {
   tableId: string;
@@ -98,7 +74,6 @@ export class CozyCafeScene extends Phaser.Scene {
     { x: number; y: number; vx: number; vy: number; updatedAt: number; isMoving: boolean; isSeated: boolean }
   >();
   private lastEmoteSeq = new Map<string, number>();
-  private lastSpeechSeq = new Map<string, number>();
   private playerSnapshots = new Map<string, SyncedPlayerSnapshot>();
   private tableSnapshots = new Map<string, SyncedTableSnapshot>();
   private readonly tableDefsById = new Map(COZY_CAFE_MAP.tables.map((t) => [t.id, t]));
@@ -139,6 +114,12 @@ export class CozyCafeScene extends Phaser.Scene {
   private activeInteractable: InteractableDefinition | null = null;
   private lastReportedPromptId = "";
   private sceneReady = false;
+  private isPaused = false;
+  private personalRoomTheme: PersonalRoomThemeState | null = null;
+  private lastThemeSig = "public";
+  private lastRoomIdentityKey = "public";
+  private themedObjects: Phaser.GameObjects.GameObject[] = [];
+  private chatBubbles?: FloatingChatBubbleManager;
 
   constructor() {
     super("CozyCafeScene");
@@ -157,6 +138,9 @@ export class CozyCafeScene extends Phaser.Scene {
 
   public setLocalSessionId(sessionId: string) {
     if (this.localSessionId === sessionId && this.localInitialized) return;
+    if (this.localSessionId && this.localSessionId !== sessionId) {
+      this.chatBubbles?.clearAll();
+    }
     this.localSessionId = sessionId;
     this.localInitialized = false;
     if (!this.sceneReady || !sessionId) return;
@@ -304,13 +288,6 @@ export class CozyCafeScene extends Phaser.Scene {
         avatar.triggerEmote(p.emote);
       }
       this.lastEmoteSeq.set(p.sessionId, p.emoteSeq);
-
-      // Speech bubble trigger
-      const prevSpeech = this.lastSpeechSeq.get(p.sessionId) ?? p.speechSeq;
-      if (p.speechSeq > prevSpeech && p.speechText) {
-        avatar.showSpeech(p.speechText);
-      }
-      this.lastSpeechSeq.set(p.sessionId, p.speechSeq);
     }
 
     // Remove departed players
@@ -339,6 +316,115 @@ export class CozyCafeScene extends Phaser.Scene {
     if (this.sceneReady) {
       this.refreshTableVisuals();
     }
+  }
+
+  public setPersonalRoomTheme(theme: PersonalRoomThemeState | null) {
+    const normalized: PersonalRoomThemeState | null =
+      theme && theme.isPersonalRoom
+        ? {
+            ...theme,
+            config: {
+              ...DEFAULT_PERSONAL_ROOM_CONFIG,
+              ...theme.config,
+            },
+          }
+        : null;
+
+    const sig = normalized
+      ? JSON.stringify({
+          n: normalized.roomName ?? "",
+          c: normalized.roomCode ?? "",
+          a: normalized.accessMode ?? "",
+          cfg: normalized.config,
+        })
+      : "public";
+
+    if (sig === this.lastThemeSig) return;
+    this.lastThemeSig = sig;
+    this.personalRoomTheme = normalized;
+
+    const nextRoomIdentityKey = normalized
+      ? `personal:${normalized.roomCode ?? ""}`
+      : "public";
+    if (nextRoomIdentityKey !== this.lastRoomIdentityKey) {
+      this.lastRoomIdentityKey = nextRoomIdentityKey;
+      this.chatBubbles?.clearAll();
+    }
+
+    if (this.sceneReady) {
+      this.rebuildThemedEnvironment();
+    }
+  }
+
+  public setPausedState(paused: boolean) {
+    this.isPaused = paused;
+    if (paused) {
+      this.chatBubbles?.clearAll();
+    }
+  }
+
+  public pushChatBubble(input: FloatingChatBubbleInput) {
+    if (!this.sceneReady || this.isPaused || !this.chatBubbles) return;
+    const cleanText = (input.text || "").trim();
+    if (!cleanText) return;
+
+    let matchedSessionId = input.sessionId && this.avatars.has(input.sessionId)
+      ? input.sessionId
+      : "";
+
+    if (!matchedSessionId && input.userId) {
+      for (const [sid, snap] of this.playerSnapshots.entries()) {
+        if (snap.userId === input.userId && this.avatars.has(sid)) {
+          matchedSessionId = sid;
+          break;
+        }
+      }
+    }
+
+    const avatar = matchedSessionId ? this.avatars.get(matchedSessionId) : undefined;
+    if (!avatar) return;
+
+    const snap = this.playerSnapshots.get(matchedSessionId);
+    const displayName = input.displayName || snap?.displayName || "Guest";
+    const isLocal =
+      input.isLocal !== undefined
+        ? input.isLocal
+        : matchedSessionId === this.localSessionId;
+
+    this.chatBubbles.spawn(avatar.root.x, avatar.root.y - 84, {
+      ...input,
+      sessionId: matchedSessionId,
+      displayName,
+      text: cleanText,
+      isLocal,
+    });
+  }
+
+  private trackThemed<T extends Phaser.GameObjects.GameObject>(obj: T): T {
+    this.themedObjects.push(obj);
+    return obj;
+  }
+
+  private getActiveRoomConfig() {
+    return this.personalRoomTheme?.isPersonalRoom
+      ? { ...DEFAULT_PERSONAL_ROOM_CONFIG, ...this.personalRoomTheme.config }
+      : DEFAULT_PERSONAL_ROOM_CONFIG;
+  }
+
+  private rebuildThemedEnvironment() {
+    for (const obj of this.themedObjects) {
+      obj.destroy();
+    }
+    this.themedObjects = [];
+
+    const cfg = this.getActiveRoomConfig();
+    const palette = getRoomThemePalette(cfg.theme);
+    this.cameras.main.setBackgroundColor(palette.lawnHex);
+
+    this.drawGardenLawnBackdrop();
+    this.drawCafeArchitecture();
+    this.drawThemedRugsAndDecor();
+    this.drawThemedLightingOverlay();
   }
 
   private computeWorldZoom(): number {
@@ -412,12 +498,13 @@ export class CozyCafeScene extends Phaser.Scene {
     }
     this.scale.on("resize", () => this.fitCameraToViewport());
 
-    this.drawGardenExterior();
-    this.drawCafeArchitecture();
-    this.drawRugsAndDecor();
+    this.drawGardenExteriorProps();
+    this.rebuildThemedEnvironment();
+    this.drawStaticLoungeFurniture();
     this.drawInteractables();
     this.drawTablesAndChairs();
     this.createAmbientBaristaNpc();
+    this.chatBubbles = new FloatingChatBubbleManager(this, this.smoothTexScale, this.motion);
 
     // Floor click target ripple (smooth anti-aliased Canvas2D ring)
     const rippleKey = "cafe-path-ripple";
@@ -507,6 +594,7 @@ export class CozyCafeScene extends Phaser.Scene {
       cv.botAvatar.tick(dt);
     }
     this.baristaNpc?.tick(dt);
+    this.chatBubbles?.tick(dt);
   }
 
   private isTypingInInput(): boolean {
@@ -752,8 +840,9 @@ export class CozyCafeScene extends Phaser.Scene {
         (!seatState || seatState.status === "AVAILABLE") && tblState?.status !== "IN_PROGRESS";
 
       if (inRange && isAvailable) {
-        cv.glowRing.setVisible(true).setAlpha(pulse);
-      } else {
+        if (!cv.glowRing.visible) cv.glowRing.setVisible(true);
+        cv.glowRing.setAlpha(pulse);
+      } else if (cv.glowRing.visible) {
         cv.glowRing.setVisible(false);
       }
     }
@@ -796,21 +885,22 @@ export class CozyCafeScene extends Phaser.Scene {
     return vy > 0 ? "south" : "north";
   }
 
-  private drawGardenExterior() {
+  private drawGardenLawnBackdrop() {
     const T = COZY_CAFE_MAP.tileSize;
     const W = COZY_CAFE_MAP.width;
     const H = COZY_CAFE_MAP.height;
-    const s = this.smoothTexScale;
-    const padX = 760;
     const padY = 300;
+    const palette = getRoomThemePalette(this.getActiveRoomConfig().theme);
+    // Pre-bake ALL exterior garden graphics into cached Canvas2D sprites (ZERO live Phaser.Graphics!).
+    // In Phaser 3 WebGL, live Graphics.fillRoundedRect/strokeRoundedRect re-tessellates ~404 Point
+    // objects per rounded rect EVERY frame (~100k+ heap allocations/frame for cobblestone terraces!).
+    const terraceScale = Math.min(this.smoothTexScale, 1.5);
 
-    // 1. Painterly Sunlit Sage Meadow Lawn + Cobblestone Café Terraces (depth -10)
-    const g = this.add.graphics().setDepth(-10);
-    g.fillStyle(0xa9c38f, 1);
-    g.fillRect(-padX, -padY, W + padX * 2, H + padY * 2);
-
-    // Soft organic meadow grass tone bands & sunlit dappled lawn patches
-    g.fillStyle(0xb6cf9c, 0.55);
+    // 1. Soft organic meadow grass tone bands & sunlit dappled lawn patches (1 shared oval sprite × 6)
+    const patchKey = `cafe-lawn-patch-${palette.id}`;
+    ensureSmoothTexture(this, patchKey, 256, 160, 1, (ctx) => {
+      drawEllipse(ctx, 128, 80, 252, 156, toRgba(palette.lawnPatchNum, 0.55));
+    });
     const lawnPatches = [
       { x: -160, y: 120, rx: 190, ry: 120 },
       { x: -180, y: 560, rx: 210, ry: 150 },
@@ -820,64 +910,113 @@ export class CozyCafeScene extends Phaser.Scene {
       { x: W * 0.5, y: H + 120, rx: 480, ry: 110 },
     ];
     for (const p of lawnPatches) {
-      g.fillEllipse(p.x, p.y, p.rx * 2, p.ry * 2);
+      this.trackThemed(
+        this.add
+          .image(p.x, p.y, patchKey)
+          .setDisplaySize(p.rx * 2, p.ry * 2)
+          .setDepth(-10)
+      );
     }
 
-    // Warm sandstone cobblestone terrace decks flanking BOTH left & right café walls
+    // 2. Warm sandstone cobblestone terrace decks flanking BOTH left & right café walls (1 cached texture × 2)
     const terraceW = 196;
-    const drawTerrace = (tx: number) => {
+    const tPad = 8;
+    const tWorldW = terraceW + tPad * 2;
+    const tWorldH = H - 72 + tPad * 2;
+    const terraceKey = `cafe-terrace-${palette.id}-${tWorldW}x${tWorldH}`;
+    ensureSmoothTexture(this, terraceKey, tWorldW, tWorldH, terraceScale, (ctx) => {
+      ctx.translate(tPad, tPad - 36);
       // Soft recessed gravel border
-      g.fillStyle(0x95af7c, 0.7);
-      g.fillRoundedRect(tx - 6, 36, terraceW + 12, H - 72, 22);
+      drawRoundedRect(ctx, -6, 36, terraceW + 12, H - 72, 22, toRgba(palette.lawnNum, 0.8));
       // Warm cream-sandstone patio deck
-      g.fillStyle(0xe5d6bc, 1);
-      g.fillRoundedRect(tx, 42, terraceW, H - 84, 18);
-      g.lineStyle(2, 0xcab695, 0.9);
-      g.strokeRoundedRect(tx, 42, terraceW, H - 84, 18);
-
+      drawRoundedRect(
+        ctx,
+        0,
+        42,
+        terraceW,
+        H - 84,
+        18,
+        toRgba(palette.isNightWindow ? 0x6f6870 : 0xe5d6bc, 1),
+        toRgba(palette.isNightWindow ? 0x524c54 : 0xcab695, 0.9),
+        2
+      );
       // Gentle cobblestone paver grid inside terrace
       let row = 0;
+      const stoneBorder = toRgba(palette.isNightWindow ? 0x4b464f : 0xc5b08f, 0.55);
       for (let py = 58; py < H - 64; py += 38) {
         const offset = (row % 2) * 26;
-        for (let px = tx + 10 + offset; px < tx + terraceW - 44; px += 52) {
-          const stoneCol = (row + Math.floor(px / 52)) % 2 === 0 ? 0xefe3ce : 0xdfd0b4;
-          g.fillStyle(stoneCol, 0.82);
-          g.fillRoundedRect(px, py, 44, 30, 7);
-          g.lineStyle(1, 0xc5b08f, 0.55);
-          g.strokeRoundedRect(px, py, 44, 30, 7);
+        for (let px = 10 + offset; px < terraceW - 44; px += 52) {
+          const stoneCol = palette.isNightWindow
+            ? (row + Math.floor(px / 52)) % 2 === 0
+              ? 0x7b747e
+              : 0x68616a
+            : (row + Math.floor(px / 52)) % 2 === 0
+              ? 0xefe3ce
+              : 0xdfd0b4;
+          drawRoundedRect(ctx, px, py, 44, 30, 7, toRgba(stoneCol, 0.82), stoneBorder, 1);
         }
         row++;
       }
-    };
-    drawTerrace(-terraceW + 8);
-    drawTerrace(W - 8);
-
-    // Welcoming front garden cobblestone stepping path below WELCOME · LOBBY doorway
-    g.fillStyle(0xe5d6bc, 0.95);
-    g.fillRoundedRect(12.2 * T, H - 6, 3.6 * T, padY + 12, 14);
-    for (let sy = H + 16; sy < H + padY - 20; sy += 42) {
-      g.fillStyle(0xefe3ce, 0.9);
-      g.fillRoundedRect(12.55 * T, sy, 1.35 * T, 28, 8);
-      g.fillRoundedRect(14.1 * T, sy + 8, 1.35 * T, 28, 8);
-    }
-
-    // Soft architectural drop shadow cast by the cozy café cottage onto the garden
-    g.fillStyle(0x3a2a20, 0.22);
-    g.fillRoundedRect(-10, -4, W + 26, H + 22, 16);
-
-    // Warm golden diagonal outdoor sunlight shafts harmonizing with the indoor beams
-    g.fillStyle(0xfff7dc, 0.16);
-    for (const sx of [-260, -80, W + 40, W + 220]) {
-      g.fillPoints(
-        [
-          new Phaser.Geom.Point(sx, -80),
-          new Phaser.Geom.Point(sx + 120, -80),
-          new Phaser.Geom.Point(sx + 250, H + 120),
-          new Phaser.Geom.Point(sx + 130, H + 120),
-        ],
-        true
+    });
+    for (const tx of [-terraceW + 8, W - 8]) {
+      this.trackThemed(
+        createSmoothImage(this, terraceKey, tx - tPad, 36 - tPad, terraceScale)
+          .setOrigin(0, 0)
+          .setDepth(-9.8)
       );
     }
+
+    // 3. Welcoming front garden cobblestone stepping path below entrance doorway (1 cached texture)
+    const pathWorldW = Math.ceil(3.6 * T + 16);
+    const pathWorldH = Math.ceil(padY + 24);
+    const pathKey = `cafe-front-path-${palette.id}-${pathWorldW}x${pathWorldH}`;
+    ensureSmoothTexture(this, pathKey, pathWorldW, pathWorldH, terraceScale, (ctx) => {
+      ctx.translate(8, 6);
+      drawRoundedRect(
+        ctx,
+        0,
+        0,
+        3.6 * T,
+        padY + 12,
+        14,
+        toRgba(palette.isNightWindow ? 0x6f6870 : 0xe5d6bc, 0.95)
+      );
+      const stepFill = toRgba(palette.isNightWindow ? 0x7b747e : 0xefe3ce, 0.9);
+      for (let sy = 22; sy < padY - 14; sy += 42) {
+        drawRoundedRect(ctx, 0.35 * T, sy, 1.35 * T, 28, 8, stepFill);
+        drawRoundedRect(ctx, 1.9 * T, sy + 8, 1.35 * T, 28, 8, stepFill);
+      }
+    });
+    this.trackThemed(
+      createSmoothImage(this, pathKey, 12.2 * T - 8, H - 12, terraceScale)
+        .setOrigin(0, 0)
+        .setDepth(-9.6)
+    );
+
+    // 4. Warm golden diagonal outdoor sunlight shafts (1 cached texture × 4)
+    if (!palette.isNightWindow && !palette.isRainyWindow) {
+      const shaftW = 260;
+      const shaftH = H + 200;
+      const shaftKey = `cafe-sun-shaft-${palette.isSakuraWindow ? "sakura" : "warm"}-${shaftH}`;
+      ensureSmoothTexture(this, shaftKey, shaftW, shaftH, 1, (ctx) => {
+        ctx.fillStyle = toRgba(palette.isSakuraWindow ? 0xffeef4 : 0xfff7dc, 0.16);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(120, 0);
+        ctx.lineTo(250, shaftH);
+        ctx.lineTo(130, shaftH);
+        ctx.closePath();
+        ctx.fill();
+      });
+      for (const sx of [-260, -80, W + 40, W + 220]) {
+        this.trackThemed(this.add.image(sx, -80, shaftKey).setOrigin(0, 0).setDepth(-9.2));
+      }
+    }
+  }
+
+  private drawGardenExteriorProps() {
+    const W = COZY_CAFE_MAP.width;
+    const s = this.smoothTexScale;
 
     // 2. Smooth Anti-Aliased Exterior Botanical Sprites (depth -5 to -2)
     // A. Lush Watercolor Garden Bush with Blooming Wildflowers
@@ -995,85 +1134,90 @@ export class CozyCafeScene extends Phaser.Scene {
     const W = COZY_CAFE_MAP.width;
     const H = COZY_CAFE_MAP.height;
     const s = this.smoothTexScale;
+    const cfg = this.getActiveRoomConfig();
+    const palette = getRoomThemePalette(cfg.theme);
+    const isPersonal = Boolean(this.personalRoomTheme?.isPersonalRoom);
 
-    const g = this.add.graphics().setDepth(0);
+    // 1. Unified Pre-Baked Interior Shell: cottage drop shadow + themed floor + perimeter shadow +
+    //    top plaster/wainscot wall + beadboard slats + chair rail & baseboard (1 single GPU quad!)
+    const floorW = W - 2 * T;
+    const floorH = H - 3 * T;
+    const shellPadL = 12;
+    const shellPadT = 8;
+    const shellWorldW = W + 32;
+    const shellWorldH = H + 30;
+    const shellScale = getClampedTextureScale(shellWorldW, shellWorldH, Math.min(s, 1.5), 2048);
+    const shellKey = `cafe-arch-shell-${palette.id}-${cfg.floor}-${W}x${H}`;
+    ensureSmoothTexture(this, shellKey, shellWorldW, shellWorldH, shellScale, (ctx) => {
+      ctx.translate(shellPadL, shellPadT);
 
-    // 1. Warm honey-oak wooden floor planks with staggered board joints
-    g.fillStyle(0xf5e8d2, 1);
-    g.fillRect(0, 0, W, H);
+      // Soft architectural drop shadow cast by the cozy café cottage onto the garden
+      drawRoundedRect(ctx, -10, -4, W + 26, H + 22, 16, "rgba(58,42,32,0.22)");
 
-    const plankH = T / 2;
-    let rowIdx = 0;
-    for (let y = 2 * T; y < (COZY_CAFE_MAP.rows - 1) * T; y += plankH) {
-      const plankColors = [0xe5bd8e, 0xeecb9f, 0xeac396, 0xe9c095, 0xf1cca0, 0xe5bd90, 0xf2cfa6];
-      g.fillStyle(plankColors[rowIdx % plankColors.length]!, 1);
-      g.fillRect(T, y, W - 2 * T, plankH);
+      // Base interior backing
+      ctx.fillStyle = toRgba(palette.wallUpperNum, 1);
+      ctx.fillRect(0, 0, W, H);
 
-      // Horizontal seam
-      g.lineStyle(1, 0x945830, 0.26);
-      g.lineBetween(T, y, W - T, y);
+      // Interior Floor Tile Style (warm-oak / terrazzo-cream / herringbone-walnut / slate-bistro)
+      ctx.save();
+      ctx.translate(T, 2 * T);
+      paintFloorTexture(ctx, cfg.floor, floorW, floorH, T);
+      ctx.restore();
 
-      // Subtle staggered vertical plank joints
-      const offset = (rowIdx % 3) * 76 + 34;
-      g.lineStyle(1, 0x945830, 0.24);
-      for (let px = T + offset; px < W - T - 24; px += 196) {
-        g.lineBetween(px, y, px, y + plankH);
+      // Gentle interior ambient shadow along all perimeter walls for cozy architectural depth
+      ctx.fillStyle = "rgba(58,42,32,0.09)";
+      ctx.fillRect(T, 2 * T, W - 2 * T, 14);
+      ctx.fillRect(T, 2 * T, 12, H - 3 * T);
+      ctx.fillRect(W - T - 12, 2 * T, 12, H - 3 * T);
+      ctx.fillRect(T, H - T - 10, W - 2 * T, 10);
+
+      // Top Café Wall: themed plaster + wainscot + beadboard slats + chair rail & baseboard
+      ctx.fillStyle = toRgba(palette.wallUpperNum, 1);
+      ctx.fillRect(0, 0, W, 2 * T);
+      ctx.fillStyle = toRgba(palette.wainscotNum, 1);
+      ctx.fillRect(T, T * 1.12, W - 2 * T, T * 0.88);
+
+      const slatColor = toRgba(palette.wainscotSlatNum, 0.42);
+      for (let bx = T + 12; bx < W - T; bx += 14) {
+        drawLine(ctx, bx, T * 1.14, bx, 2 * T - 4, slatColor, 1);
       }
-      // Long, low-contrast grain follows each board, stable across reloads.
-      for (let px = T + 16 + (rowIdx * 71) % 90; px < W - T - 100; px += 136) {
-        const mid = y + 6 + ((px * 17 + rowIdx) % 11);
-        g.lineStyle(1, 0x875029, 0.09);
-        g.lineBetween(px, mid, px + 54, mid);
-        g.lineStyle(1, 0xffefd3, 0.21);
-        g.lineBetween(px + 25, mid + 2, px + 50 + (rowIdx % 5) * 10, mid + 2);
-      }
-      rowIdx++;
-    }
 
-    // Gentle interior ambient shadow along all perimeter walls for cozy architectural depth
-    g.fillStyle(0x6e4e37, 0.08);
-    g.fillRect(T, 2 * T, W - 2 * T, 14);
-    g.fillRect(T, 2 * T, 12, H - 3 * T);
-    g.fillRect(W - T - 12, 2 * T, 12, H - 3 * T);
-    g.fillRect(T, H - T - 10, W - 2 * T, 10);
+      ctx.fillStyle = toRgba(palette.chairRailNum, 1);
+      ctx.fillRect(T, T * 1.08, W - 2 * T, 5);
+      drawLine(ctx, T, T * 1.08, W - T, T * 1.08, toRgba(palette.chairRailLineNum, 0.9), 1.5);
+      ctx.fillStyle = toRgba(palette.baseboardNum, 1);
+      ctx.fillRect(T, 2 * T - 5, W - 2 * T, 5);
+    });
+    this.trackThemed(
+      createSmoothImage(this, shellKey, -shellPadL, -shellPadT, shellScale)
+        .setOrigin(0, 0)
+        .setDepth(0)
+    );
 
     // 2. Four evenly spaced sunlit café windows (zero overlap with wall art or Open Tables board!)
     const windowXs = [2.6 * T, 9.2 * T, 17.0 * T, 23.4 * T];
 
-    const sunKey = "window-daylight";
-    ensureSmoothTexture(this, sunKey, T * 4.2, T * 6, s, ctx => paintWindowLight(ctx, T));
-    for (const wx of windowXs) {
-      createSmoothImage(this, sunKey, wx, 2 * T, s).setOrigin(0).setDepth(.1);
+    if (!palette.isNightWindow) {
+      const sunScale = getClampedTextureScale(T * 4.2, T * 6, Math.min(s, 1.5), 1024);
+      const sunKey = "window-daylight";
+      ensureSmoothTexture(this, sunKey, T * 4.2, T * 6, sunScale, (ctx) => paintWindowLight(ctx, T));
+      for (const wx of windowXs) {
+        this.trackThemed(
+          createSmoothImage(this, sunKey, wx, 2 * T, sunScale)
+            .setOrigin(0)
+            .setAlpha(palette.isRainyWindow ? 0.35 : 1)
+            .setDepth(0.12)
+        );
+      }
     }
 
-    // 3. Top Café Wall: warm cream stucco + sage beadboard wainscot + oak chair rail & baseboard
-    g.fillStyle(0xfbf2e4, 1);
-    g.fillRect(0, 0, W, 2 * T);
-    g.fillStyle(0x698e74, 1);
-    g.fillRect(T, T * 1.12, W - 2 * T, T * 0.88);
-
-    // Vertical beadboard wainscot slats
-    g.lineStyle(1, 0x345641, 0.4);
-    for (let bx = T + 12; bx < W - T; bx += 14) {
-      g.lineBetween(bx, T * 1.14, bx, 2 * T - 4);
-    }
-
-    // Oak chair rail & bottom wall baseboard trim
-    g.fillStyle(0xd9be9b, 1);
-    g.fillRect(T, T * 1.08, W - 2 * T, 5);
-    g.lineStyle(1.5, 0x9b7a5e, 0.9);
-    g.lineBetween(T, T * 1.08, W - T, T * 1.08);
-    g.fillStyle(0x8e6b53, 1);
-    g.fillRect(T, 2 * T - 5, W - 2 * T, 5);
-
-    // 4. Arched Café Windows with sheer tied-back curtains, sky view & mini window-sill succulent!
+    // 4. Arched Café Windows (themed sky, curtains & frame!)
     const winW = 2.3 * T;
     const winH = 1.32 * T;
     const winPad = 8;
-    const winKey = "cafe-cozy-window";
+    const winKey = `cafe-cozy-window-${palette.id}`;
     ensureSmoothTexture(this, winKey, winW + winPad * 2, winH + winPad * 2 + 6, s, (ctx) => {
       ctx.translate(winPad, winPad);
-      // Soft exterior sky & distant botanical treetops clipped inside window
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(0, winH);
@@ -1086,21 +1230,58 @@ export class CozyCafeScene extends Phaser.Scene {
       ctx.clip();
 
       const skyGrad = ctx.createLinearGradient(0, 0, 0, winH);
-      skyGrad.addColorStop(0, "#CBE8F7");
-      skyGrad.addColorStop(1, "#EAF6FA");
+      skyGrad.addColorStop(0, palette.skyTop);
+      skyGrad.addColorStop(1, palette.skyBottom);
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, winW, winH);
 
-      drawSoftGlow(ctx, winW*.3, 14, 33, "#fff4bcad", "#fff4bc00");
-      for (let i=0; i<10; i++) {
-        const x = i * winW / 9;
-        const y = winH-14+Math.sin(i*1.7)*6;
-        drawCircle(ctx,x,y,13,"#a3bf80");
-        drawCircle(ctx,x-2,y-4,7,"#c8d894");
-        drawCircle(ctx,x+4,y+12,12,i%2 ? "#688b55" : "#7e9f64");
+      drawSoftGlow(ctx, winW * 0.3, 14, 33, palette.windowSun, "rgba(255,244,188,0)");
+      if (palette.isNightWindow) {
+        // Crescent moon + twinkling midnight jazz stars
+        drawCircle(ctx, winW * 0.72, 16, 6.5, "#FFE9A8");
+        drawCircle(ctx, winW * 0.76, 14, 5.5, palette.skyTop);
+        for (const [sx, sy] of [
+          [22, 14],
+          [42, 10],
+          [60, 22],
+          [32, 28],
+          [90, 26],
+        ] as const) {
+          drawCircle(ctx, sx, sy, 1.3, "#FFF5CC");
+        }
+      } else {
+        for (let i = 0; i < 10; i++) {
+          const x = (i * winW) / 9;
+          const y = winH - 14 + Math.sin(i * 1.7) * 6;
+          drawCircle(ctx, x, y, 13, palette.isSakuraWindow ? "#F4B4C6" : "#a3bf80");
+          drawCircle(ctx, x - 2, y - 4, 7, palette.isSakuraWindow ? "#FCE0EA" : "#c8d894");
+          drawCircle(
+            ctx,
+            x + 4,
+            y + 12,
+            12,
+            palette.isSakuraWindow
+              ? i % 2
+                ? "#D6829A"
+                : "#E69EB3"
+              : i % 2
+                ? "#688b55"
+                : "#7e9f64"
+          );
+        }
       }
-      // Sheer cream curtains gracefully tied back at the edges
-      ctx.fillStyle = "rgba(255,250,240,0.72)";
+
+      if (palette.isRainyWindow) {
+        for (let rx = 10; rx < winW; rx += 14) {
+          drawLine(ctx, rx, 6, rx - 4, 24, "rgba(220, 236, 255, 0.45)", 1.1);
+          drawLine(ctx, rx + 5, 28, rx + 1, 48, "rgba(220, 236, 255, 0.4)", 1.0);
+        }
+      }
+
+      // Sheer curtains gracefully tied back at the edges
+      ctx.fillStyle = palette.isNightWindow
+        ? "rgba(86, 68, 122, 0.72)"
+        : "rgba(255,250,240,0.72)";
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(24, 0);
@@ -1117,13 +1298,17 @@ export class CozyCafeScene extends Phaser.Scene {
       ctx.closePath();
       ctx.fill();
 
-      // Mullion crossbars
-      const mullion = "#fdf2cd";
+      // Mullion crossbars (extra panes for greenhouse / shoji vibes!)
+      const mullion = palette.isNightWindow ? "#D4A34A" : "#fdf2cd";
       drawLine(ctx, winW / 2, 2, winW / 2, winH, mullion, 2.2);
       drawLine(ctx, 2, winH * 0.52, winW - 2, winH * 0.52, mullion, 2.2);
+      if (palette.isGreenhouseWindow || palette.isSakuraWindow) {
+        drawLine(ctx, winW * 0.25, 2, winW * 0.25, winH, mullion, 1.2);
+        drawLine(ctx, winW * 0.75, 2, winW * 0.75, winH, mullion, 1.2);
+      }
       ctx.restore();
 
-      // Warm oak window frame outline
+      // Window frame outline
       ctx.beginPath();
       ctx.moveTo(0, winH);
       ctx.lineTo(0, 18);
@@ -1132,20 +1317,22 @@ export class CozyCafeScene extends Phaser.Scene {
       ctx.arcTo(winW, 0, winW, 18, 18);
       ctx.lineTo(winW, winH);
       ctx.closePath();
-      ctx.strokeStyle = toRgba(0x9a7354, 1);
+      ctx.strokeStyle = toRgba(palette.windowFrameNum, 1);
       ctx.lineWidth = 3;
       ctx.stroke();
 
-      // Warm oak window sill ledge + cute mini potted succulent!
-      drawRoundedRect(ctx, -5, winH - 2, winW + 10, 7, 3, toRgba(0xb88b65, 1), toRgba(0x6d4c34, 1), 1.6);
+      // Window sill ledge + cute mini potted succulent!
+      drawRoundedRect(ctx, -5, winH - 2, winW + 10, 7, 3, toRgba(palette.windowSillNum, 1), toRgba(0x4a3324, 1), 1.6);
       drawRoundedRect(ctx, winW - 22, winH - 10, 11, 8, 2.5, toRgba(0xcf7c5c, 1), toRgba(0x643c2c, 1), 1.1);
       drawCircle(ctx, winW - 16.5, winH - 12, 4.2, toRgba(0x6ea574, 1));
       drawCircle(ctx, winW - 13.5, winH - 11, 3.2, toRgba(0x88bf8d, 1));
     });
     for (const wx of windowXs) {
-      createSmoothImage(this, winKey, wx - winPad, 12 - winPad, s)
-        .setOrigin(0, 0)
-        .setDepth(1);
+      this.trackThemed(
+        createSmoothImage(this, winKey, wx - winPad, 12 - winPad, s)
+          .setOrigin(0, 0)
+          .setDepth(1)
+      );
     }
 
     // 5. Cozy Café Wall Art Bay 1 (between Window 1 & Window 2): Botanical Print + Brass Wall Clock
@@ -1166,15 +1353,23 @@ export class CozyCafeScene extends Phaser.Scene {
       drawLine(ctx, 90, 34, 97, 37, toRgba(0x4a3426, 1), 1.5);
       drawCircle(ctx, 90, 34, 2, toRgba(0xc87556, 1));
     });
-    createSmoothImage(this, wallBay1Key, 5.85 * T, 12, s).setOrigin(0, 0).setDepth(1);
+    this.trackThemed(
+      createSmoothImage(this, wallBay1Key, 5.85 * T, 12, s).setOrigin(0, 0).setDepth(1)
+    );
 
-    // 6. Center Back Wall Feature (replaces old unused Game Wardrobe!):
-    // Handcrafted Café Chalkboard Menu + Floating Oak Mug Shelves with Trailing Ivy!
-    const menuWallKey = "cafe-wall-menu-shelves";
-    ensureSmoothTexture(this, menuWallKey, 212, 86, s, (ctx) => {
+    // 6. Center Back Wall Feature: Chalkboard Menu (Public) OR Custom Personal Room Name Banner!
+    const roomBannerTitle = isPersonal
+      ? (this.personalRoomTheme?.roomName?.trim() || "Personal Café").slice(0, 22)
+      : "SUNLIT BREWS";
+    const roomBannerSub = isPersonal
+      ? this.personalRoomTheme?.roomCode
+        ? `ROOM · ${this.personalRoomTheme.roomCode}`
+        : "PERSONAL CAFÉ"
+      : "";
+    const menuWallKey = isPersonal ? "cafe-wall-personal-banner" : "cafe-wall-menu-shelves";
+    const drawMenuWall = (ctx: CanvasRenderingContext2D) => {
       // Left floating oak mug shelf
       drawRoundedRect(ctx, 6, 36, 44, 6, 2.5, toRgba(0xb8865c, 1), toRgba(0x5e3e27, 1), 1.4);
-      // Cute stacked pastel mugs + trailing leaf vine on left shelf
       drawRoundedRect(ctx, 11, 24, 10, 11, 3, toRgba(0xf4d8a8, 1), toRgba(0x6b4b34, 1), 1.2);
       drawRoundedRect(ctx, 24, 25, 10, 10, 3, toRgba(0x9dc7a4, 1), toRgba(0x4b6d52, 1), 1.2);
       drawRoundedRect(ctx, 37, 26, 9, 9, 2.5, toRgba(0xcf7c5c, 1), toRgba(0x663b2a, 1), 1.1);
@@ -1182,44 +1377,65 @@ export class CozyCafeScene extends Phaser.Scene {
       drawCircle(ctx, 45, 29, 3.2, toRgba(0x83b888, 1));
       drawCircle(ctx, 46, 36, 2.8, toRgba(0x6da375, 1));
 
-      // Center Walnut-Framed Café Chalkboard Menu
-      drawRoundedRect(ctx, 58, 10, 96, 62, 8, toRgba(0x9a6d4b, 1), toRgba(0x543824, 1), 2.2);
-      drawRoundedRect(ctx, 64, 16, 84, 50, 5, toRgba(0x313e38, 1));
-      // Chalk decorative header & steaming cup doodle
-      ctx.font = '800 7.5px system-ui, -apple-system, sans-serif';
-      ctx.fillStyle = "#F5DFB0";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("SUNLIT BREWS", 106, 25);
-      drawLine(ctx, 74, 31, 138, 31, "rgba(245,223,176,0.45)", 1);
-      // Tiny chalk menu lines
-      drawLine(ctx, 74, 39, 108, 39, "rgba(255,250,240,0.75)", 1.6);
-      drawLine(ctx, 74, 47, 102, 47, "rgba(181,226,193,0.8)", 1.6);
-      drawLine(ctx, 74, 55, 110, 55, "rgba(247,208,195,0.8)", 1.6);
-      // Tiny chalk latte cup doodle on right of board
-      drawRoundedRect(ctx, 121, 41, 14, 12, 3, "rgba(255,250,240,0.88)");
-      drawLine(ctx, 125, 36, 125, 39, "rgba(245,223,176,0.75)", 1.3);
-      drawLine(ctx, 130, 35, 130, 38, "rgba(245,223,176,0.75)", 1.3);
+      if (isPersonal) {
+        // Dedicated wide Personal Room Name Banner plaque!
+        drawRoundedRect(ctx, 44, 8, 124, 66, 9, palette.bannerFrame, "#3C2518", 2.2);
+        drawRoundedRect(ctx, 50, 14, 112, 54, 6, palette.bannerBg, "rgba(255,245,220,0.22)", 1.1);
+        ctx.font = '800 9px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = palette.bannerText;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        let displayTitle = roomBannerTitle;
+        while (displayTitle.length > 3 && ctx.measureText(displayTitle).width > 100) {
+          displayTitle = `${displayTitle.slice(0, -2)}…`;
+        }
+        ctx.fillText(displayTitle, 106, 31);
+        drawLine(ctx, 64, 41, 148, 41, "rgba(245,223,176,0.4)", 1);
+        ctx.font = '700 7px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = palette.bannerSubtext;
+        ctx.fillText(roomBannerSub, 106, 54);
+      } else {
+        // Center Walnut-Framed Café Chalkboard Menu
+        drawRoundedRect(ctx, 58, 10, 96, 62, 8, toRgba(0x9a6d4b, 1), toRgba(0x543824, 1), 2.2);
+        drawRoundedRect(ctx, 64, 16, 84, 50, 5, toRgba(0x313e38, 1));
+        ctx.font = '800 7.5px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = "#F5DFB0";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("SUNLIT BREWS", 106, 25);
+        drawLine(ctx, 74, 31, 138, 31, "rgba(245,223,176,0.45)", 1);
+        drawLine(ctx, 74, 39, 108, 39, "rgba(255,250,240,0.75)", 1.6);
+        drawLine(ctx, 74, 47, 102, 47, "rgba(181,226,193,0.8)", 1.6);
+        drawLine(ctx, 74, 55, 110, 55, "rgba(247,208,195,0.8)", 1.6);
+        drawRoundedRect(ctx, 121, 41, 14, 12, 3, "rgba(255,250,240,0.88)");
+        drawLine(ctx, 125, 36, 125, 39, "rgba(245,223,176,0.75)", 1.3);
+        drawLine(ctx, 130, 35, 130, 38, "rgba(245,223,176,0.75)", 1.3);
+      }
 
       // Right floating oak teapot & book shelf
       drawRoundedRect(ctx, 162, 36, 44, 6, 2.5, toRgba(0xb8865c, 1), toRgba(0x5e3e27, 1), 1.4);
-      // Mini cream teapot
       drawCircle(ctx, 174, 29, 7, toRgba(0xf7efe1, 1), toRgba(0x6b4b34, 1), 1.2);
       drawCircle(ctx, 174, 21.5, 2.2, toRgba(0xd99b52, 1));
-      // Mini colorful tabletop books leaning on shelf
       drawRoundedRect(ctx, 186, 22, 6, 13, 1.5, toRgba(0xd97c5e, 1), toRgba(0x5c382a, 1), 1);
       drawRoundedRect(ctx, 193, 24, 6, 11, 1.5, toRgba(0x6ea67f, 1), toRgba(0x3a5d45, 1), 1);
       drawRoundedRect(ctx, 200, 23, 5, 12, 1.5, toRgba(0xe8b954, 1), toRgba(0x694c1d, 1), 1);
-    });
-    createSmoothImage(this, menuWallKey, 12.05 * T, 10, s).setOrigin(0, 0).setDepth(2);
+    };
+    if (isPersonal) {
+      renderSmoothTexture(this, menuWallKey, 212, 86, s, drawMenuWall);
+    } else {
+      ensureSmoothTexture(this, menuWallKey, 212, 86, s, drawMenuWall);
+    }
+    this.trackThemed(
+      createSmoothImage(this, menuWallKey, 12.05 * T, 10, s).setOrigin(0, 0).setDepth(2)
+    );
 
-    // 7. Warm Hanging Bistro String Lights draped across upper wall
+    // 7. Warm Hanging Bistro String Lights draped across upper wall (clamped <=2048px for mobile GPUs!)
     const stringW = W - 2 * T;
+    const stringScale = getClampedTextureScale(stringW, 44, Math.min(s, 2), 2048);
     const stringKey = "cafe-bistro-lights";
-    ensureSmoothTexture(this, stringKey, stringW, 44, s, (ctx) => {
+    ensureSmoothTexture(this, stringKey, stringW, 44, stringScale, (ctx) => {
       const spans = 6;
       const spanW = stringW / spans;
-      // Soft dark festoon cord
       ctx.strokeStyle = "rgba(74, 53, 39, 0.55)";
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -1232,7 +1448,6 @@ export class CozyCafeScene extends Phaser.Scene {
       }
       ctx.stroke();
 
-      // Warm glowing Edison fairy bulbs along each curve
       for (let i = 0; i < spans; i++) {
         const x0 = i * spanW;
         for (const t of [0.22, 0.5, 0.78]) {
@@ -1244,136 +1459,196 @@ export class CozyCafeScene extends Phaser.Scene {
         }
       }
     });
-    createSmoothImage(this, stringKey, T, 2, s).setOrigin(0, 0).setDepth(3);
+    this.trackThemed(
+      createSmoothImage(this, stringKey, T, 2, stringScale).setOrigin(0, 0).setDepth(3)
+    );
 
-    // 8. Outer perimeter warm timber border walls with inner bevel highlight
-    g.fillStyle(0x674430, 1);
-    g.fillRect(0, 0, T, H);
-    g.fillRect(W - T, 0, T, H);
-    g.fillRect(0, H - T, 12.5 * T, T);
-    g.fillRect(15.5 * T, H - T, W - 15.5 * T, T);
-    g.lineStyle(2, 0x5c3e2b, 0.65);
-    g.strokeRect(T, 2 * T, W - 2 * T, H - 3 * T);
+    // 8. Outer perimeter themed timber border walls with inner bevel highlight (baked to 1 GPU quad!)
+    const borderScale = getClampedTextureScale(W, H, Math.min(s, 1.5), 2048);
+    const borderKey = `cafe-arch-border-${palette.id}-${W}x${H}`;
+    ensureSmoothTexture(this, borderKey, W, H, borderScale, (ctx) => {
+      ctx.fillStyle = toRgba(palette.timberWallNum, 1);
+      ctx.fillRect(0, 0, T, H);
+      ctx.fillRect(W - T, 0, T, H);
+      ctx.fillRect(0, H - T, 12.5 * T, T);
+      ctx.fillRect(15.5 * T, H - T, W - 15.5 * T, T);
+      ctx.strokeStyle = toRgba(palette.timberBorderNum, 0.7);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(T, 2 * T, W - 2 * T, H - 3 * T);
+      const panelStroke = toRgba(0x3d231d, 0.65);
+      for (const start of [0, 15.5 * T]) {
+        const end = start + 12.5 * T;
+        ctx.fillStyle = toRgba(palette.timberTrimNum, 1);
+        ctx.fillRect(start, H - T + 4, end - start, 6);
+        for (let x = start + 8; x < end - 44; x += T) {
+          drawRoundedRect(ctx, x, H - T + 14, T - 7, 27, 3, null, panelStroke, 1.5);
+        }
+      }
+    });
+    this.trackThemed(
+      createSmoothImage(this, borderKey, 0, 0, borderScale).setOrigin(0, 0).setDepth(1.2)
+    );
     // Built-ins are entirely within the wall, clear of the chair and movement zones.
-    ensureSmoothTexture(this,"library-bay",44,150,s,paintBooks);
-    for (const x of [T/2,W-T/2]) {
-      for (const y of [5,8.15,11.3]) {
-        createSmoothImage(this,"library-bay",x,y*T,s).setDepth(2);
+    ensureSmoothTexture(this, "library-bay", 44, 150, s, paintBooks);
+    for (const x of [T / 2, W - T / 2]) {
+      for (const y of [5, 8.15, 11.3]) {
+        this.trackThemed(createSmoothImage(this, "library-bay", x, y * T, s).setDepth(2));
       }
     }
-    for (const start of [0,15.5*T]) {
-      const end = start+12.5*T;
-      g.fillStyle(0x966040,1);
-      g.fillRect(start,H-T+4,end-start,6);
-      g.lineStyle(1.5,0x3d231d,.65);
-      for(let x=start+8; x<end-44; x+=T) g.strokeRoundedRect(x,H-T+14,T-7,27,3);
-    }
 
-    // 9. Welcoming French-Door Entrance & Woven "WELCOME" Coir Doormat
+    // 9. Welcoming French-Door Entrance & Woven Coir Doormat
     const doorPad = 6;
-    const doorKey = "cafe-door-arch";
+    const doorKey = isPersonal ? "cafe-door-arch-private" : "cafe-door-arch";
     ensureSmoothTexture(this, doorKey, 3 * T + doorPad * 2, T + doorPad * 2, s, (ctx) => {
       ctx.translate(doorPad, doorPad);
-      // Warm sunlit entryway threshold
       drawRoundedRect(ctx, 0, 0, 3 * T, T, 8, toRgba(0xe5c497, 1), toRgba(0x6b472b, 1), 2);
-      // Woven coir welcome mat
       drawRoundedRect(ctx, 16, 8, 3 * T - 32, T - 16, 6, toRgba(0xcf9f68, 1), toRgba(0x855a34, 1), 1.5);
       drawRoundedRect(ctx, 21, 12, 3 * T - 42, T - 24, 4, null, "rgba(255,245,226,0.55)", 1);
       ctx.font = '800 9.5px system-ui, -apple-system, sans-serif';
       ctx.fillStyle = "#5B3B24";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("WELCOME · LOBBY", (3 * T) / 2, T / 2 + 0.5);
+      ctx.fillText(isPersonal ? "WELCOME · PRIVATE" : "WELCOME · LOBBY", (3 * T) / 2, T / 2 + 0.5);
     });
-    createSmoothImage(this, doorKey, 12.5 * T - doorPad, H - T - doorPad, s)
-      .setOrigin(0, 0)
-      .setDepth(4);
+    this.trackThemed(
+      createSmoothImage(this, doorKey, 12.5 * T - doorPad, H - T - doorPad, s)
+        .setOrigin(0, 0)
+        .setDepth(4)
+    );
   }
 
-  private drawRugsAndDecor() {
+  private drawThemedRugsAndDecor() {
+    const T = COZY_CAFE_MAP.tileSize;
+    const W = COZY_CAFE_MAP.width;
+    const H = COZY_CAFE_MAP.height;
+    const s = this.smoothTexScale;
+    const cfg = this.getActiveRoomConfig();
+    const isPersonal = Boolean(this.personalRoomTheme?.isPersonalRoom);
+    const activeDecors = new Set<string>(
+      isPersonal ? [cfg.decor, ...(cfg.decorExtras ?? [])] : []
+    );
+
+    const plantKey = "cafe-decor-plant";
+    ensureSmoothTexture(this, plantKey, 68, 72, s, paintHouseplant);
+
+    const monsteraKey = "cafe-personal-monstera";
+    const vinylKey = "cafe-personal-vinyl";
+    const catTreeKey = "cafe-personal-cattree";
+    const arcadeKey = "cafe-personal-arcade";
+    const espressoProKey = "cafe-personal-espresso-pro";
+
+    if (activeDecors.has("monstera-corner")) {
+      ensureSmoothTexture(this, monsteraKey, 72, 76, s, paintMonsteraDeluxeProp);
+    }
+    if (activeDecors.has("vinyl-player")) {
+      ensureSmoothTexture(this, vinylKey, 72, 72, s, paintVinylPlayerProp);
+    }
+    if (activeDecors.has("cat-tree")) {
+      ensureSmoothTexture(this, catTreeKey, 72, 76, s, paintCatTreeProp);
+    }
+    if (activeDecors.has("arcade-shelf")) {
+      ensureSmoothTexture(this, arcadeKey, 72, 76, s, paintArcadeShelfProp);
+    }
+    if (activeDecors.has("espresso-bar-pro")) {
+      ensureSmoothTexture(this, espressoProKey, 96, 56, s, paintEspressoBarProProp);
+    }
+
+    for (const dec of COZY_CAFE_MAP.decorations) {
+      if (dec.kind === "rug") {
+        const padX = 12;
+        const padY = 6;
+        const rugStyle = isPersonal ? cfg.rug : "classic-cream";
+        const rugW = dec.w + padX * 2;
+        const rugH = dec.h + padY * 2;
+        const rugScale = getClampedTextureScale(rugW, rugH, Math.min(s, 1.5), 1024);
+        const rugKey = `cafe-rug-v3-${rugStyle}-${dec.id}-${dec.w}x${dec.h}`;
+        ensureSmoothTexture(this, rugKey, rugW, rugH, rugScale, (ctx) => {
+          ctx.translate(padX, padY);
+          paintThemedRug(ctx, rugStyle, dec.id, dec.w, dec.h);
+        });
+        this.trackThemed(
+          createSmoothImage(this, rugKey, dec.x - padX, dec.y - padY, rugScale)
+            .setOrigin(0, 0)
+            .setDepth(5)
+        );
+      } else if (dec.kind === "plant") {
+        // Place Personal Room corner accent props ONLY on already-solid plant tiles (ZERO collision changes!)
+        const cx = dec.x + dec.w / 2;
+        const cy = dec.y + dec.h / 2;
+        let texKey = plantKey;
+        if (dec.id === "plant_bl" && activeDecors.has("vinyl-player")) {
+          texKey = vinylKey;
+        } else if (dec.id === "plant_tr" && activeDecors.has("cat-tree")) {
+          texKey = catTreeKey;
+        } else if (dec.id === "plant_br" && activeDecors.has("arcade-shelf")) {
+          texKey = arcadeKey;
+        } else if (activeDecors.has("monstera-corner")) {
+          texKey = monsteraKey;
+        }
+        this.trackThemed(
+          createSmoothImage(this, texKey, cx, cy, s).setDepth(dec.y + dec.h)
+        );
+      }
+    }
+
+    // Artisan Brass Espresso Bar perched atop the existing solid Cashier Counter!
+    if (activeDecors.has("espresso-bar-pro")) {
+      this.trackThemed(
+        createSmoothImage(this, espressoProKey, 4.15 * T, 3.65 * T, s).setDepth(5 * T - 2)
+      );
+    }
+
+    // Extra twinkling honey-gold Fairy Lights draped along top ceiling & left/right timber pillars!
+    if (activeDecors.has("fairy-lights")) {
+      const fairyScale = getClampedTextureScale(W, H, Math.min(s, 1.5), 2048);
+      const fairyKey = `cafe-personal-fairy-${W}x${H}`;
+      ensureSmoothTexture(this, fairyKey, W, H, fairyScale, (ctx) => {
+        paintFairyLights(ctx, T, 20, W - 2 * T, 8);
+        // Cascading vertical twinkle bulbs along left & right solid perimeter walls
+        for (const wx of [T + 4, W - T - 4]) {
+          drawLine(ctx, wx, 2 * T, wx, H - 1.5 * T, "#54342470", 1.2);
+          for (let wy = 2.6 * T; wy <= H - 1.5 * T; wy += 48) {
+            drawSoftGlow(ctx, wx, wy, 18, "rgba(255, 224, 130, 0.44)", "rgba(255, 224, 130, 0)");
+            drawCircle(ctx, wx, wy, 2.6, "#FFF2B2", "#D9963B", 0.7);
+          }
+        }
+      });
+      this.trackThemed(
+        createSmoothImage(this, fairyKey, 0, 0, fairyScale)
+          .setOrigin(0, 0)
+          .setDepth(2090)
+      );
+    }
+  }
+
+  private drawThemedLightingOverlay() {
+    const cfg = this.getActiveRoomConfig();
+    const isPersonal = Boolean(this.personalRoomTheme?.isPersonalRoom);
+    const lightingId = isPersonal ? cfg.lighting : "daylight";
+    if (!lightingId || lightingId === "daylight") return;
+
+    const T = COZY_CAFE_MAP.tileSize;
+    const W = COZY_CAFE_MAP.width;
+    const H = COZY_CAFE_MAP.height;
+    const scale = getClampedTextureScale(W, H, 1, 1344);
+    const lightKey = `cafe-lighting-overlay-${lightingId}-${W}x${H}`;
+    ensureSmoothTexture(this, lightKey, W, H, scale, (ctx) => {
+      paintLightingOverlay(ctx, lightingId, W, H, T);
+    });
+    // Depth 2100 sits gently over floor/tables/avatars while staying strictly BELOW click zones (2200/2300)!
+    this.trackThemed(
+      createSmoothImage(this, lightKey, 0, 0, scale).setOrigin(0, 0).setDepth(2100)
+    );
+  }
+
+  private drawStaticLoungeFurniture() {
     const T = COZY_CAFE_MAP.tileSize;
     const s = this.smoothTexScale;
-
-    // 1. Lush Stylized Monstera / Fiddle-Leaf Potted Plant Sprite
     const plantKey = "cafe-decor-plant";
     ensureSmoothTexture(this, plantKey, 68, 72, s, paintHouseplant);
 
     for (const dec of COZY_CAFE_MAP.decorations) {
-      if (dec.kind === "rug") {
-        const col = dec.id === "rug_grand" ? 0x577666 : dec.id === "rug_social" ? 0xb46447
-          : dec.id === "rug_entrance" ? 0x965336 : 0xb9bf87;
-        const isTatami = dec.id === "rug_tatami";
-        const padX = 12;
-        const padY = 6;
-        const rugKey = `cafe-rug-v2-${dec.id}-${dec.w}x${dec.h}`;
-        ensureSmoothTexture(this, rugKey, dec.w + padX * 2, dec.h + padY * 2, s, (ctx) => {
-          ctx.translate(padX, padY);
-          // Hand-knotted cream rug fringes along left & right edges (except tatami mat)
-          if (!isTatami) {
-            ctx.strokeStyle = "rgba(252, 245, 232, 0.85)";
-            ctx.lineWidth = 2;
-            for (let fy = 18; fy < dec.h - 16; fy += 9) {
-              drawLine(ctx, -6, fy, 1, fy, "rgba(252, 245, 232, 0.85)", 2);
-              drawLine(ctx, dec.w - 1, fy, dec.w + 6, fy, "rgba(252, 245, 232, 0.85)", 2);
-            }
-          }
-
-          drawRoundedRect(
-            ctx,
-            0,
-            0,
-            dec.w,
-            dec.h,
-            isTatami ? 12 : 18,
-            toRgba(col, isTatami ? 0.94 : 0.97),
-            isTatami ? toRgba(0x7c9973, 0.75) : toRgba(0xffffff, 0.45),
-            isTatami ? 3 : 1.5
-          );
-
-          if (isTatami) {
-            for(let x=9;x<dec.w-7;x+=4) drawLine(ctx,x,9,x,dec.h-9,"#6d77351f",1);
-            // Subtle woven tatami seam lines
-            drawLine(ctx, dec.w / 2, 4, dec.w / 2, dec.h - 4, "rgba(124,153,115,0.4)", 1.5);
-            drawLine(ctx, 4, dec.h / 2, dec.w - 4, dec.h / 2, "rgba(124,153,115,0.4)", 1.5);
-          } else {
-            for (const y of [16, dec.h-16]) {
-              for(let x=25;x<dec.w-21;x+=15) {
-                drawLine(ctx,x-3,y,x,y-3,"#f7dc9e",1.6);
-                drawLine(ctx,x,y-3,x+3,y,"#f7dc9e",1.6);
-              }
-            }
-            // Inner binding
-            drawRoundedRect(
-              ctx,
-              9,
-              9,
-              dec.w - 18,
-              dec.h - 18,
-              12,
-              null,
-              toRgba(0xffffff, 0.6),
-              1.8
-            );
-            ctx.save();
-            ctx.setLineDash([5, 5]);
-            drawRoundedRect(
-              ctx,
-              15,
-              15,
-              dec.w - 30,
-              dec.h - 30,
-              9,
-              null,
-              "rgba(120, 88, 66, 0.16)",
-              1.1
-            );
-            ctx.restore();
-          }
-        });
-        createSmoothImage(this, rugKey, dec.x - padX, dec.y - padY, s)
-          .setOrigin(0, 0)
-          .setDepth(5);
-      } else if (dec.kind === "sofa") {
+      if (dec.kind === "sofa") {
         // 2. Plush Tufted Dusty-Rose Loveseat with Throw Pillows & Draped Knit Blanket!
         const padX = 10;
         const padY = 10;
@@ -1486,10 +1761,6 @@ export class CozyCafeScene extends Phaser.Scene {
         createSmoothImage(this, lampKey, dec.x + dec.w + 26, dec.y + 18, s).setDepth(
           dec.y + dec.h + 4
         );
-      } else if (dec.kind === "plant") {
-        const cx = dec.x + dec.w / 2;
-        const cy = dec.y + dec.h / 2;
-        createSmoothImage(this, plantKey, cx, cy, s).setDepth(dec.y + dec.h);
       }
     }
 

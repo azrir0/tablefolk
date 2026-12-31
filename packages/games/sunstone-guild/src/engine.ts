@@ -821,7 +821,7 @@ export const SunstoneGuildModule: GameModule<
         };
       }
       const excess = countTokens(actor.tokens) - MAX_HAND_TOKENS;
-      if (action.gems.length !== excess) {
+      if (!Array.isArray(action.gems) || action.gems.length !== excess) {
         return {
           valid: false,
           code: "WRONG_DISCARD_COUNT",
@@ -830,6 +830,13 @@ export const SunstoneGuildModule: GameModule<
       }
       const counts: Partial<Record<TokenColor, number>> = {};
       for (const g of action.gems) {
+        if (!TOKEN_COLORS.includes(g)) {
+          return {
+            valid: false,
+            code: "INVALID_GEM_COLOR",
+            message: "Select valid gems to return.",
+          };
+        }
         counts[g] = (counts[g] ?? 0) + 1;
         if (counts[g]! > actor.tokens[g]) {
           return {
@@ -871,6 +878,22 @@ export const SunstoneGuildModule: GameModule<
 
     if (action.type === "TAKE_GEMS") {
       const { gems } = action;
+      if (!Array.isArray(gems) || gems.length < 1 || gems.length > 3) {
+        return {
+          valid: false,
+          code: "INVALID_GEM_COUNT",
+          message: "Pick 1–3 different base gems, or 2 of the same color.",
+        };
+      }
+      for (const col of gems) {
+        if (!BASE_GEM_COLORS.includes(col)) {
+          return {
+            valid: false,
+            code: "INVALID_GEM_COLOR",
+            message: "You may only take base gem colors directly from the bank.",
+          };
+        }
+      }
       if (gems.length === 2 && gems[0] === gems[1]) {
         const col = gems[0]!;
         if (state.bank[col] < 4) {
@@ -923,6 +946,13 @@ export const SunstoneGuildModule: GameModule<
     }
 
     if (action.type === "RESERVE_DECK") {
+      if (action.tier !== 1 && action.tier !== 2 && action.tier !== 3) {
+        return {
+          valid: false,
+          code: "INVALID_TIER",
+          message: "Choose Tier 1, 2, or 3 to reserve from.",
+        };
+      }
       if (actor.reserved.length >= MAX_RESERVED_CARDS) {
         return {
           valid: false,
@@ -941,6 +971,13 @@ export const SunstoneGuildModule: GameModule<
     }
 
     if (action.type === "BUY_CARD") {
+      if (action.source !== "market" && action.source !== "reserved") {
+        return {
+          valid: false,
+          code: "INVALID_SOURCE",
+          message: "Invalid card source.",
+        };
+      }
       let card: RelicCard | null = null;
       if (action.source === "market") {
         card = findMarketCard(state, action.cardId)?.card ?? null;

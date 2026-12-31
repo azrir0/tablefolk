@@ -60,6 +60,7 @@ import {
 } from "./MobileGamePad";
 import { SkilletRushCanvas, type SkilletLocalPose } from "./SkilletRushCanvas";
 import { FpsQuickButton } from "./FpsControls";
+import { FullscreenToggleButton } from "./FullscreenControls";
 import {
   TvControllerShell,
   type ControllerStatusTone,
@@ -1894,6 +1895,7 @@ export function SkilletRushOverlay({
               <span className="hidden sm:inline">Rules</span>
             </button>
             <FpsQuickButton />
+            <FullscreenToggleButton variant="match" mobileOnly />
             <button
               type="button"
               onClick={() => {

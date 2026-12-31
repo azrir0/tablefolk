@@ -273,4 +273,49 @@ describe("Hearthvale Scoring & Special Twists", () => {
     const totalScore = state.players.reduce((sum, p) => sum + p.score, 0);
     expect(totalScore).toBeGreaterThan(20);
   });
+
+  it("rejects non-quarter rotations, fractional tile coords, and invalid Folk kinds", () => {
+    const state = HearthvaleModule.createInitialState(
+      [
+        { userId: "p1", displayName: "One", seatIndex: 0 },
+        { userId: "p2", displayName: "Two", seatIndex: 1 },
+      ],
+      { deckSize: 36, turnSeconds: 45 },
+      123
+    );
+    const tile = state.players[0]!.hand[0]!;
+
+    expect(
+      HearthvaleModule.validateAction(state, "p1", {
+        type: "PLACE_TILE",
+        tileId: tile.id,
+        x: 1,
+        y: 0,
+        rotation: 45 as never,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      HearthvaleModule.validateAction(state, "p1", {
+        type: "PLACE_TILE",
+        tileId: tile.id,
+        x: 0.5,
+        y: 0,
+        rotation: 0,
+      }).valid
+    ).toBe(false);
+
+    // Exhaust all Folk and attempt to bypass supply check with bogus folkKind
+    state.turnStep = "PLACE_FOLK";
+    state.pendingTileCoord = "0,0";
+    state.players[0]!.villagersLeft = 0;
+    state.players[0]!.mayorsLeft = 0;
+    expect(
+      HearthvaleModule.validateAction(state, "p1", {
+        type: "CLAIM_FEATURE",
+        segmentId: "road_0",
+        folkKind: "INFINITE" as never,
+      }).valid
+    ).toBe(false);
+  });
 });

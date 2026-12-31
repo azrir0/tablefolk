@@ -2,6 +2,7 @@ import {
   createOfflinePresence,
   getGameDisplayName,
   type FriendPresenceDTO,
+  type MatchRewardsSummaryDTO,
 } from "@tablefolk/shared";
 
 /**
@@ -11,6 +12,7 @@ import {
  */
 type TableFinishedHandler = (tableId: string) => void;
 type TableRestartedHandler = (tableId: string, gameRoomId: string) => void;
+type UserRewardsHandler = (userId: string, payload: MatchRewardsSummaryDTO) => void;
 type GameAbortHandler = () => void;
 
 export interface ActiveUserGameRef {
@@ -34,7 +36,11 @@ export interface ActiveUserCafeRef extends CafeRoomMeta {
 
 const cafeHandlers = new Map<
   string,
-  { onFinished: TableFinishedHandler; onRestarted?: TableRestartedHandler }
+  {
+    onFinished: TableFinishedHandler;
+    onRestarted?: TableRestartedHandler;
+    onUserRewards?: UserRewardsHandler;
+  }
 >();
 const cafeMetaByRoomId = new Map<string, CafeRoomMeta>();
 const gameAbortHandlers = new Map<string, GameAbortHandler>();
@@ -47,11 +53,13 @@ export function registerCafeRoom(
   roomId: string,
   onTableFinished: TableFinishedHandler,
   onTableRestarted?: TableRestartedHandler,
-  meta?: CafeRoomMeta
+  meta?: CafeRoomMeta,
+  onUserRewards?: UserRewardsHandler
 ): void {
   cafeHandlers.set(roomId, {
     onFinished: onTableFinished,
     onRestarted: onTableRestarted,
+    onUserRewards,
   });
   if (meta) {
     cafeMetaByRoomId.set(roomId, meta);
@@ -81,6 +89,24 @@ export function notifyCafeTableRestarted(
   gameRoomId: string
 ): void {
   cafeHandlers.get(cafeRoomId)?.onRestarted?.(tableId, gameRoomId);
+}
+
+export function notifyCafeUserRewards(
+  cafeRoomId: string | undefined,
+  userId: string,
+  payload: MatchRewardsSummaryDTO
+): void {
+  if (cafeRoomId) {
+    const handler = cafeHandlers.get(cafeRoomId)?.onUserRewards;
+    if (handler) {
+      handler(userId, payload);
+      return;
+    }
+  }
+  const activeCafe = activeUserCafes.get(userId);
+  if (activeCafe) {
+    cafeHandlers.get(activeCafe.cafeRoomId)?.onUserRewards?.(userId, payload);
+  }
 }
 
 export function registerGameRoom(

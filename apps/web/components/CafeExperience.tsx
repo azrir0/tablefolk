@@ -1,39 +1,52 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Client as ColyseusClient, type Room } from "colyseus.js";
 import {
   Armchair,
+  Award,
   LibraryBig,
   Menu,
   BookOpen,
   Check,
+  Coffee,
   Copy,
   Crown,
   Eye,
   Flag,
   Gamepad2,
+  Gift,
   Hand,
+  Home,
   LogOut,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   Palette,
   RefreshCw,
   Send,
   Share2,
+  Shield,
+  ShoppingBag,
+  Smartphone,
   Smile,
   Sparkles,
   Trophy,
   Tv,
   UserCheck,
   UserCircle2,
+  UserX,
   Users,
   X,
 } from "lucide-react";
 import {
   COZY_CAFE_MAP,
   DEFAULT_AVATAR_CONFIG,
+  DEFAULT_PERSONAL_ROOM_CONFIG,
   EMOTE_LIST,
+  PersonalRoomConfigSchema,
   QUICK_CHAT_MESSAGES,
   getGameDisplayName,
   shouldUsePhoneController,
@@ -41,12 +54,19 @@ import {
   type CafeQueueStatusDTO,
   type ChatMessageDTO,
   type Direction,
+  type EconomySummaryDTO,
   type FriendPresenceDTO,
   type InteractableDefinition,
+  type MatchRewardsSummaryDTO,
+  type PersonalRoomAccessMode,
+  type PersonalRoomConfig,
+  type PersonalRoomDTO,
+  type PersonalRoomUpdatePayload,
   type UserProfileDTO,
 } from "@tablefolk/shared";
 import type {
   CafeEngineHandle,
+  PersonalRoomThemeState,
   SyncedPlayerSnapshot,
   SyncedTableSnapshot,
 } from "@tablefolk/cafe-engine";
@@ -56,10 +76,12 @@ import {
   WS_BASE_URL,
   clearStoredToken,
   enterCafeQueue,
+  fetchEconomySummary,
   fetchFriends,
   fetchMyActiveGame,
   fetchMyProfile,
   getStoredToken,
+  joinPersonalRoomByCode,
   leaveCafeQueue,
   resolvePrivateCafeCode,
   saveMyAvatar,
@@ -68,17 +90,25 @@ import {
   upgradeGuestWithGoogle,
   type ActiveGameRef,
 } from "@/lib/api";
+import {
+  getCompactFrameClass,
+  getEquippedTitleMeta,
+} from "@/lib/cosmeticVisuals";
 import { bgmEngine } from "@/lib/bgm";
 import { fpsStore } from "@/lib/fps";
+import { matchRewardsStore } from "@/lib/matchRewardsStore";
 import { soundEngine } from "@/lib/sound";
 import {
   TableFolkVoiceEngine,
   VOICE_CHAT_ENABLED,
   type VoiceStateSnapshot,
 } from "@/lib/voiceEngine";
+import { TrophyToast } from "./AchievementRewards";
+import { AchievementsModal } from "./AchievementsModal";
 import { AudioControlsPopover } from "./AudioControlsPopover";
 import { CastToTvModal } from "./CastToTvModal";
 import { Dialog } from "./Dialog";
+import { FullscreenToggleButton, useFullscreenState } from "./FullscreenControls";
 import { FriendsModal } from "./FriendsModal";
 import { games } from "./GameShelf";
 import { GoogleSignInButton } from "./GoogleSignInButton";
@@ -108,6 +138,7 @@ import { GrandPromenadeOverlay } from "./GrandPromenadeOverlay";
 import { HarborreachOverlay } from "./HarborreachOverlay";
 import { HearthvaleOverlay } from "./HearthvaleOverlay";
 import { LanternWatchOverlay } from "./LanternWatchOverlay";
+import { NightTrialOverlay } from "./NightTrialOverlay";
 import { SketchRelayOverlay } from "./SketchRelayOverlay";
 import { SkilletRushOverlay } from "./SkilletRushOverlay";
 import { SunstoneGuildOverlay } from "./SunstoneGuildOverlay";
@@ -123,6 +154,9 @@ import {
 } from "./MobileGamePad";
 import { VoiceChatDock, VoiceProvider } from "./VoiceChatDock";
 import { WardrobeModal } from "./WardrobeModal";
+import { CosmeticShopModal, type BoutiqueTab } from "./CosmeticShopModal";
+import { GiftInboxModal } from "./GiftInboxModal";
+import { PersonalRoomModal } from "./PersonalRoomModal";
 
 function isRoomSocketOpen(room: Room | null): boolean {
   if (!room) return false;
@@ -182,9 +216,30 @@ interface RawCafeState {
   cafeName: string;
   instanceLabel: string;
   isPrivate: boolean;
+  isPersonalRoom?: boolean;
   accessCode: string;
+  roomCode?: string;
+  roomAccessMode?: string;
+  roomThemeJson?: string;
+  ownerUserId?: string;
   players: { forEach: (cb: (p: RawPlayer) => void) => void };
   tables: { forEach: (cb: (t: RawTable) => void) => void };
+}
+
+function normalizeRoomAccessMode(raw?: string): PersonalRoomAccessMode {
+  if (raw === "open" || raw === "friends" || raw === "locked") return raw;
+  return "open";
+}
+
+function parsePersonalRoomConfigSafe(json?: string): PersonalRoomConfig {
+  if (!json) return { ...DEFAULT_PERSONAL_ROOM_CONFIG };
+  try {
+    const parsed = PersonalRoomConfigSchema.safeParse(JSON.parse(json));
+    if (parsed.success) return parsed.data;
+  } catch {
+    // ignore malformed JSON
+  }
+  return { ...DEFAULT_PERSONAL_ROOM_CONFIG };
 }
 
 const avatarParseCache = new Map<string, AvatarConfig>();
@@ -232,8 +287,15 @@ export function CafeExperience() {
     cafeName: "Sunlit Oak Café",
     instanceLabel: "Connecting...",
     isPrivate: false,
+    isPersonalRoom: false,
     accessCode: "",
+    roomCode: "",
+    roomAccessMode: "open" as PersonalRoomAccessMode,
+    ownerUserId: "",
+    roomThemeJson: "",
   });
+  const latestPersonalRoomThemeRef = useRef<PersonalRoomThemeState | null>(null);
+  const lastThemeSigRef = useRef("");
   const [mySessionId, setMySessionId] = useState("");
   const [players, setPlayers] = useState<SyncedPlayerSnapshot[]>([]);
   const [tables, setTables] = useState<SyncedTableSnapshot[]>([]);
@@ -265,6 +327,22 @@ export function CafeExperience() {
   const [padMode, setPadMode] = useState<MobilePadMode>("desktop");
   const [gamesTablesOpen, setGamesTablesOpen] = useState(false);
 
+  // Economy, Boutique, Personal Room & Gift Inbox state
+  const [economy, setEconomy] = useState<EconomySummaryDTO | null>(null);
+  const economyRef = useRef<EconomySummaryDTO | null>(null);
+  economyRef.current = economy;
+  const [showBoutiqueModal, setShowBoutiqueModal] = useState(false);
+  const [boutiqueInitialTab, setBoutiqueInitialTab] = useState<BoutiqueTab>("avatar");
+  const [shopRoomDraft, setShopRoomDraft] = useState<{
+    config: PersonalRoomConfig; name: string; itemId?: string;
+  }>();
+  const [roomSuggestion, setRoomSuggestion] = useState<{ itemId: string }>();
+  const [showPersonalRoomModal, setShowPersonalRoomModal] = useState(false);
+  const [showGiftInboxModal, setShowGiftInboxModal] = useState(false);
+  const [trophyToast, setTrophyToast] = useState<MatchRewardsSummaryDTO | null>(null);
+  const dismissTrophies = useCallback(() => setTrophyToast(null), []);
+  const [showAchievementsModal, setShowAchievementsModal] = useState(false);
+
   // Modals & Drawers
   const [showMenu, setShowMenu] = useState(false);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
@@ -273,6 +351,8 @@ export function CafeExperience() {
   const [profileModalUserId, setProfileModalUserId] = useState<string | null>(null);
   const [pendingFriendRequests, setPendingFriendRequests] = useState(0);
   const [showMobileShortcut, setShowMobileShortcut] = useState(false);
+  const [mobileShortcutManual, setMobileShortcutManual] = useState(false);
+  const fullscreen = useFullscreenState();
   const [chatBlockedNotice, setChatBlockedNotice] = useState<string | null>(null);
   const [showWardrobeModal, setShowWardrobeModal] = useState(false);
   const [showCashierModal, setShowCashierModal] = useState(false);
@@ -377,6 +457,29 @@ export function CafeExperience() {
     }, 3600);
   }, []);
 
+  const refreshEconomy = useCallback(async (opts?: { celebrateDelta?: boolean }) => {
+    if (!getStoredToken()) return;
+    try {
+      const prevBeans = economyRef.current?.wallet.beans ?? null;
+      const summary = await fetchEconomySummary();
+      setEconomy(summary);
+      if (
+        opts?.celebrateDelta &&
+        !summary.isGuest &&
+        prevBeans !== null &&
+        summary.wallet.beans > prevBeans
+      ) {
+        const delta = summary.wallet.beans - prevBeans;
+        soundEngine.playTurnChime();
+        showToast(
+          `☕ +${delta} Café Beans earned! (Balance: ${summary.wallet.beans.toLocaleString()})`
+        );
+      }
+    } catch {
+      // Non-fatal economy refresh failure
+    }
+  }, [showToast]);
+
   const handleOverlayExit = useCallback((info?: { finished?: boolean; notice?: string }) => {
     const wasSpectator = Boolean(activeGame?.isSpectator);
     const wasTutorial = Boolean(activeGame?.tutorialMode);
@@ -390,12 +493,29 @@ export function CafeExperience() {
     if (wasSpectator) return;
     if (info?.finished) {
       setRejoinGame(null);
+      const recent = matchRewardsStore.getSnapshot();
+      const recentFresh =
+        recent && recent.gameSlug === activeGame?.gameSlug && Date.now() - recent.timestamp < 120_000 ? recent : null;
+      if (recentFresh && recentFresh.achievementsUnlocked.length > 0) {
+        setTrophyToast(recentFresh);
+        matchRewardsStore.clear();
+        void refreshEconomy({ celebrateDelta: false });
+      } else if (recentFresh && recentFresh.beansEarned > 0) {
+        soundEngine.playTurnChime();
+        showToast(
+          `☕ +${recentFresh.beansEarned} Café Beans earned! (Balance: ${recentFresh.newBalance.toLocaleString()})`
+        );
+        matchRewardsStore.clear();
+        void refreshEconomy({ celebrateDelta: false });
+      } else {
+        void refreshEconomy({ celebrateDelta: true });
+      }
     } else {
       void fetchMyActiveGame()
         .then((ag) => setRejoinGame(ag))
         .catch(() => {});
     }
-  }, [activeGame?.isSpectator, activeGame?.tutorialMode, showToast]);
+  }, [activeGame?.gameSlug, activeGame?.isSpectator, activeGame?.tutorialMode, refreshEconomy, showToast]);
 
   const handleStartGuidedTutorial = useCallback(
     (slug: string) => {
@@ -416,16 +536,20 @@ export function CafeExperience() {
   const handleShareInvite = useCallback(async () => {
     if (typeof window === "undefined") return;
     const url =
-      roomMeta.isPrivate && roomMeta.accessCode
-        ? `${window.location.origin}/cafe?code=${roomMeta.accessCode}`
-        : roomMeta.roomId
-          ? `${window.location.origin}/cafe?room=${roomMeta.roomId}`
-          : `${window.location.origin}/cafe`;
+      roomMeta.isPersonalRoom && roomMeta.roomCode
+        ? `${window.location.origin}/cafe?room=${encodeURIComponent(roomMeta.roomCode)}`
+        : roomMeta.isPrivate && roomMeta.accessCode
+          ? `${window.location.origin}/cafe?code=${roomMeta.accessCode}`
+          : roomMeta.roomId
+            ? `${window.location.origin}/cafe?room=${roomMeta.roomId}`
+            : `${window.location.origin}/cafe`;
 
     const shareText =
-      roomMeta.isPrivate && roomMeta.accessCode
-        ? `Join my private TableFolk Café (${roomMeta.cafeName})! Code: ${roomMeta.accessCode}`
-        : `Come hang out & play board games with me at ${roomMeta.cafeName}!`;
+      roomMeta.isPersonalRoom && roomMeta.roomCode
+        ? `Visit my Personal TableFolk Café (${roomMeta.cafeName})! Code: ${roomMeta.roomCode}`
+        : roomMeta.isPrivate && roomMeta.accessCode
+          ? `Join my private TableFolk Café (${roomMeta.cafeName})! Code: ${roomMeta.accessCode}`
+          : `Come hang out & play board games with me at ${roomMeta.cafeName}!`;
 
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
@@ -445,15 +569,25 @@ export function CafeExperience() {
       await navigator.clipboard.writeText(url);
       setCopiedCode(true);
       showToast(
-        roomMeta.isPrivate && roomMeta.accessCode
-          ? `Invite link copied! Code: ${roomMeta.accessCode}`
-          : "Café invite link copied! Send it to friends."
+        roomMeta.isPersonalRoom && roomMeta.roomCode
+          ? `Personal Room link copied! Code: ${roomMeta.roomCode}`
+          : roomMeta.isPrivate && roomMeta.accessCode
+            ? `Invite link copied! Code: ${roomMeta.accessCode}`
+            : "Café invite link copied! Send it to friends."
       );
       setTimeout(() => setCopiedCode(false), 2000);
     } catch {
       showToast(`Share this link: ${url}`);
     }
-  }, [roomMeta.accessCode, roomMeta.cafeName, roomMeta.isPrivate, roomMeta.roomId, showToast]);
+  }, [
+    roomMeta.accessCode,
+    roomMeta.cafeName,
+    roomMeta.isPersonalRoom,
+    roomMeta.isPrivate,
+    roomMeta.roomCode,
+    roomMeta.roomId,
+    showToast,
+  ]);
 
   const handlePadMove = useCallback((dx: number, dy: number) => {
     engineRef.current?.setJoystickVector(dx, dy);
@@ -490,7 +624,12 @@ export function CafeExperience() {
   const [engineReady, setEngineReady] = useState(false);
   const connectSeqRef = useRef(0);
   const lastCafeTargetRef = useRef<
-    { roomId?: string; accessCode?: string } | undefined
+    {
+      roomId?: string;
+      accessCode?: string;
+      personalRoomCode?: string;
+      preResolvedPersonalRoom?: boolean;
+    } | undefined
   >(undefined);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectAttemptRef = useRef(0);
@@ -499,13 +638,22 @@ export function CafeExperience() {
   const lastWakeCheckAtRef = useRef(0);
   const connectToCafeRef = useRef<
     ((
-      opts?: { roomId?: string; accessCode?: string },
+      opts?: {
+        roomId?: string;
+        accessCode?: string;
+        personalRoomCode?: string;
+        preResolvedPersonalRoom?: boolean;
+      },
       meta?: { isReconnect?: boolean; queuePass?: string }
     ) => Promise<void>) | null
   >(null);
 
   const userId = profile?.userId ?? null;
   userIdRef.current = userId;
+  useEffect(() => {
+    setTrophyToast(null);
+    matchRewardsStore.clear();
+  }, [userId]);
 
   const latestPlayersRef = useRef<SyncedPlayerSnapshot[]>([]);
   const latestTablesRef = useRef<SyncedTableSnapshot[]>([]);
@@ -592,12 +740,13 @@ export function CafeExperience() {
     return fpsStore.subscribe(syncFps);
   }, [engineReady]);
 
-  // Push initial sessionId + cached snapshots into Phaser ONLY when engine mounts or room changes
+  // Push initial sessionId + cached snapshots + Personal Room theme into Phaser when engine mounts or room changes
   useEffect(() => {
     if (!engineReady || !engineRef.current) return;
     if (mySessionId) {
       engineRef.current.setLocalSessionId(mySessionId);
     }
+    engineRef.current.setPersonalRoomTheme(latestPersonalRoomThemeRef.current);
     if (latestPlayersRef.current.length > 0) {
       engineRef.current.syncPlayers(latestPlayersRef.current);
     }
@@ -634,7 +783,12 @@ export function CafeExperience() {
 
   const connectToCafe = useCallback(
     async (
-      opts?: { roomId?: string; accessCode?: string },
+      opts?: {
+        roomId?: string;
+        accessCode?: string;
+        personalRoomCode?: string;
+        preResolvedPersonalRoom?: boolean;
+      },
       meta?: { isReconnect?: boolean; queuePass?: string }
     ) => {
       const token = getStoredToken();
@@ -687,8 +841,60 @@ export function CafeExperience() {
       try {
         const client = new ColyseusClient(WS_BASE_URL);
         let room: Room;
+        let resolvedPersonalCode = opts?.personalRoomCode;
 
-        if (opts?.roomId) {
+        if (opts?.personalRoomCode && opts.preResolvedPersonalRoom && opts.roomId && !isReconnect) {
+          room = await client.joinById(opts.roomId, {
+            token,
+            accessCode: opts.accessCode || opts.personalRoomCode,
+            queuePass,
+          });
+        } else if (opts?.personalRoomCode) {
+          try {
+            const joined = await joinPersonalRoomByCode(opts.personalRoomCode);
+            if (mySeq !== connectSeqRef.current) return;
+            const initialTheme: PersonalRoomThemeState = {
+              isPersonalRoom: true,
+              roomName: joined.room.name,
+              ownerDisplayName: joined.room.ownerDisplayName,
+              roomCode: joined.room.roomCode,
+              accessMode: joined.room.accessMode,
+              config: joined.room.config,
+            };
+            latestPersonalRoomThemeRef.current = initialTheme;
+            lastThemeSigRef.current = JSON.stringify(initialTheme);
+            engineRef.current?.setPersonalRoomTheme(initialTheme);
+            resolvedPersonalCode = joined.roomCode;
+            room = await client.joinById(joined.roomId, {
+              token,
+              accessCode: joined.accessCode,
+              queuePass,
+            });
+          } catch (personalErr) {
+            // If ?room=XXXXXX wasn't a Personal Room (404) and a direct Colyseus roomId fallback exists, try joinById
+            if (
+              personalErr instanceof ApiError &&
+              personalErr.status === 404 &&
+              opts.roomId
+            ) {
+              resolvedPersonalCode = undefined;
+              try {
+                room = await client.joinById(opts.roomId, {
+                  token,
+                  accessCode: opts.accessCode,
+                  queuePass,
+                });
+              } catch {
+                room = await client.joinOrCreate("cafe", { token, queuePass });
+                if (!isReconnect) {
+                  showToast("That café room closed — joined an active Sunlit Oak Café!");
+                }
+              }
+            } else {
+              throw personalErr;
+            }
+          }
+        } else if (opts?.roomId) {
           try {
             room = await client.joinById(opts.roomId, {
               token,
@@ -702,12 +908,22 @@ export function CafeExperience() {
             // If a specific room expired (while sleeping or from an older shared link), fall back gracefully!
             if (opts.accessCode) {
               if (isReconnect) {
-                const resolved = await resolvePrivateCafeCode(opts.accessCode);
-                room = await client.joinById(resolved.roomId, {
-                  token,
-                  accessCode: resolved.accessCode,
-                  queuePass,
-                });
+                try {
+                  const resolved = await resolvePrivateCafeCode(opts.accessCode);
+                  room = await client.joinById(resolved.roomId, {
+                    token,
+                    accessCode: resolved.accessCode,
+                    queuePass,
+                  });
+                } catch {
+                  const joinedPersonal = await joinPersonalRoomByCode(opts.accessCode);
+                  resolvedPersonalCode = joinedPersonal.roomCode;
+                  room = await client.joinById(joinedPersonal.roomId, {
+                    token,
+                    accessCode: joinedPersonal.accessCode,
+                    queuePass,
+                  });
+                }
               } else {
                 throw roomErr;
               }
@@ -719,12 +935,26 @@ export function CafeExperience() {
             }
           }
         } else if (opts?.accessCode) {
-          const resolved = await resolvePrivateCafeCode(opts.accessCode);
-          room = await client.joinById(resolved.roomId, {
-            token,
-            accessCode: resolved.accessCode,
-            queuePass,
-          });
+          try {
+            const resolved = await resolvePrivateCafeCode(opts.accessCode);
+            room = await client.joinById(resolved.roomId, {
+              token,
+              accessCode: resolved.accessCode,
+              queuePass,
+            });
+          } catch (codeErr) {
+            if (codeErr instanceof ApiError && codeErr.status === 404) {
+              const joinedPersonal = await joinPersonalRoomByCode(opts.accessCode);
+              resolvedPersonalCode = joinedPersonal.roomCode;
+              room = await client.joinById(joinedPersonal.roomId, {
+                token,
+                accessCode: joinedPersonal.accessCode,
+                queuePass,
+              });
+            } else {
+              throw codeErr;
+            }
+          }
         } else {
           room = await client.joinOrCreate("cafe", { token, queuePass });
         }
@@ -741,6 +971,7 @@ export function CafeExperience() {
         lastCafeTargetRef.current = {
           roomId: room.roomId,
           accessCode: opts?.accessCode,
+          personalRoomCode: resolvedPersonalCode,
         };
         lastUiSigRef.current = "";
         setMySessionId(room.sessionId);
@@ -795,11 +1026,34 @@ export function CafeExperience() {
             });
           });
 
-          if (raw.accessCode) {
+          if (raw.isPersonalRoom && (raw.roomCode || raw.accessCode)) {
+            lastCafeTargetRef.current = {
+              roomId: room.roomId,
+              accessCode: raw.accessCode || raw.roomCode,
+              personalRoomCode: raw.roomCode || raw.accessCode,
+            };
+          } else if (raw.accessCode) {
             lastCafeTargetRef.current = {
               roomId: room.roomId,
               accessCode: raw.accessCode,
             };
+          }
+
+          // Sync live Personal Room theme into Phaser CafeScene whenever it changes!
+          const nextTheme: PersonalRoomThemeState | null = raw.isPersonalRoom
+            ? {
+                isPersonalRoom: true,
+                roomName: raw.cafeName || "Personal Café",
+                roomCode: raw.roomCode || raw.accessCode || "",
+                accessMode: normalizeRoomAccessMode(raw.roomAccessMode),
+                config: parsePersonalRoomConfigSafe(raw.roomThemeJson),
+              }
+            : null;
+          const nextThemeSig = nextTheme ? JSON.stringify(nextTheme) : "public";
+          if (nextThemeSig !== lastThemeSigRef.current) {
+            lastThemeSigRef.current = nextThemeSig;
+            latestPersonalRoomThemeRef.current = nextTheme;
+            engineRef.current?.setPersonalRoomTheme(nextTheme);
           }
 
           // Push directly to Phaser at full speed with ZERO React re-render overhead!
@@ -840,20 +1094,12 @@ export function CafeExperience() {
           }
 
           // Only re-render React HUD when non-movement UI data actually changes!
-          const uiSig = JSON.stringify({
-            cafeName: raw.cafeName,
-            instanceLabel: raw.instanceLabel,
-            accessCode: raw.accessCode,
-            players: nextPlayers.map((p) => [
-              p.sessionId,
-              p.displayName,
-              p.carryingGameSlug,
-              p.seatedTableId,
-              p.seatIndex,
-              p.inGameSessionId,
-            ]),
-            tables: nextTables,
-          });
+          // Build a compact string signature (reusing tablesSig) to avoid 15Hz JSON.stringify GC overhead while walking.
+          let playersUiSig = "";
+          for (const p of nextPlayers) {
+            playersUiSig += `${p.sessionId},${p.displayName},${p.carryingGameSlug},${p.seatedTableId},${p.seatIndex},${p.inGameSessionId}|`;
+          }
+          const uiSig = `${raw.cafeName || ""}|${raw.instanceLabel || ""}|${raw.accessCode || ""}|${raw.isPersonalRoom ? 1 : 0}|${raw.roomCode || ""}|${raw.roomAccessMode || "open"}|${raw.ownerUserId || ""}|${raw.roomThemeJson || ""}#${playersUiSig}#${tablesSig}`;
 
           if (uiSig !== lastUiSigRef.current) {
             lastUiSigRef.current = uiSig;
@@ -862,7 +1108,12 @@ export function CafeExperience() {
               cafeName: raw.cafeName || "Sunlit Oak Café",
               instanceLabel: raw.instanceLabel || "Public",
               isPrivate: Boolean(raw.isPrivate),
+              isPersonalRoom: Boolean(raw.isPersonalRoom),
               accessCode: raw.accessCode || "",
+              roomCode: raw.roomCode || "",
+              roomAccessMode: normalizeRoomAccessMode(raw.roomAccessMode),
+              ownerUserId: raw.ownerUserId || "",
+              roomThemeJson: raw.roomThemeJson || "",
             });
             setPlayers(nextPlayers);
             setTables(nextTables);
@@ -903,6 +1154,14 @@ export function CafeExperience() {
           if (!chatOpenRef.current && msg.senderUserId !== userIdRef.current) {
             setUnreadCafeChat((c) => c + 1);
           }
+          engineRef.current?.pushChatBubble({
+            sessionId: msg.senderSessionId,
+            userId: msg.senderUserId,
+            displayName: msg.senderName,
+            text: msg.message,
+            scope: msg.scope,
+            isLocal: msg.senderUserId === userIdRef.current,
+          });
         });
 
         room.onMessage("chat.blocked", (p?: { reason?: string }) => {
@@ -923,13 +1182,83 @@ export function CafeExperience() {
           showToast(p.message);
         });
 
+        room.onMessage(
+          "room.configUpdated",
+          (p: {
+            roomCode: string;
+            name: string;
+            accessMode: PersonalRoomAccessMode;
+            config: PersonalRoomConfig;
+          }) => {
+            const nextTheme: PersonalRoomThemeState = {
+              isPersonalRoom: true,
+              roomName: p.name,
+              roomCode: p.roomCode,
+              accessMode: p.accessMode,
+              config: p.config,
+            };
+            latestPersonalRoomThemeRef.current = nextTheme;
+            lastThemeSigRef.current = JSON.stringify(nextTheme);
+            engineRef.current?.setPersonalRoomTheme(nextTheme);
+            setRoomMeta((prev) => ({
+              ...prev,
+              cafeName: p.name,
+              roomAccessMode: p.accessMode,
+              roomThemeJson: JSON.stringify(p.config),
+            }));
+          }
+        );
+
+        room.onMessage(
+          "room.kicked",
+          (p?: { roomCode?: string; reason?: string }) => {
+            intentionalLeaveRef.current = true;
+            showToast(
+              p?.reason || "You were removed from this Personal Room by the host."
+            );
+            void connectToCafeRef.current?.();
+          }
+        );
+
         room.onMessage("player.emoted", () => {
           soundEngine.playEmotePop();
+        });
+
+        room.onMessage("cafe.matchRewards", (summary: MatchRewardsSummaryDTO) => {
+          if (activeGameRef.current) {
+            matchRewardsStore.setLatest(summary);
+          } else if (summary.achievementsUnlocked.length) {
+            // Rewards can arrive after the player has left the results screen.
+            setTrophyToast(summary);
+          }
+          if (summary.achievementsUnlocked.length > 0) {
+            soundEngine.playVictory();
+          }
+          if (summary.beansReason !== "guest_account" && summary.newBalance >= 0) {
+            setEconomy((prev) => {
+              if (!prev || prev.isGuest) return prev;
+              const nextOwned = new Set(prev.ownedItemIds);
+              for (const ach of summary.achievementsUnlocked) {
+                if (ach.cosmeticAwardedId) nextOwned.add(ach.cosmeticAwardedId);
+              }
+              return {
+                ...prev,
+                wallet: {
+                  ...prev.wallet,
+                  beans: summary.newBalance,
+                  dailyEarnedBeans: summary.dailyEarnedBeans,
+                },
+                ownedItemIds: Array.from(nextOwned),
+              };
+            });
+          }
         });
 
         room.onMessage(
           "table.gameStarted",
           (p: { tableId: string; gameRoomId: string; gameSlug: string }) => {
+            matchRewardsStore.clear();
+            setTrophyToast(null);
             soundEngine.playTurnChime();
             const slug = p.gameSlug || "treasure-trails";
             setRejoinGame({
@@ -987,10 +1316,14 @@ export function CafeExperience() {
           }
         }
 
-        room.onLeave(() => {
+        room.onLeave((code) => {
           if (mySeq !== connectSeqRef.current || intentionalLeaveRef.current) return;
           cafeRoomRef.current = null;
           voiceEngineRef.current?.attachRoom(null);
+          if (code === 4003) {
+            void connectToCafeRef.current?.();
+            return;
+          }
           scheduleReconnect();
         });
       } catch (err) {
@@ -1031,11 +1364,14 @@ export function CafeExperience() {
   // Connect automatically once authenticated userId is ready + check for any active match to rejoin
   useEffect(() => {
     if (!userId) return;
+    const isPersonalCodeLike = /^[A-Za-z0-9]{6}$/.test(roomIdParam);
     void connectToCafe(
       inviteCodeParam
         ? { accessCode: inviteCodeParam }
         : roomIdParam
-          ? { roomId: roomIdParam }
+          ? isPersonalCodeLike
+            ? { personalRoomCode: roomIdParam.toUpperCase(), roomId: roomIdParam }
+            : { roomId: roomIdParam }
           : undefined
     );
     void fetchMyActiveGame()
@@ -1043,6 +1379,7 @@ export function CafeExperience() {
         if (ag) setRejoinGame(ag);
       })
       .catch(() => {});
+    void refreshEconomy();
 
     return () => {
       intentionalLeaveRef.current = true;
@@ -1053,7 +1390,7 @@ export function CafeExperience() {
       voiceEngineRef.current?.attachRoom(null);
       void current?.leave();
     };
-  }, [userId, inviteCodeParam, roomIdParam, connectToCafe, clearReconnectTimers]);
+  }, [userId, inviteCodeParam, roomIdParam, connectToCafe, clearReconnectTimers, refreshEconomy]);
 
   // Recover seamlessly when returning from mobile browser minimize / sleep / network switch!
   useEffect(() => {
@@ -1346,7 +1683,7 @@ export function CafeExperience() {
     };
   }, []);
 
-  // Poll pending friend requests badge for registered players
+  // Poll pending friend requests & incoming gift count badge for registered players
   useEffect(() => {
     if (!profile || profile.isGuest) {
       setPendingFriendRequests(0);
@@ -1357,6 +1694,11 @@ export function CafeExperience() {
       fetchFriends()
         .then((res) => {
           if (!cancelled) setPendingFriendRequests(res.incoming.length);
+        })
+        .catch(() => {});
+      fetchEconomySummary()
+        .then((summary) => {
+          if (!cancelled) setEconomy(summary);
         })
         .catch(() => {});
     };
@@ -1373,6 +1715,7 @@ export function CafeExperience() {
     if (!profile || profile.isGuest) return;
     if (!shouldShowMobileShortcutPrompt(profile)) return;
     const timer = setTimeout(() => {
+      setMobileShortcutManual(false);
       setShowMobileShortcut(true);
     }, 900);
     return () => clearTimeout(timer);
@@ -1549,8 +1892,8 @@ export function CafeExperience() {
             onClick={() => engineRef.current?.triggerNearbyInteract()}
             className={
               isCafePadActive
-                ? "absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-2xl border-2 border-sage-500 bg-oat-50/95 px-4 py-2 shadow-cozy backdrop-blur transition active:scale-95"
-                : "nearby-action fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border-2 border-sage-500 bg-oat-50/95 px-5 py-2.5 shadow-cozy backdrop-blur transition hover:scale-105 short:bottom-12 short:px-3.5 short:py-1.5"
+                ? "absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-2xl border-2 border-sage-500 bg-oat-50/[0.97] px-4 py-2 shadow-cozy transition active:scale-95"
+                : "nearby-action fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border-2 border-sage-500 bg-oat-50/[0.97] px-5 py-2.5 shadow-cozy transition hover:scale-105 short:bottom-12 short:px-3.5 short:py-1.5"
             }
           >
             <span className="rounded-lg bg-sage-500 px-2 py-0.5 touch:hidden text-xs font-extrabold text-white">
@@ -1569,7 +1912,7 @@ export function CafeExperience() {
 
         {/* Mobile Emote Picker (positioned cleanly above Game Boy deck or centered above MLBB thumb arc) */}
         {isCafePadActive && emoteOpen && (
-          <div className="absolute bottom-3 left-1/2 z-30 flex w-max max-w-[calc(100%-20px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-2xl border-2 border-oat-300 bg-oat-50/95 p-2 shadow-cozy backdrop-blur">
+          <div className="absolute bottom-3 left-1/2 z-30 flex w-max max-w-[calc(100%-20px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-2xl border-2 border-oat-300 bg-oat-50/[0.97] p-2 shadow-cozy">
             {EMOTE_LIST.map((em) => (
               <button
                 key={em.id}
@@ -1601,7 +1944,7 @@ export function CafeExperience() {
           <div
             role="region"
             aria-label="Games and tables"
-            className="absolute bottom-3 left-1/2 z-30 flex w-max max-w-[calc(100%-20px)] -translate-x-1/2 items-center gap-2 rounded-2xl border-2 border-oat-300 bg-oat-50/95 p-2 shadow-cozy backdrop-blur"
+            className="absolute bottom-3 left-1/2 z-30 flex w-max max-w-[calc(100%-20px)] -translate-x-1/2 items-center gap-2 rounded-2xl border-2 border-oat-300 bg-oat-50/[0.97] p-2 shadow-cozy"
           >
             <button
               type="button"
@@ -1641,18 +1984,35 @@ export function CafeExperience() {
         <div className="cafe-location">
           <button
             type="button"
-            onClick={() => setShowLobbySwitcher(true)}
-            title="Switch or create a café"
-            aria-label={`Switch or create a café. ${roomMeta.cafeName}, ${roomMeta.instanceLabel}, ${players.length} online`}
-            className="flex items-center gap-2 rounded-2xl border border-oat-300 bg-oat-50/95 px-3.5 py-2 shadow-cozy backdrop-blur transition hover:bg-white short:px-2.5 short:py-1"
+            onClick={() =>
+              roomMeta.isPersonalRoom
+                ? setShowPersonalRoomModal(true)
+                : setShowLobbySwitcher(true)
+            }
+            title={
+              roomMeta.isPersonalRoom
+                ? "Personal Room settings & switcher"
+                : "Switch or create a café"
+            }
+            aria-label={roomMeta.isPersonalRoom
+              ? `Personal Room settings. ${roomMeta.cafeName}, ${players.length} online`
+              : `Switch or create a café. ${roomMeta.cafeName}, ${roomMeta.instanceLabel}, ${players.length} online`}
+            className="flex items-center gap-2 rounded-2xl border border-oat-300 bg-oat-50/[0.97] px-3.5 py-2 shadow-cozy transition hover:bg-white short:px-2.5 short:py-1"
           >
             <span aria-hidden="true" className="tablefolk-mark" />
             <div className="min-w-0 text-left leading-tight">
-              <div className="truncate font-display text-sm font-bold text-espresso short:text-xs">
-                {roomMeta.cafeName}
+              <div className="flex items-center gap-1.5 truncate font-display text-sm font-bold text-espresso short:text-xs">
+                <span className="truncate">{roomMeta.cafeName}</span>
+                {roomMeta.isPersonalRoom && (
+                  <span className="room-host-badge shrink-0 rounded-full bg-sage-100 px-1.5 py-0.5 text-[9px] font-extrabold text-sage-700">
+                    {roomMeta.ownerUserId === profile.userId ? "Host" : "Personal"}
+                  </span>
+                )}
               </div>
               <div className="truncate text-[11px] font-bold text-espresso-muted">
-                {roomMeta.instanceLabel} • {players.length} Online
+                {roomMeta.isPersonalRoom && roomMeta.roomCode
+                  ? `Room ${roomMeta.roomCode} • ${players.length} Online`
+                  : `${roomMeta.instanceLabel} • ${players.length} Online`}
               </div>
             </div>
           </button>
@@ -1662,17 +2022,30 @@ export function CafeExperience() {
               type="button"
               onClick={() => void handleShareInvite()}
               title="Invite friends"
-              aria-label={roomMeta.accessCode ? `Invite friends with code ${roomMeta.accessCode}` : "Invite friends"}
+              aria-label={
+                roomMeta.isPersonalRoom && roomMeta.roomCode
+                  ? `Copy Personal Room invite link for ${roomMeta.roomCode}`
+                  : roomMeta.accessCode
+                    ? `Invite friends with code ${roomMeta.accessCode}`
+                    : "Invite friends"
+              }
               className="invite-friends inline-flex items-center gap-1.5 rounded-2xl border border-amberwarm-400 bg-amberwarm-100/95 px-3 py-2 text-xs font-bold text-espresso shadow-sm transition hover:bg-amberwarm-400"
             >
               {copiedCode ? (
                 <Check className="h-3.5 w-3.5 text-sage-700" />
-              ) : roomMeta.isPrivate && roomMeta.accessCode ? (
+              ) : (roomMeta.isPersonalRoom && roomMeta.roomCode) ||
+                (roomMeta.isPrivate && roomMeta.accessCode) ? (
                 <Copy className="h-3.5 w-3.5" />
               ) : (
                 <Share2 className="h-3.5 w-3.5" />
               )}
-              <span>{roomMeta.isPrivate && roomMeta.accessCode ? roomMeta.accessCode : "Invite"}</span>
+              <span>
+                {roomMeta.isPersonalRoom && roomMeta.roomCode
+                  ? roomMeta.roomCode
+                  : roomMeta.isPrivate && roomMeta.accessCode
+                    ? roomMeta.accessCode
+                    : "Invite"}
+              </span>
             </button>
           )}
 
@@ -1707,6 +2080,105 @@ export function CafeExperience() {
         </div>
 
         <div className="flex items-center gap-2">
+          <div className="cafe-room-tools">
+            {/* Compact Café Economy & Personal Room HUD Pills */}
+            <div className="cafe-economy-pills">
+              <button
+                type="button"
+                onClick={() => {
+                  setBoutiqueInitialTab("avatar");
+                  setShowBoutiqueModal(true);
+                }}
+                title={
+                  economy?.wallet.canClaimDailyBonus
+                    ? "Café Boutique — Daily +50 Beans ready!"
+                    : "Open Café Boutique"
+                }
+                aria-label={`Café Beans balance: ${economy?.wallet.beans ?? 0}. Open Café Boutique`}
+                className="relative bg-amberwarm-100 text-espresso"
+              >
+                <Coffee className="h-4 w-4 text-amberwarm-600" />
+                <span className="tabular-nums">
+                  {(economy?.wallet.beans ?? 0).toLocaleString()}
+                </span>
+                {economy?.wallet.canClaimDailyBonus && (
+                  <span
+                    aria-label="Daily bonus ready"
+                    className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-sage-500 ring-2 ring-white"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowPersonalRoomModal(true)}
+                title="Open or customize your Personal Room"
+                aria-label="Personal Room"
+                className={
+                  roomMeta.isPersonalRoom
+                    ? "bg-sage-500 text-white"
+                    : "bg-sage-100 text-sage-700"
+                }
+              >
+                <Home className="h-4 w-4" />
+                <span className="hud-pill-label">
+                  {roomMeta.isPersonalRoom && roomMeta.ownerUserId === profile.userId
+                    ? "My Room"
+                    : roomMeta.isPersonalRoom
+                      ? "Room"
+                      : "My Room"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowGiftInboxModal(true)}
+                title={
+                  (economy?.unclaimedGiftCount ?? 0) > 0
+                    ? `${economy?.unclaimedGiftCount} unclaimed gift(s)!`
+                    : "Gift Inbox"
+                }
+                aria-label={
+                  (economy?.unclaimedGiftCount ?? 0) > 0
+                    ? `Gift Inbox (${economy?.unclaimedGiftCount} unclaimed)`
+                    : "Gift Inbox"
+                }
+                className={`relative ${
+                  (economy?.unclaimedGiftCount ?? 0) > 0
+                    ? "animate-pulse bg-amberwarm-400 text-espresso shadow-sm"
+                    : "bg-oat-100 text-espresso-soft"
+                }`}
+              >
+                <Gift className="h-4 w-4" />
+                {(economy?.unclaimedGiftCount ?? 0) > 0 && (
+                  <em className="not-italic absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-terracotta-500 px-1 text-[10px] font-extrabold leading-none text-white shadow-sm">
+                    {economy?.unclaimedGiftCount}
+                  </em>
+                )}
+              </button>
+
+              {economy?.isAdmin === true && (
+                <Link
+                  href="/admin"
+                  title="Admin Gifting & Promo Studio"
+                  aria-label="Admin dashboard"
+                  className="hud-admin-pill bg-espresso text-oat-50"
+                >
+                  <Shield className="h-3.5 w-3.5 text-amberwarm-400" />
+                  <span>Admin</span>
+                </Link>
+              )}
+            </div>
+
+            <FullscreenToggleButton
+              variant="cafe"
+              mobileOnly
+              onOpenInstallGuide={() => {
+                setMobileShortcutManual(true);
+                setShowMobileShortcut(true);
+              }}
+            />
+          </div>
           <AudioControlsPopover
             compact
             className="rounded-2xl shadow-cozy"
@@ -1723,6 +2195,9 @@ export function CafeExperience() {
             </button>
             <button type="button" className="wide-shortcut" onClick={() => setShowLeaderboardModal(true)}>
               <Trophy /> Leaderboard
+            </button>
+            <button type="button" className="wide-shortcut" onClick={() => { dismissTrophies(); setShowAchievementsModal(true); }}>
+              <Award /> Trophies
             </button>
             <button
               type="button"
@@ -1751,15 +2226,37 @@ export function CafeExperience() {
                 </em>
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => setProfileModalUserId(profile.userId)}
-              title="My Profile & Stats"
-              aria-label={`Open profile and stats for ${profile.displayName}`}
-            >
-              <AvatarSvg config={profile.avatarConfig} size={36} />
-              <span className="max-w-28 truncate">{profile.displayName}</span>
-            </button>
+            {(() => {
+              const myTitle = getEquippedTitleMeta(profile.avatarConfig.title);
+              return (
+                <button
+                  type="button"
+                  onClick={() => setProfileModalUserId(profile.userId)}
+                  title={
+                    myTitle
+                      ? `${profile.displayName} · ${myTitle.label}`
+                      : "My Profile & Stats"
+                  }
+                  aria-label={`Open profile and stats for ${profile.displayName}`}
+                >
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${getCompactFrameClass(
+                      profile.avatarConfig.frame
+                    )}`}
+                  >
+                    <AvatarSvg config={profile.avatarConfig} size={32} />
+                  </div>
+                  <span className="max-w-28 text-left leading-tight">
+                    <span className="block truncate">{profile.displayName}</span>
+                    {myTitle && (
+                      <span className="block truncate text-[10px] font-extrabold text-espresso-muted">
+                        {myTitle.icon} {myTitle.label}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })()}
             <button type="button" onClick={() => setShowMenu(true)} aria-label="Café menu" aria-haspopup="dialog">
               <Menu />
             </button>
@@ -1775,6 +2272,23 @@ export function CafeExperience() {
               <button aria-label="Close menu" onClick={() => setShowMenu(false)}><X /></button>
             </div>
             <div className="menu-grid">
+              <button onClick={() => { setShowMenu(false); setBoutiqueInitialTab("avatar"); setShowBoutiqueModal(true); }}>
+                <ShoppingBag /> Boutique (☕ {economy?.wallet.beans ?? 0})
+              </button>
+              <button onClick={() => { setShowMenu(false); setShowPersonalRoomModal(true); }}>
+                <Home /> My Room
+              </button>
+              <button
+                className="relative"
+                onClick={() => { setShowMenu(false); setShowGiftInboxModal(true); }}
+              >
+                <Gift /> Gift Inbox
+                {(economy?.unclaimedGiftCount ?? 0) > 0 && (
+                  <span className="ml-1 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-terracotta-500 px-1.5 text-[10px] font-extrabold text-white">
+                    {economy?.unclaimedGiftCount}
+                  </span>
+                )}
+              </button>
               <button onClick={() => { setShowMenu(false); setProfileModalUserId(profile.userId); }}>
                 <UserCircle2 /> My profile
               </button>
@@ -1795,6 +2309,9 @@ export function CafeExperience() {
               <button onClick={() => { setShowMenu(false); setShowLeaderboardModal(true); }}>
                 <Trophy /> Leaderboard
               </button>
+              <button onClick={() => { setShowMenu(false); dismissTrophies(); setShowAchievementsModal(true); }}>
+                <Award /> Trophies
+              </button>
               <button onClick={() => { setShowMenu(false); setShowWardrobeModal(true); }}><LibraryBig /> Games</button>
               <button onClick={() => { setShowMenu(false); setShowNoticeBoard(true); }}><Armchair /> Tables</button>
               <button onClick={() => { setShowMenu(false); setShowCastTvModal(true); }}><Tv /> Cast to TV / QR</button>
@@ -1806,6 +2323,34 @@ export function CafeExperience() {
               >
                 <Gamepad2 /> Gamepad {isCafePadActive ? "on" : "off"}
               </button>
+              {fullscreen.mounted && fullscreen.canFullscreen && !fullscreen.isStandalone && (
+                <button
+                  aria-pressed={fullscreen.isFullscreen}
+                  onClick={() => {
+                    setShowMenu(false);
+                    void fullscreen.toggleFullscreen();
+                  }}
+                >
+                  {fullscreen.isFullscreen ? <Minimize2 /> : <Maximize2 />}
+                  {fullscreen.isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                </button>
+              )}
+              {fullscreen.mounted && !fullscreen.isStandalone && (
+                <button
+                  onClick={() => {
+                    setShowMenu(false);
+                    setMobileShortcutManual(true);
+                    setShowMobileShortcut(true);
+                  }}
+                >
+                  <Smartphone /> Add shortcut
+                </button>
+              )}
+              {economy?.isAdmin === true && (
+                <button onClick={() => { setShowMenu(false); router.push("/admin"); }}>
+                  <Shield /> Admin Studio
+                </button>
+              )}
               {profile.isGuest && (
                 <button onClick={() => { setShowMenu(false); setShowUpgradeModal(true); }}>
                   <UserCheck /> Save account
@@ -1832,7 +2377,13 @@ export function CafeExperience() {
       )}
 
       {/* TOAST BANNER */}
-      {toast && (
+      {trophyToast && !activeGame && !showAchievementsModal && (
+        <TrophyToast rewards={trophyToast} onDismiss={dismissTrophies} onOpen={() => {
+          dismissTrophies();
+          setShowAchievementsModal(true);
+        }} />
+      )}
+      {toast && !trophyToast && (
         <div role="status" className="fixed left-1/2 top-20 z-30 w-max max-w-[94vw] -translate-x-1/2 break-words rounded-2xl bg-espresso px-5 py-2 text-xs font-bold text-oat-50 shadow-cozy">
           {toast}
         </div>
@@ -1840,7 +2391,7 @@ export function CafeExperience() {
 
       {/* ACTIVE MATCH REJOIN BANNER (impossible to miss if user accidentally tapped out or refreshed!) */}
       {effectiveRejoinGame && !activeGame && (
-        <div className="fixed left-1/2 top-16 z-30 flex w-[calc(100%-24px)] max-w-md -translate-x-1/2 items-center justify-between gap-2.5 rounded-2xl border-2 border-amberwarm-400 bg-oat-50/95 px-3.5 py-2 shadow-cozy backdrop-blur sm:top-20">
+        <div className="fixed left-1/2 top-16 z-30 flex w-[calc(100%-24px)] max-w-md -translate-x-1/2 items-center justify-between gap-2.5 rounded-2xl border-2 border-amberwarm-400 bg-oat-50/[0.97] px-3.5 py-2 shadow-cozy sm:top-20">
           <div className="min-w-0 text-left">
             <div className="flex items-center gap-1.5 truncate font-display text-xs font-bold text-espresso sm:text-sm">
               <GameIcon
@@ -1866,7 +2417,7 @@ export function CafeExperience() {
       )}
 
       {connectionStatus === "reconnecting" && !activeGame && (
-        <div role="status" className="fixed left-1/2 top-28 z-30 flex w-max max-w-[96vw] -translate-x-1/2 items-center gap-2 rounded-full border border-amberwarm-400 bg-espresso/95 px-4 py-1.5 text-xs font-bold text-oat-50 shadow-cozy backdrop-blur">
+        <div role="status" className="fixed left-1/2 top-28 z-30 flex w-max max-w-[96vw] -translate-x-1/2 items-center gap-2 rounded-full border border-amberwarm-400 bg-espresso/[0.96] px-4 py-1.5 text-xs font-bold text-oat-50 shadow-cozy">
           <RefreshCw className="h-3.5 w-3.5 animate-spin text-amberwarm-400" />
           <span>Reconnecting to café...</span>
           <button
@@ -1898,6 +2449,14 @@ export function CafeExperience() {
         <div role="alert" className="connection-error">
           <p>{connectionError}</p>
           <button onClick={() => void connectToCafe(lastCafeTargetRef.current)}>Retry</button>
+          <button
+            onClick={() => {
+              setConnectionError("");
+              void connectToCafe();
+            }}
+          >
+            Join Public Café
+          </button>
           <button onClick={() => setShowLobbySwitcher(true)}>Switch café</button>
         </div>
       )}
@@ -1996,7 +2555,7 @@ export function CafeExperience() {
       {/* BOTTOM-RIGHT SOCIAL CHAT DRAWER */}
       {chatOpen && !activeGame && (
         <div
-          className={`social-chat fixed right-3 z-30 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border border-oat-300 bg-oat-50/95 shadow-cozy backdrop-blur short:rounded-2xl ${
+          className={`social-chat fixed right-3 z-30 flex h-80 w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border border-oat-300 bg-oat-50/[0.97] shadow-cozy short:rounded-2xl ${
             isCafePadActive && padMode === "portrait"
               ? "!bottom-[calc(var(--tf-mpad-portrait-h,176px)+10px)] !max-h-[calc(100dvh-var(--tf-mpad-portrait-h,176px)-74px)]"
               : isCafePadActive && padMode === "landscape"
@@ -2152,7 +2711,7 @@ export function CafeExperience() {
       {/* BOTTOM ACTION BAR (Desktop & Seated Mode: Emotes + Chat Toggle + Controls Hint) */}
       {!isCafePadActive && (
       <div className="cafe-actions pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between p-3 short:p-1.5">
-        <div className="pointer-events-auto hidden rounded-2xl border border-oat-300/80 bg-oat-50/90 px-3.5 py-1.5 text-[11px] font-bold text-espresso-soft shadow-sm backdrop-blur md:block short:hidden touch:hidden">
+        <div className="pointer-events-auto hidden rounded-2xl border border-oat-300/80 bg-oat-50/[0.96] px-3.5 py-1.5 text-[11px] font-bold text-espresso-soft shadow-sm md:block short:hidden touch:hidden">
           Move with WASD or click the floor. Press E to interact. Select a glowing chair to sit.
         </div>
 
@@ -2277,7 +2836,144 @@ export function CafeExperience() {
           onJoinPrivate={(roomId, accessCode) =>
             void connectToCafe({ roomId, accessCode })
           }
+          onOpenPersonalRoom={() => setShowPersonalRoomModal(true)}
           onClose={() => setShowLobbySwitcher(false)}
+        />
+      )}
+
+      {showBoutiqueModal && profile && (
+        <CosmeticShopModal
+          profile={profile}
+          initialTab={boutiqueInitialTab}
+          roomDraft={shopRoomDraft}
+          onEconomyUpdated={(patch) => {
+            setEconomy((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    ...(patch.wallet ? { wallet: patch.wallet } : {}),
+                    ...(patch.equipped ? { equipped: patch.equipped } : {}),
+                    ...(patch.ownedItemIds ? { ownedItemIds: patch.ownedItemIds } : {}),
+                  }
+                : prev
+            );
+          }}
+          onAvatarUpdated={(nextAvatar) => {
+            setProfile((prev) =>
+              prev ? { ...prev, avatarConfig: nextAvatar } : prev
+            );
+            cafeRoomRef.current?.send("player.refreshProfile");
+          }}
+          onOpenPersonalRoom={(itemId) => {
+            setRoomSuggestion({ itemId });
+            setShowPersonalRoomModal(true);
+          }}
+          onOpenUpgradeModal={
+            profile.isGuest ? () => setShowUpgradeModal(true) : undefined
+          }
+          onClose={() => {
+            setShopRoomDraft(undefined);
+            setShowBoutiqueModal(false);
+          }}
+        />
+      )}
+
+      {showPersonalRoomModal && profile && (
+        <PersonalRoomModal
+          suggestion={roomSuggestion}
+          profile={profile}
+          ownedItemIds={economy?.ownedItemIds ?? []}
+          isInsideOwnPersonalRoom={Boolean(
+            roomMeta.isPersonalRoom && roomMeta.ownerUserId === profile.userId
+          )}
+          currentPersonalRoomCode={roomMeta.isPersonalRoom ? roomMeta.roomCode : ""}
+          currentPersonalRoomName={roomMeta.isPersonalRoom ? roomMeta.cafeName : ""}
+          onEnterPersonalRoom={(roomId, roomCode, joinedRoom: PersonalRoomDTO) => {
+            const theme: PersonalRoomThemeState = {
+              isPersonalRoom: true,
+              roomName: joinedRoom.name,
+              ownerDisplayName: joinedRoom.ownerDisplayName,
+              roomCode: joinedRoom.roomCode,
+              accessMode: joinedRoom.accessMode,
+              config: joinedRoom.config,
+            };
+            latestPersonalRoomThemeRef.current = theme;
+            lastThemeSigRef.current = JSON.stringify(theme);
+            engineRef.current?.setPersonalRoomTheme(theme);
+            void connectToCafe({
+              roomId,
+              accessCode: roomCode,
+              personalRoomCode: roomCode,
+              preResolvedPersonalRoom: true,
+            });
+          }}
+          onLiveRoomUpdated={(
+            patch: PersonalRoomUpdatePayload,
+            updatedRoom: PersonalRoomDTO
+          ) => {
+            const nextTheme: PersonalRoomThemeState = {
+              isPersonalRoom: true,
+              roomName: updatedRoom.name,
+              ownerDisplayName: updatedRoom.ownerDisplayName,
+              roomCode: updatedRoom.roomCode,
+              accessMode: updatedRoom.accessMode,
+              config: updatedRoom.config,
+            };
+            latestPersonalRoomThemeRef.current = nextTheme;
+            lastThemeSigRef.current = JSON.stringify(nextTheme);
+            engineRef.current?.setPersonalRoomTheme(nextTheme);
+            cafeRoomRef.current?.send("room.updateConfig", patch);
+          }}
+          onReturnToPublicCafe={() => void connectToCafe()}
+          onOpenBoutique={(tab, draft) => {
+            setShopRoomDraft(draft);
+            setBoutiqueInitialTab(tab);
+            setShowBoutiqueModal(true);
+          }}
+          onOpenUpgradeModal={
+            profile.isGuest ? () => setShowUpgradeModal(true) : undefined
+          }
+          onClose={() => {
+            setRoomSuggestion(undefined);
+            setShowPersonalRoomModal(false);
+          }}
+        />
+      )}
+
+      {showAchievementsModal && profile && (
+        <AchievementsModal
+          profile={profile}
+          onEconomyChanged={refreshEconomy}
+          onOpenUpgradeModal={
+            profile.isGuest ? () => setShowUpgradeModal(true) : undefined
+          }
+          onClose={() => setShowAchievementsModal(false)}
+        />
+      )}
+
+      {showGiftInboxModal && profile && (
+        <GiftInboxModal
+          profile={profile}
+          onGiftClaimed={(res) => {
+            setEconomy((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    wallet: res.wallet,
+                    ownedItemIds: res.ownedItemIds,
+                    unclaimedGiftCount: res.unclaimedRemaining,
+                  }
+                : prev
+            );
+          }}
+          onOpenBoutique={(tab = "wardrobe") => {
+            setBoutiqueInitialTab(tab);
+            setShowBoutiqueModal(true);
+          }}
+          onOpenUpgradeModal={
+            profile.isGuest ? () => setShowUpgradeModal(true) : undefined
+          }
+          onClose={() => setShowGiftInboxModal(false)}
         />
       )}
 
@@ -2391,26 +3087,46 @@ export function CafeExperience() {
                 <div className="space-y-1.5">
                   {players.map((p) => {
                     const isSelf = p.userId === profile.userId;
+                    const visitorTitle = getEquippedTitleMeta(p.avatarConfig.title);
+                    const canKickVisitor = Boolean(
+                      roomMeta.isPersonalRoom &&
+                        roomMeta.ownerUserId === profile.userId &&
+                        !isSelf
+                    );
                     return (
-                      <button
+                      <div
                         key={p.sessionId}
-                        type="button"
-                        onClick={() => {
-                          setShowNoticeBoard(false);
-                          setProfileModalUserId(p.userId);
-                        }}
-                        className="flex w-full items-center justify-between gap-2 rounded-2xl border border-oat-200 bg-white px-3 py-2 text-left transition hover:border-sage-300 hover:bg-sage-100/40"
+                        className="flex w-full items-center justify-between gap-2 rounded-2xl border border-oat-200 bg-white px-3 py-2 transition hover:border-sage-300 hover:bg-sage-100/40"
                       >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-oat-100">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowNoticeBoard(false);
+                            setProfileModalUserId(p.userId);
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
+                          <div
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${getCompactFrameClass(
+                              p.avatarConfig.frame
+                            )}`}
+                          >
                             <AvatarSvg config={p.avatarConfig} size={30} />
                           </div>
                           <div className="min-w-0">
-                            <div className="truncate font-display text-xs font-bold text-espresso">
-                              {p.displayName}
+                            <div className="flex flex-wrap items-center gap-1 font-display text-xs font-bold text-espresso">
+                              <span className="truncate">{p.displayName}</span>
                               {isSelf && (
-                                <span className="ml-1 text-[10px] font-extrabold text-sage-700">
+                                <span className="text-[10px] font-extrabold text-sage-700">
                                   (You)
+                                </span>
+                              )}
+                              {visitorTitle && (
+                                <span
+                                  className="rounded-full border px-1.5 py-0.5 text-[9px] font-extrabold"
+                                  style={visitorTitle.style}
+                                >
+                                  {visitorTitle.icon} {visitorTitle.label}
                                 </span>
                               )}
                             </div>
@@ -2422,11 +3138,35 @@ export function CafeExperience() {
                                   : "Strolling the café"}
                             </div>
                           </div>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowNoticeBoard(false);
+                              setProfileModalUserId(p.userId);
+                            }}
+                            className="rounded-lg bg-oat-100 px-2 py-1 text-[10px] font-extrabold text-sage-700 hover:bg-oat-200"
+                          >
+                            {isSelf ? "My Profile" : "Profile"}
+                          </button>
+                          {canKickVisitor && (
+                            <button
+                              type="button"
+                              title={`Remove ${p.displayName} from your Personal Room`}
+                              aria-label={`Remove ${p.displayName}`}
+                              onClick={() =>
+                                cafeRoomRef.current?.send("room.kickPlayer", {
+                                  targetUserId: p.userId,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-terracotta-100 px-2 py-1 text-[10px] font-extrabold text-terracotta-700 hover:bg-terracotta-500 hover:text-white"
+                            >
+                              <UserX className="h-3 w-3" /> Remove
+                            </button>
+                          )}
                         </div>
-                        <span className="shrink-0 rounded-lg bg-oat-100 px-2 py-1 text-[10px] font-extrabold text-sage-700">
-                          {isSelf ? "My Profile" : "Profile"}
-                        </span>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -2466,7 +3206,8 @@ export function CafeExperience() {
                   markJustRegistered(res.profile.userId);
                   setProfile(res.profile);
                   setShowUpgradeModal(false);
-                  showToast("Account saved! Welcome to TableFolk.");
+                  void refreshEconomy();
+                  showToast("Account saved! You received 150 ☕ Café Beans.");
                 } catch (err) {
                   setUpgradeError((err as Error).message);
                 }
@@ -2513,7 +3254,8 @@ export function CafeExperience() {
                   markJustRegistered(res.profile.userId);
                   setProfile(res.profile);
                   setShowUpgradeModal(false);
-                  showToast("Account linked with Google! Welcome to TableFolk.");
+                  void refreshEconomy();
+                  showToast("Account linked with Google! You received 150 ☕ Café Beans.");
                 } catch (err) {
                   setUpgradeError((err as Error).message);
                 }
@@ -2611,6 +3353,7 @@ export function CafeExperience() {
 
       {profileModalUserId && (
         <ProfileStatsModal
+          onEconomyChanged={refreshEconomy}
           userId={profileModalUserId}
           viewer={profile}
           currentCafeRoomId={roomMeta.roomId}
@@ -2655,6 +3398,7 @@ export function CafeExperience() {
         open={showMobileShortcut}
         onClose={() => setShowMobileShortcut(false)}
         userId={profile.userId}
+        manual={mobileShortcutManual}
       />
 
       <CastToTvModal
@@ -2719,7 +3463,7 @@ export function CafeExperience() {
         </button>
       )}
 
-      {/* ACTIVE BOARD GAME OVERLAY (All 14 Games + Guided Bot Tutorials + Jackbox/AirConsole TV Controllers) */}
+      {/* ACTIVE BOARD GAME OVERLAY (All 15 Games + Guided Bot Tutorials + Jackbox/AirConsole TV Controllers) */}
       {activeGame && profile && (() => {
         const openRulesFor = (slug: string) => () => {
           setTutorialGameSlug(slug);
@@ -2854,6 +3598,14 @@ export function CafeExperience() {
               onOpenTutorial={openRulesFor("crowd-hunt")}
             />
           );
+        } else if (activeGame.gameSlug === "night-trial") {
+          overlayEl = (
+            <NightTrialOverlay
+              {...commonProps}
+              {...controllerProps}
+              onOpenTutorial={openRulesFor("night-trial")}
+            />
+          );
         } else {
           overlayEl = (
             <TreasureTrailsOverlay
@@ -2866,7 +3618,7 @@ export function CafeExperience() {
         return (
           <>
             {overlayEl}
-            {canUseController && preferFullBoard && (
+            {canUseController && preferFullBoard && activeGame.gameSlug !== "night-trial" && (
               <button
                 type="button"
                 onClick={() => setPreferFullBoard(false)}

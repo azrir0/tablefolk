@@ -208,4 +208,39 @@ describe("Harborreach Engine", () => {
       expect(state.winnerIds.length).toBeGreaterThanOrEqual(1);
     }
   });
+
+  it("rejects negative/NaN/fractional resource pools on trade & discard and non-integer bandit hexIds", () => {
+    const state = HarborreachModule.createInitialState(makePlayers(3), {}, 555);
+    state.step = "MAIN_PHASE";
+    state.players[0]!.resources = { timber: 5, clay: 5, wool: 0, grain: 0, ore: 0 };
+
+    const negTrade = HarborreachModule.validateAction(state, "u1", {
+      type: "OFFER_TRADE",
+      give: { timber: -4, clay: 5, wool: 0, grain: 0, ore: 0 },
+      want: { timber: 0, clay: 0, wool: 1, grain: 0, ore: 0 },
+    });
+    expect(negTrade.valid).toBe(false);
+
+    const nanTrade = HarborreachModule.validateAction(state, "u1", {
+      type: "OFFER_TRADE",
+      give: { timber: Number.NaN, clay: 1, wool: 0, grain: 0, ore: 0 },
+      want: { timber: 0, clay: 0, wool: 1, grain: 0, ore: 0 },
+    });
+    expect(nanTrade.valid).toBe(false);
+
+    state.step = "DISCARD_RESOURCES";
+    state.pendingDiscardUserIds = ["u1"];
+    const negDiscard = HarborreachModule.validateAction(state, "u1", {
+      type: "DISCARD_RESOURCES",
+      resources: { timber: -1, clay: 6, wool: 0, grain: 0, ore: 0 },
+    });
+    expect(negDiscard.valid).toBe(false);
+
+    state.step = "MOVE_BANDIT";
+    const floatHex = HarborreachModule.validateAction(state, "u1", {
+      type: "MOVE_BANDIT",
+      hexId: 1.5,
+    });
+    expect(floatHex.valid).toBe(false);
+  });
 });

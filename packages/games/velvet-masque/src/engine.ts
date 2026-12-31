@@ -86,7 +86,12 @@ function isValidSlot(state: VelvetMasqueState, slot: MasqueSlotRef): boolean {
   if (slot.kind === "PLAYER") {
     return state.players.some((p) => p.userId === slot.userId);
   }
-  return slot.stageIndex >= 0 && slot.stageIndex < state.stageMasks.length;
+  return (
+    slot.kind === "STAGE" &&
+    Number.isInteger(slot.stageIndex) &&
+    slot.stageIndex >= 0 &&
+    slot.stageIndex < state.stageMasks.length
+  );
 }
 
 function getMaskAtSlot(state: VelvetMasqueState, slot: MasqueSlotRef): MasqueId {
@@ -788,6 +793,9 @@ export const VelvetMasqueModule: GameModule<
         }
         return { valid: true };
       }
+
+      default:
+        return { valid: false, code: "UNKNOWN_ACTION", message: "Unknown Mask Swap action." };
     }
   },
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { NightTrialCover } from "./NightTrialArt";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -12,6 +13,9 @@ const Rulebook = dynamic(() => import("./CashierTutorialModal").then(m => m.Cash
 });
 
 export const games = [
+  { slug: "night-trial", title: "Night Trial", min: 5, max: 16, minutes: "8–15", genre: "Social deduction",
+    cover: "/games/night-trial.svg",
+    intro: "Investigate your neighbours by night. At dawn, compare Casebooks and decide whose story holds up." },
   { slug: "crowd-hunt", title: "Crowd Hunt", min: 2, max: 16, minutes: "5–7", genre: "Hide & seek",
     cover: "/games/crowd-hunt.svg",
     intro: "Blend into 35+ bustling NPCs across 4 multi-room venues, or patrol as a Seeker and lock fake guests in Jail." },
@@ -61,6 +65,7 @@ export const games = [
 export function GameCover({ slug }: { slug: string }) {
   const found = games.find(g => g.slug === slug);
   if (!found) return null;
+  if (found.slug === "night-trial") return <NightTrialCover />;
   return <span className="game-cover" data-cover={found.slug} aria-hidden="true" style={{ backgroundImage: `url(${found.cover})` }} />;
 }
 
@@ -116,7 +121,7 @@ export function GameShelf({ highlights }: { highlights?: Record<SupportedGameSlu
             <UsersRound />
             <select aria-label="Number of players" value={size} onChange={e => setSize(Number(e.target.value))}>
               <option value={0}>All group sizes</option>
-              {[2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n} players</option>)}
+              {[2, 3, 4, 5, 6, 7, 8, 12, 16].map(n => <option key={n} value={n}>{n} players</option>)}
             </select>
             <ChevronDown />
           </label>

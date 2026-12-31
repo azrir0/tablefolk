@@ -291,9 +291,16 @@ export interface MobileShortcutModalProps {
   open: boolean;
   onClose: () => void;
   userId?: string;
+  /** When opened manually by any user from the Café menu or Fullscreen icon. */
+  manual?: boolean;
 }
 
-export function MobileShortcutModal({ open, onClose, userId }: MobileShortcutModalProps) {
+export function MobileShortcutModal({
+  open,
+  onClose,
+  userId,
+  manual = false,
+}: MobileShortcutModalProps) {
   const [device, setDevice] = useState<DetectedDevice>({
     platform: "desktop",
     inAppBrowser: false,
@@ -327,7 +334,9 @@ export function MobileShortcutModal({ open, onClose, userId }: MobileShortcutMod
   if (!open) return null;
 
   const handleDismiss = () => {
-    dismissMobileShortcutPrompt(userId ?? "");
+    if (!manual) {
+      dismissMobileShortcutPrompt(userId ?? "");
+    }
     onClose();
   };
 
@@ -416,7 +425,7 @@ export function MobileShortcutModal({ open, onClose, userId }: MobileShortcutMod
             <div className="min-w-0">
               <div className="inline-flex items-center gap-1 rounded-full bg-sage-100 px-2.5 py-0.5 text-[11px] font-extrabold text-sage-700">
                 <Sparkles className="h-3 w-3" />
-                Account Created!
+                {manual ? "Full-Screen App Mode" : "Account Created!"}
               </div>
               <h2 className="mt-1 font-display text-xl font-bold leading-tight text-espresso sm:text-2xl">
                 Add TableFolk to Your Home Screen
@@ -435,8 +444,8 @@ export function MobileShortcutModal({ open, onClose, userId }: MobileShortcutMod
         {/* Scrollable Content */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <p className="text-sm font-semibold leading-relaxed text-espresso-soft">
-            Pin TableFolk to your phone like an app for instant 1-tap access, a full-screen game
-            table, and faster returns to your friends&apos; café rooms.
+            Pin TableFolk to your phone like an app to hide the browser URL bar completely for a
+            full-screen portrait &amp; landscape game table and 1-tap returns.
           </p>
 
           {/* 1-Tap Native Install CTA (Android / supported Chrome) */}
@@ -580,22 +589,35 @@ export function MobileShortcutModal({ open, onClose, userId }: MobileShortcutMod
 
         {/* Footer Actions */}
         <div className="flex flex-col-reverse gap-2 border-t border-oat-200 bg-oat-100/70 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end">
-          <button
-            type="button"
-            data-testid="shortcut-maybe-later"
-            onClick={handleDismiss}
-            className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-oat-300 bg-oat-50 px-4 py-2 text-sm font-bold text-espresso-soft transition hover:bg-oat-200/70"
-          >
-            Maybe later
-          </button>
-          <button
-            type="button"
-            data-testid="shortcut-got-it"
-            onClick={handleDismiss}
-            className="inline-flex min-h-[42px] items-center justify-center rounded-xl bg-sage-700 px-5 py-2 text-sm font-extrabold text-white shadow-sm transition hover:bg-sage-500"
-          >
-            Got it, don&apos;t show again
-          </button>
+          {manual ? (
+            <button
+              type="button"
+              data-testid="shortcut-got-it"
+              onClick={handleDismiss}
+              className="inline-flex min-h-[42px] items-center justify-center rounded-xl bg-sage-700 px-5 py-2 text-sm font-extrabold text-white shadow-sm transition hover:bg-sage-500"
+            >
+              Done
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                data-testid="shortcut-maybe-later"
+                onClick={handleDismiss}
+                className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-oat-300 bg-oat-50 px-4 py-2 text-sm font-bold text-espresso-soft transition hover:bg-oat-200/70"
+              >
+                Maybe later
+              </button>
+              <button
+                type="button"
+                data-testid="shortcut-got-it"
+                onClick={handleDismiss}
+                className="inline-flex min-h-[42px] items-center justify-center rounded-xl bg-sage-700 px-5 py-2 text-sm font-extrabold text-white shadow-sm transition hover:bg-sage-500"
+              >
+                Got it, don&apos;t show again
+              </button>
+            </>
+          )}
         </div>
       </div>
     </Dialog>

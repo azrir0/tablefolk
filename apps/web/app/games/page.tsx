@@ -1,3 +1,4 @@
+import { RoleSeal } from "@/components/NightTrialArt";
 import React from "react";
 import { SiteFooter, SiteHeader } from "@/components/SiteHeader";
 import { BookOpen, Compass, Crown, Map } from "lucide-react";
@@ -7,7 +8,7 @@ import { GameShelf } from "@/components/GameShelf";
 export const metadata = {
   title: "Game Collection & Rules — TableFolk",
   description:
-    "Explore all 14 playable TableFolk games — including Crowd Hunt, Cook Rush, Chef Pass, Draw Chain, One Card, Deal Steal, Rent King, Spy Vote, Wonder Draft, Hex Island, Gem Craft, Mask Swap, Tile Town, and Gold Mole inside Sunlit Oak Café.",
+    "Explore all 15 playable TableFolk games — including Night Trial, Crowd Hunt, Cook Rush, Chef Pass, Draw Chain, One Card, Deal Steal, Rent King, Spy Vote, Wonder Draft, Hex Island, Gem Craft, Mask Swap, Tile Town, and Gold Mole inside Sunlit Oak Café.",
 };
 
 export default function GamesCataloguePage() {
@@ -16,6 +17,20 @@ export default function GamesCataloguePage() {
       <SiteHeader page="games" />
       <main>
         <GameShelf highlights={{
+          "night-trial": (
+            <div className="mt-3">
+              <h3 className="font-display text-base font-bold text-espresso">Whose story do you believe?</h3>
+              <div className="nt-highlights">
+                <RoleSeal role="inspector" />
+                <p><strong>Classic Trial · 5–16 players</strong><br />
+                  Investigate as the Town or cover your tracks as the Syndicate. Keep a Casebook so
+                  others can follow your clues if you fall.</p>
+                <RoleSeal role="lone_wolf" />
+                <p><strong>Chaos Square · 6–16 players</strong><br />
+                  A Lone Wolf hunts both sides. Listen to the defense and decide whether to exile the accused.</p>
+              </div>
+            </div>
+          ),
           "crowd-hunt": (
             <>
             <div className="mt-3">

@@ -1415,4 +1415,62 @@ describe("CrowdHuntModule — Venues, Anti-Cheat, Strikes, Jail & 3-Round Rotati
       CrowdHuntModule.getPublicState(lcRes.state).roomClues.some((c) => c.kind === "last_call")
     ).toBe(true);
   });
+
+  it("blocks NaN/Infinity move inputs, client-injected TICK, wall-clipping BLEND_ACTION snaps, and seatIndex leaks in sprintTrails", () => {
+    let state = CrowdHuntModule.createInitialState(makePlayers(4), {}, 909);
+    for (let i = 0; i < 40 && state.phase === "HEAD_START"; i++) {
+      state = CrowdHuntModule.applyAction(state, "system", { type: "TICK", dtMs: 200 }).state;
+    }
+    const hider = state.players.find((p) => p.role === "hider")!;
+
+    expect(
+      CrowdHuntModule.validateAction(state, hider.userId, {
+        type: "TICK",
+        dtMs: 100,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      CrowdHuntModule.validateAction(state, hider.userId, {
+        type: "MOVE_INPUT",
+        dx: Number.NaN,
+        dy: 0,
+        sprint: false,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      CrowdHuntModule.validateAction(state, hider.userId, {
+        type: "MOVE_INPUT",
+        dx: 1,
+        dy: 0,
+        sprint: false,
+        x: Number.POSITIVE_INFINITY,
+        y: hider.y,
+      }).valid
+    ).toBe(false);
+
+    // Sprint trails must NOT embed the hider's seatIndex in their public ID
+    const seatedHider = state.players.find((p) => p.role === "hider" && p.seatIndex >= 2) ?? hider;
+    state = CrowdHuntModule.applyAction(state, seatedHider.userId, {
+      type: "MOVE_INPUT",
+      dx: 1,
+      dy: 0,
+      sprint: true,
+    }).state;
+    state = CrowdHuntModule.applyAction(state, "system", { type: "TICK", dtMs: 250 }).state;
+    const trails = CrowdHuntModule.getPublicState(state).sprintTrails;
+    if (trails.length > 0 && seatedHider.seatIndex >= 2) {
+      expect(trails[0]!.id.endsWith(`_${seatedHider.seatIndex}`)).toBe(false);
+    }
+
+    // BLEND_ACTION must not be allowed in ROUND_END
+    const roundEndState: CrowdHuntState = { ...state, phase: "ROUND_END" };
+    expect(
+      CrowdHuntModule.validateAction(roundEndState, hider.userId, {
+        type: "BLEND_ACTION",
+        activity: "auto",
+      }).valid
+    ).toBe(false);
+  });
 });

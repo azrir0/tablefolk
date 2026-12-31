@@ -318,4 +318,30 @@ describe("Velvet Masque Engine", () => {
       expect(VelvetMasqueModule.getResults(state)).not.toBeNull();
     }
   });
+
+  it("rejects fractional or NaN stageIndex slots on swap/peek actions and unknown action types", () => {
+    const state = VelvetMasqueModule.createInitialState(makePlayers(4), {}, 411);
+    state.step = "CHOOSE_ACTION";
+    const activeId = state.players[state.activePlayerIndex]!.userId;
+
+    expect(
+      VelvetMasqueModule.validateAction(state, activeId, {
+        type: "INITIATE_SWAP",
+        target: { kind: "STAGE", stageIndex: 0.5 },
+      }).valid
+    ).toBe(false);
+
+    expect(
+      VelvetMasqueModule.validateAction(state, activeId, {
+        type: "INITIATE_SWAP",
+        target: { kind: "STAGE", stageIndex: Number.NaN },
+      }).valid
+    ).toBe(false);
+
+    expect(
+      VelvetMasqueModule.validateAction(state, activeId, {
+        type: "BOGUS_ACTION",
+      } as never).valid
+    ).toBe(false);
+  });
 });

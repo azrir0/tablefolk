@@ -19,6 +19,8 @@ import {
   type SkilletState,
 } from "@tablefolk/game-skillet-rush";
 import { verifyAuthToken } from "../services/auth.js";
+import { createWsRateLimiter } from "../middleware/wsRateLimit.js";
+import { distributeMatchBeans } from "./roomRewards.js";
 import {
   notifyCafeTableFinished,
   notifyCafeTableRestarted,
@@ -90,10 +92,13 @@ export class SkilletRushRoom extends Room {
   private lastTickAt = 0;
   private persistedFinish = false;
   private aborted = false;
+  private matchStartedAt = Date.now();
+  private wsLimiter = createWsRateLimiter();
 
   async onCreate(options: SkilletRushRoomCreateOptions) {
     this.autoDispose = false;
     void this.setPrivate(true);
+    this.matchStartedAt = Date.now();
 
     this.cafeRoomId = options.cafeRoomId;
     this.tableId = options.tableId;
@@ -278,6 +283,7 @@ export class SkilletRushRoom extends Room {
   }
 
   onLeave(client: Client) {
+    this.wsLimiter.clearSession(client.sessionId);
     const auth = client.auth as SkilletAuthedClient | undefined;
     if (!auth) return;
 
@@ -337,6 +343,7 @@ export class SkilletRushRoom extends Room {
 
   onDispose() {
     this.aborted = true;
+    this.wsLimiter.dispose();
     if (this.botInterval) {
       clearInterval(this.botInterval);
       this.botInterval = null;
@@ -358,6 +365,14 @@ export class SkilletRushRoom extends Room {
 
   private registerMessageHandlers() {
     this.onMessage("game.action", (client, raw) => {
+      const isMoveInput =
+        Boolean(raw && typeof raw === "object" && (raw as { type?: unknown }).type === "INPUT");
+      if (!this.wsLimiter.allow(client.sessionId, isMoveInput ? "move" : "action")) {
+        if (!isMoveInput) {
+          client.send("game.error", { message: "Slow down a moment before sending more actions." });
+        }
+        return;
+      }
       const auth = client.auth as SkilletAuthedClient | undefined;
       if (!auth || auth.isSpectator || this.aborted) return;
 
@@ -394,6 +409,10 @@ export class SkilletRushRoom extends Room {
     });
 
     this.onMessage("game.chat", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "chat")) {
+        client.send("game.error", { message: "Slow down a bit — chat rate limit reached." });
+        return;
+      }
       const auth = client.auth as SkilletAuthedClient | undefined;
       if (!auth || this.aborted) return;
       const parsed = ChatPayloadSchema.safeParse(raw);
@@ -428,6 +447,7 @@ export class SkilletRushRoom extends Room {
     });
 
     this.onMessage("game.playAgain", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const auth = client.auth as SkilletAuthedClient | undefined;
       if (!auth || auth.isSpectator || this.aborted) return;
       if (this.gameState.phase !== "FINISHED") return;
@@ -499,6 +519,7 @@ export class SkilletRushRoom extends Room {
     this.rematchVotes.clear();
     this.persistedFinish = false;
     this.tickCounter = 0;
+    this.matchStartedAt = Date.now();
     this.sessionId = `sr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
     const nextSeed = sameSeed
@@ -541,7 +562,9 @@ export class SkilletRushRoom extends Room {
     client.send("game.state", {
       ...kitchenView(SkilletRushModule.getPublicState(this.gameState), [],
         auth.isSpectator ? undefined : this.gameState.chefs.find(c => c.userId === auth.userId)?.team),
-      privateState: SkilletRushModule.getPrivateState(this.gameState, auth.userId),
+      privateState: auth.isSpectator
+        ? null
+        : SkilletRushModule.getPrivateState(this.gameState, auth.userId),
       isSpectator: auth.isSpectator,
       results: SkilletRushModule.getResults(this.gameState),
     });
@@ -560,7 +583,9 @@ export class SkilletRushRoom extends Room {
       client.send("game.state", {
         ...kitchenView(publicState, events,
           auth.isSpectator ? undefined : this.gameState.chefs.find(c => c.userId === auth.userId)?.team),
-        privateState: SkilletRushModule.getPrivateState(this.gameState, auth.userId),
+        privateState: auth.isSpectator
+          ? null
+          : SkilletRushModule.getPrivateState(this.gameState, auth.userId),
         isSpectator: auth.isSpectator,
         results,
       });
@@ -689,6 +714,26 @@ export class SkilletRushRoom extends Room {
             })
             .onConflictDoNothing();
         }
+        await distributeMatchBeans({
+          sessionId: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          isTutorial: this.isTutorial,
+          matchStartedAt: this.matchStartedAt,
+          players: results.players,
+          botUserIds: this.botUserIds,
+          userIdToClient: this.userIdToClient,
+          matchFeatsByUser: Object.fromEntries(
+            this.gameState.chefs.map((c) => [
+              c.userId,
+              {
+                skilletWinnerTeam: this.gameState.outcome?.winnerTeam ?? null,
+                coopStars: this.gameState.outcome?.coopStars ?? 0,
+                dishesServed: c.dishesServed,
+              },
+            ])
+          ),
+        });
       }
     } catch {
       // Non-fatal

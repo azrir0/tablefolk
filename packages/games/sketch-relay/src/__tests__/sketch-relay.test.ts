@@ -497,4 +497,32 @@ describe("SketchRelayModule", () => {
     expect(state.phase).toBe("FINISHED");
     expect(SketchRelayModule.getResults(state)?.players).toHaveLength(4);
   });
+
+  it("rejects non-integer bookIndex and unsupported reaction emojis", () => {
+    let state = SketchRelayModule.createInitialState(
+      makePlayers(3),
+      { mode: "telephone", autoStart: true },
+      818
+    );
+    for (let r = 0; r < 3; r++) {
+      state = SketchRelayModule.onTurnTimeout(state).state;
+    }
+    expect(state.phase).toBe("SHOWCASE");
+
+    expect(
+      SketchRelayModule.validateAction(state, "p1", {
+        type: "SHOWCASE_SELECT_BOOK",
+        bookIndex: 0.5,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      SketchRelayModule.validateAction(state, "p2", {
+        type: "TOGGLE_REACTION",
+        bookId: state.books[0]!.id,
+        entryId: state.books[0]!.entries[0]!.id,
+        emoji: "__proto__" as never,
+      }).valid
+    ).toBe(false);
+  });
 });

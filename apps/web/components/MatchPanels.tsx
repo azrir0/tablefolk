@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useState, type ReactNode } from "react";
+import React, { useState, useSyncExternalStore, type ReactNode } from "react";
 import { Crown, Eye, LogOut, RotateCcw, Trophy } from "lucide-react";
 import { VoiceChatDock } from "./VoiceChatDock";
 import { Dialog } from "./Dialog";
 import { GAME_STAMPS } from "@tablefolk/shared";
 import { GameStamp } from "./GameStamp";
+import { MatchRewards } from "./AchievementRewards";
+import { matchRewardsStore } from "@/lib/matchRewardsStore";
 import type { SupportedGameSlug } from "@/lib/gameTutorials";
 
 interface ScoreLine {
@@ -39,6 +41,19 @@ export function MatchResults({
   inspectLabel = "View board", onInspect, nextRound,
 }: MatchResultsProps) {
   const [reviewing, setReviewing] = useState(false);
+  const latestRewards = useSyncExternalStore(
+    matchRewardsStore.subscribe,
+    matchRewardsStore.getSnapshot,
+    () => null
+  );
+  const rewards =
+    !isSpectator &&
+    !nextRound &&
+    latestRewards &&
+    latestRewards.gameSlug === slug &&
+    Date.now() - latestRewards.timestamp < 120_000
+      ? latestRewards
+      : null;
   const voted = votes.includes(myUserId);
   const review = onInspect ?? (() => setReviewing(true));
   if (reviewing) {
@@ -61,6 +76,7 @@ export function MatchResults({
         <div className="results-body" tabIndex={0} role="region" aria-label="Scores and player details">
           <h2>{title}</h2>
           {summary && <p>{summary}</p>}
+          {rewards && <MatchRewards rewards={rewards} />}
           <ul>
             {rows.map(row => (
               <li key={row.id} data-winner={row.winner}>

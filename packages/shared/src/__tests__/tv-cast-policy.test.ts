@@ -13,6 +13,7 @@ const CONTROLLER_SLUGS = [
   "chroma-flip",
   "gilded-deeds",
   "lantern-watch",
+  "night-trial",
   "velvet-masque",
   "dawnspire",
   "grand-promenade",

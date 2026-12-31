@@ -53,6 +53,7 @@ import { GrandPromenadeOverlay } from "./GrandPromenadeOverlay";
 import { HarborreachOverlay } from "./HarborreachOverlay";
 import { HearthvaleOverlay } from "./HearthvaleOverlay";
 import { LanternWatchOverlay } from "./LanternWatchOverlay";
+import { NightTrialOverlay } from "./NightTrialOverlay";
 import { SketchRelayOverlay } from "./SketchRelayOverlay";
 import { SkilletRushOverlay } from "./SkilletRushOverlay";
 import { SunstoneGuildOverlay } from "./SunstoneGuildOverlay";
@@ -498,6 +499,8 @@ export function TvScreenExperience() {
         return <SkilletRushOverlay key={activeGame.gameRoomId} {...commonProps} />;
       case "crowd-hunt":
         return <CrowdHuntOverlay key={activeGame.gameRoomId} {...commonProps} />;
+      case "night-trial":
+        return <NightTrialOverlay key={activeGame.gameRoomId} {...commonProps} />;
       default:
         return <TreasureTrailsOverlay key={activeGame.gameRoomId} {...commonProps} />;
     }

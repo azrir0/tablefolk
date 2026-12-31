@@ -1,5 +1,7 @@
 "use client";
 
+import { TrialLesson } from "./NightTrialIntro";
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRight,
@@ -1765,6 +1767,9 @@ function renderGameStage(slug: SupportedGameSlug, sceneId: string, progress: num
   }
   if (slug === "crowd-hunt") {
     return <CrowdHuntStage sceneId={sceneId} p={progress} />;
+  }
+  if (slug === "night-trial") {
+    return <TrialLesson step={Number(sceneId.slice(-1))} progress={progress} />;
   }
   return <TreasureTrailsStage sceneId={sceneId} p={progress} />;
 }

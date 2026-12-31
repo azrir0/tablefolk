@@ -16,6 +16,7 @@ interface CafeLobbySwitcherModalProps {
   currentRoomId: string;
   onJoinPublic: (roomId?: string) => void;
   onJoinPrivate: (roomId: string, accessCode: string) => void;
+  onOpenPersonalRoom?: () => void;
   onClose: () => void;
 }
 
@@ -23,6 +24,7 @@ export function CafeLobbySwitcherModal({
   currentRoomId,
   onJoinPublic,
   onJoinPrivate,
+  onOpenPersonalRoom,
   onClose,
 }: CafeLobbySwitcherModalProps) {
   const [cafes, setCafes] = useState<CafeInstanceSummaryDTO[]>([]);
@@ -84,6 +86,30 @@ export function CafeLobbySwitcherModal({
         </div>
 
         <div className="min-h-0 space-y-4 overflow-y-auto p-4 sm:p-6">
+          {/* Personal Room Portal Shortcut */}
+          {onOpenPersonalRoom && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sage-300 bg-sage-100/70 px-4 py-3">
+              <div>
+                <div className="font-display text-sm font-bold text-espresso">
+                  🏠 Persistent Personal Rooms
+                </div>
+                <div className="text-xs font-semibold text-espresso-soft">
+                  Decorate your own permanent café or visit a friend&apos;s room code.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenPersonalRoom();
+                }}
+                className="rounded-xl bg-sage-500 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-sage-700"
+              >
+                Open My Room
+              </button>
+            </div>
+          )}
+
           {/* Public Café Instances */}
           <div>
             <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-espresso-muted">

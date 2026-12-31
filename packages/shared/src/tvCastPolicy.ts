@@ -95,6 +95,14 @@ export const TV_CAST_GAME_POLICIES: Record<string, TvCastGamePolicy> = {
     tvSummary: "5-mission lantern track, proposed team, public vote board & mission reveals",
     phoneSummary: "Hold-to-peek secret role, giant Approve/Reject votes & Pass/Sabotage cards",
   },
+  "night-trial": {
+    slug: "night-trial",
+    category: "jackbox-hand",
+    hideBoardOnPhoneController: true,
+    badgeLabel: "TV Controller",
+    tvSummary: "Illustrated Village Square, Day/Night sky, Dawn Gazette, Trial Stand & Casebook reveals",
+    phoneSummary: "Hold-to-peek secret role, Night target picker, Smart Casebook, secret chat & Guilty/Innocent votes",
+  },
   "velvet-masque": {
     slug: "velvet-masque",
     category: "jackbox-hand",

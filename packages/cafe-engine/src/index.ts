@@ -1,33 +1,22 @@
 import * as Phaser from "phaser";
-import {
-  CozyCafeScene,
-  type CafeEngineCallbacks,
-  type SyncedPlayerSnapshot,
-  type SyncedTableSnapshot,
-} from "./CafeScene.js";
+import { CozyCafeScene } from "./CafeScene.js";
+import type {
+  CafeEngineCallbacks,
+  CafeEngineHandle,
+  CafeEngineOptions,
+} from "./types.js";
 
 export type {
   CafeEngineCallbacks,
+  CafeEngineHandle,
+  CafeEngineOptions,
+  ChatBubbleScope,
+  FloatingChatBubbleInput,
+  PersonalRoomThemeState,
   SyncedPlayerSnapshot,
   SyncedSeatSnapshot,
   SyncedTableSnapshot,
-} from "./CafeScene.js";
-
-export interface CafeEngineOptions {
-  maxFps?: number;
-}
-
-export interface CafeEngineHandle {
-  setLocalSessionId: (sessionId: string) => void;
-  syncPlayers: (players: SyncedPlayerSnapshot[]) => void;
-  syncTables: (tables: SyncedTableSnapshot[]) => void;
-  setJoystickVector: (vx: number, vy: number) => void;
-  triggerNearbyInteract: () => void;
-  setPaused: (paused: boolean) => void;
-  setMaxFps: (fps: number) => void;
-  resetInput: () => void;
-  destroy: () => void;
-}
+} from "./types.js";
 
 export function mountCafeEngine(
   parent: HTMLElement,
@@ -45,6 +34,9 @@ export function mountCafeEngine(
 
   const scene = new CozyCafeScene();
   scene.configure(callbacks, dpr);
+  if (options?.personalRoomTheme !== undefined) {
+    scene.setPersonalRoomTheme(options.personalRoomTheme);
+  }
 
   const cssWidth = () => Math.max(1, parent.clientWidth || 960);
   const cssHeight = () => Math.max(1, parent.clientHeight || 640);
@@ -62,8 +54,12 @@ export function mountCafeEngine(
       smoothStep: false,
     },
     render: {
+      // Keep crisp WebGL LINEAR texture filtering (`antialias: true`) while disabling
+      // full-screen hardware 4× MSAA resolve (`antialiasGL: false`) — all café art is
+      // already pre-antialiased in Canvas2D textures, so MSAA wastes huge fill-rate at 120Hz.
       antialias: true,
-      antialiasGL: true,
+      antialiasGL: false,
+      powerPreference: "high-performance",
       roundPixels: false,
     },
     scale: {
@@ -89,6 +85,7 @@ export function mountCafeEngine(
     // At 120 (Max), run truly uncapped (0ms limit) so native VSync never drops a frame;
     // below 120, apply 1.5ms tolerance so RAF jitter doesn't halve 60/90Hz refresh rates.
     loop._limitRate = safeFps >= 120 ? 0 : Math.max(0, 1000 / safeFps - 1.5);
+    loop.delta = 0;
   };
   applyMaxFps(initialFps);
   game.events.once(Phaser.Core.Events.READY, () => applyMaxFps(targetMaxFps));
@@ -120,9 +117,12 @@ export function mountCafeEngine(
     setLocalSessionId: (sid) => scene.setLocalSessionId(sid),
     syncPlayers: (players) => scene.syncPlayers(players),
     syncTables: (tables) => scene.syncTables(tables),
+    setPersonalRoomTheme: (theme) => scene.setPersonalRoomTheme(theme),
+    pushChatBubble: (bubble) => scene.pushChatBubble(bubble),
     setJoystickVector: (vx, vy) => scene.setJoystickVector(vx, vy),
     triggerNearbyInteract: () => scene.triggerNearbyInteract(),
     setPaused: (paused) => {
+      scene.setPausedState(paused);
       if (paused) {
         game.loop.sleep();
       } else {

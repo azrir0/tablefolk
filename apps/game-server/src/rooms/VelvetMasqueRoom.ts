@@ -21,6 +21,8 @@ import {
   type VelvetMasqueState,
 } from "@tablefolk/game-velvet-masque";
 import { verifyAuthToken } from "../services/auth.js";
+import { createWsRateLimiter } from "../middleware/wsRateLimit.js";
+import { distributeMatchBeans } from "./roomRewards.js";
 import {
   notifyCafeTableFinished,
   notifyCafeTableRestarted,
@@ -79,10 +81,13 @@ export class VelvetMasqueRoom extends Room {
   private completedIdleTimer: ReturnType<typeof setTimeout> | null = null;
   private persistedFinish = false;
   private aborted = false;
+  private matchStartedAt = Date.now();
+  private wsLimiter = createWsRateLimiter();
 
   async onCreate(options: VelvetMasqueRoomCreateOptions) {
     this.autoDispose = false;
     void this.setPrivate(true);
+    this.matchStartedAt = Date.now();
 
     this.cafeRoomId = options.cafeRoomId;
     this.tableId = options.tableId;
@@ -224,6 +229,7 @@ export class VelvetMasqueRoom extends Room {
   }
 
   onLeave(client: Client, _consented: boolean) {
+    this.wsLimiter.clearSession(client.sessionId);
     const auth = client.auth as VelvetMasqueAuthedClient | undefined;
     if (!auth) return;
 
@@ -289,6 +295,7 @@ export class VelvetMasqueRoom extends Room {
   }
 
   onDispose() {
+    this.wsLimiter.dispose();
     this.clearBotTimers();
     if (this.emptyHumansTimer) clearTimeout(this.emptyHumansTimer);
     if (this.completedIdleTimer) clearTimeout(this.completedIdleTimer);
@@ -398,12 +405,20 @@ export class VelvetMasqueRoom extends Room {
 
   private registerMessageHandlers() {
     this.onMessage("game.sync", (client) => {
+      if (!this.wsLimiter.allow(client.sessionId, "sync")) return;
       const auth = client.auth as VelvetMasqueAuthedClient | undefined;
       if (!auth) return;
       this.sendFullSyncToClient(client, auth);
     });
 
     this.onMessage("game.action", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "action")) {
+        client.send("game.actionRejected", {
+          code: "RATE_LIMITED",
+          message: "Slow down a moment before sending more actions.",
+        });
+        return;
+      }
       const auth = client.auth as VelvetMasqueAuthedClient | undefined;
       if (!auth || auth.isSpectator) {
         client.send("game.actionRejected", {
@@ -439,6 +454,7 @@ export class VelvetMasqueRoom extends Room {
     });
 
     this.onMessage("game.imBack", (client) => {
+      if (!this.wsLimiter.allow(client.sessionId, "sync")) return;
       const auth = client.auth as VelvetMasqueAuthedClient | undefined;
       if (!auth || auth.isSpectator) return;
       this.gameState = clearVelvetMasqueAfk(this.gameState, auth.userId);
@@ -450,6 +466,7 @@ export class VelvetMasqueRoom extends Room {
     });
 
     this.onMessage("game.quickBluff", (client, raw: { text?: string }) => {
+      if (!this.wsLimiter.allow(client.sessionId, "chat")) return;
       const auth = client.auth as VelvetMasqueAuthedClient | undefined;
       if (!auth) return;
       const text = raw?.text || "";
@@ -466,6 +483,13 @@ export class VelvetMasqueRoom extends Room {
     });
 
     this.onMessage("game.chat", (client, raw: { message?: string }) => {
+      if (!this.wsLimiter.allow(client.sessionId, "chat")) {
+        client.send("game.error", {
+          code: "RATE_LIMITED",
+          message: "Slow down a bit — chat rate limit reached.",
+        });
+        return;
+      }
       const auth = client.auth as VelvetMasqueAuthedClient | undefined;
       if (!auth) return;
       const text = (raw?.message || "").trim().slice(0, 220);
@@ -496,6 +520,7 @@ export class VelvetMasqueRoom extends Room {
     });
 
     this.onMessage("game.markerAdd", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "marker")) return;
       const auth = client.auth as VelvetMasqueAuthedClient | undefined;
       if (!auth || auth.isSpectator) return;
       const parsed = BoardMarkerAddPayloadSchema.safeParse(raw);
@@ -533,6 +558,7 @@ export class VelvetMasqueRoom extends Room {
     });
 
     this.onMessage("game.markerClear", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "marker")) return;
       const auth = client.auth as VelvetMasqueAuthedClient | undefined;
       if (!auth || auth.isSpectator) return;
       const parsed = BoardMarkerClearPayloadSchema.safeParse(raw ?? {});
@@ -551,6 +577,7 @@ export class VelvetMasqueRoom extends Room {
     });
 
     this.onMessage("game.playAgain", (client) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const auth = client.auth as VelvetMasqueAuthedClient | undefined;
       if (!auth || auth.isSpectator) return;
       if (this.gameState.phase !== "COMPLETED") return;
@@ -581,6 +608,7 @@ export class VelvetMasqueRoom extends Room {
     this.rematchVotes.clear();
     this.clearAllMarkers();
     this.persistedFinish = false;
+    this.matchStartedAt = Date.now();
     this.sessionId = `vm_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
     this.botControlledHumans.clear();
@@ -889,6 +917,25 @@ export class VelvetMasqueRoom extends Room {
             })
             .onConflictDoNothing();
         }
+        await distributeMatchBeans({
+          sessionId: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          isTutorial: this.isTutorial,
+          matchStartedAt: this.matchStartedAt,
+          players: results.players,
+          botUserIds: this.botUserIds,
+          userIdToClient: this.userIdToClient,
+          matchFeatsByUser: Object.fromEntries(
+            this.gameState.players.map((sp) => [
+              sp.userId,
+              {
+                bluffsWon: sp.bluffsWon,
+                finesPaid: sp.finesPaid,
+              },
+            ])
+          ),
+        });
       }
     } catch (err) {
       console.error("[VelvetMasqueRoom] Failed to persist completed results:", err);

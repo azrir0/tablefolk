@@ -1,5 +1,6 @@
 "use client";
 
+import { TrialSetup } from "./NightTrialIntro";
 import React, { useState } from "react";
 import {
   BookOpen,
@@ -48,6 +49,7 @@ interface TableLobbyDrawerProps {
     skilletShiftSeconds: 120 | 180;
     crowdRounds?: 1 | 3;
     crowdHuntSeconds?: 120 | 135 | 150 | 165 | 180;
+    nightTrialMode?: "classic" | "chaos";
   }) => void;
   onResumeGame?: (gameRoomId: string) => void;
   onShareInvite?: () => void;
@@ -96,6 +98,7 @@ export function TableLobbyDrawer({
   const [crowdHuntSeconds, setCrowdHuntSeconds] = useState<
     "auto" | 120 | 135 | 150 | 165 | 180
   >("auto");
+  const [nightTrialMode, setNightTrialMode] = useState<"classic" | "chaos">("classic");
   const [turnSeconds, setTurnSeconds] = useState<30 | 45 | 60 | 90>(45);
   const [mysteryRoles, setMysteryRoles] = useState(false);
 
@@ -117,6 +120,8 @@ export function TableLobbyDrawer({
   const isBistroPass = slug === "bistro-pass";
   const isSkilletRush = slug === "skillet-rush";
   const isCrowdHunt = slug === "crowd-hunt";
+  const trialMode = occupied.length < 6 ? "classic" : nightTrialMode;
+  const isNightTrial = slug === "night-trial";
   const isLanternWatch = slug === "lantern-watch";
   const isDawnspire = slug === "dawnspire";
   const isHarborreach = slug === "harborreach";
@@ -130,7 +135,7 @@ export function TableLobbyDrawer({
     occupied.filter((s) => !s.isBot && !s.isReady).length - (isHost ? 1 : 0);
 
   return (
-    <div className="table-drawer pointer-events-auto max-h-[calc(100dvh-10rem)] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-oat-300 bg-oat-50/95 p-4 shadow-cozy backdrop-blur short:max-h-full short:max-w-lg short:rounded-2xl short:p-2.5">
+    <div className="table-drawer pointer-events-auto max-h-[calc(100dvh-10rem)] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-oat-300 bg-oat-50/[0.97] p-4 shadow-cozy short:max-h-full short:max-w-lg short:rounded-2xl short:p-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate rounded-full bg-sage-100 px-2.5 py-0.5 text-[11px] font-bold leading-tight text-sage-700">
@@ -269,7 +274,9 @@ export function TableLobbyDrawer({
 
             {/* Game-Specific Settings */}
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-              {isCrowdHunt ? (
+              {isNightTrial ? (
+                <TrialSetup count={occupied.length} mode={trialMode} onChange={setNightTrialMode} />
+              ) : isCrowdHunt ? (
                 <>
                   <div className="flex rounded-lg bg-white p-0.5 shadow-sm">
                     {(
@@ -655,7 +662,7 @@ export function TableLobbyDrawer({
                 </div>
               )}
 
-              {!isCrowdHunt && !isSkilletRush && !isBistroPass && !isSketchRelay && (
+              {!isNightTrial && !isCrowdHunt && !isSkilletRush && !isBistroPass && !isSketchRelay && (
                 <select
                   aria-label="Time per turn"
                   value={turnSeconds}
@@ -734,10 +741,13 @@ export function TableLobbyDrawer({
                     crowdRounds,
                     crowdHuntSeconds:
                       crowdHuntSeconds === "auto" ? undefined : crowdHuntSeconds,
+                    nightTrialMode: trialMode,
                   })
                 }
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-2.5 font-display text-sm font-bold text-white shadow-sm transition disabled:bg-oat-300 disabled:text-espresso-muted short:py-1.5 short:text-xs ${
-                  isCrowdHunt
+                  isNightTrial
+                    ? "bg-[#1E2547] text-[#FDE68A] hover:brightness-110"
+                    : isCrowdHunt
                     ? "bg-[#264E68] hover:brightness-110"
                     : isSkilletRush
                     ? "bg-[#D94826] hover:brightness-110"

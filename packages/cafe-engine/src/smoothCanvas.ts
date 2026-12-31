@@ -1,16 +1,31 @@
-import * as Phaser from "phaser";
+import type * as Phaser from "phaser";
 
 export const SMOOTH_SCALE_REGISTRY_KEY = "smoothTexScale";
 
 /**
  * Optimal Canvas2D supersampling multiplier for WebGL LINEAR texture filtering.
- * Keeps texels-per-physical-pixel in the [1.33x, 2.0x] golden zone across 1x–3x DPR
- * screens so curved outlines get both native 8-bit analytic Canvas2D anti-aliasing
- * and hardware 2x2 bilinear supersampling without Nyquist shimmering or blur.
+ * Uses 2× on 1×–2× displays and 3× on >2× displays so curved outlines stay razor-sharp
+ * without allocating 4× (16× pixel area!) textures that thrash GPU cache at 120 FPS.
  */
 export function getSmoothTextureScale(dpr: number): number {
   const safeDpr = Number.isFinite(dpr) ? Math.max(1, dpr) : 1;
-  return Math.min(Math.max(Math.round(safeDpr * 2), 2), 4);
+  return Math.min(Math.max(Math.ceil(safeDpr), 2), 3);
+}
+
+/**
+ * Clamps a requested texture scale so neither width nor height ever exceeds `maxDim`
+ * (2048px default — stays well inside every mobile & integrated GPU's MAX_TEXTURE_SIZE
+ * and prevents VRAM/bandwidth stalls at 120Hz).
+ */
+export function getClampedTextureScale(
+  worldW: number,
+  worldH: number,
+  requestedScale: number,
+  maxDim = 2048
+): number {
+  const maxSide = Math.max(1, worldW, worldH);
+  const capped = Math.min(requestedScale, maxDim / maxSide);
+  return Math.max(0.5, Number(capped.toFixed(3)));
 }
 
 export function getSceneSmoothScale(scene: Phaser.Scene): number {

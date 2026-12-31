@@ -692,4 +692,65 @@ describe("GrandPromenadeModule", () => {
       expect(["NET_WORTH_TARGET", "LAST_TYCOON", "ROUND_CAP"]).toContain(state.winReason);
     }
   });
+
+  it("rejects NaN, negative, or fractional auction bids and negative trade cash exploits", () => {
+    const base = GrandPromenadeModule.createInitialState(makePlayers(2), {}, 808);
+    const auctionState: GrandPromenadeState = {
+      ...base,
+      phase: "AUCTION",
+      auction: {
+        tileId: 1,
+        triggeredByUserId: "p1",
+        eligibleBidderIds: ["p1", "p2"],
+        sealedBids: {},
+      },
+    };
+    expect(
+      GrandPromenadeModule.validateAction(auctionState, "p1", {
+        type: "SUBMIT_BID",
+        amount: Number.NaN,
+      }).valid
+    ).toBe(false);
+    expect(
+      GrandPromenadeModule.validateAction(auctionState, "p1", {
+        type: "SUBMIT_BID",
+        amount: -50,
+      }).valid
+    ).toBe(false);
+    expect(
+      GrandPromenadeModule.validateAction(auctionState, "p1", {
+        type: "SUBMIT_BID",
+        amount: 25.5,
+      }).valid
+    ).toBe(false);
+
+    const tradeState: GrandPromenadeState = {
+      ...base,
+      phase: "TURN_END_MANAGE",
+      tiles: {
+        ...base.tiles,
+        1: { ownerId: "p1", shops: 0, mortgaged: false },
+      },
+    };
+    expect(
+      GrandPromenadeModule.validateAction(tradeState, "p1", {
+        type: "PROPOSE_TRADE",
+        toUserId: "p2",
+        offerCash: -500,
+        offerTileIds: [1],
+        requestCash: 0,
+        requestTileIds: [],
+      }).valid
+    ).toBe(false);
+    expect(
+      GrandPromenadeModule.validateAction(tradeState, "p1", {
+        type: "PROPOSE_TRADE",
+        toUserId: "p2",
+        offerCash: Number.NaN,
+        offerTileIds: [1],
+        requestCash: 0,
+        requestTileIds: [],
+      }).valid
+    ).toBe(false);
+  });
 });

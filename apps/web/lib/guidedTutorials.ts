@@ -6,6 +6,7 @@ import { GRAND_PROMENADE_TUTORIAL_META } from "./guides/grand-promenade";
 import { SKETCH_RELAY_TUTORIAL_META } from "./guides/sketch-relay";
 import { SKILLET_RUSH_TUTORIAL_META } from "./guides/skillet-rush";
 import { CROWD_HUNT_TUTORIAL_META } from "./guides/crowd-hunt";
+import { NIGHT_TRIAL_TUTORIAL_META } from "./guides/night-trial";
 
 export {
   buildBistroPassGuide,
@@ -35,6 +36,10 @@ export {
   buildCrowdHuntGuide,
   type CrowdHuntGuideInput,
 } from "./guides/crowd-hunt";
+export {
+  buildNightTrialGuide,
+  type NightTrialGuideInput,
+} from "./guides/night-trial";
 
 export interface GuidedCoachStep {
   id: string;
@@ -121,6 +126,7 @@ export const GUIDED_TUTORIAL_META: Record<
   "bistro-pass": BISTRO_PASS_TUTORIAL_META,
   "skillet-rush": SKILLET_RUSH_TUTORIAL_META,
   "crowd-hunt": CROWD_HUNT_TUTORIAL_META,
+  "night-trial": NIGHT_TRIAL_TUTORIAL_META,
 };
 
 /* ============================================================================

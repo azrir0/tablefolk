@@ -15,6 +15,8 @@ import {
   type BistroState,
 } from "@tablefolk/game-bistro-pass";
 import { verifyAuthToken } from "../services/auth.js";
+import { createWsRateLimiter } from "../middleware/wsRateLimit.js";
+import { distributeMatchBeans } from "./roomRewards.js";
 import {
   notifyCafeTableFinished,
   notifyCafeTableRestarted,
@@ -71,10 +73,13 @@ export class BistroPassRoom extends Room {
   private tickCounter = 0;
   private persistedFinish = false;
   private aborted = false;
+  private matchStartedAt = Date.now();
+  private wsLimiter = createWsRateLimiter();
 
   async onCreate(options: BistroPassRoomCreateOptions) {
     this.autoDispose = false;
     void this.setPrivate(true);
+    this.matchStartedAt = Date.now();
 
     this.cafeRoomId = options.cafeRoomId;
     this.tableId = options.tableId;
@@ -243,6 +248,7 @@ export class BistroPassRoom extends Room {
   }
 
   onLeave(client: Client) {
+    this.wsLimiter.clearSession(client.sessionId);
     const auth = client.auth as BistroAuthedClient | undefined;
     if (!auth) return;
 
@@ -287,12 +293,17 @@ export class BistroPassRoom extends Room {
   }
 
   onDispose() {
+    this.wsLimiter.dispose();
     this.clearAllTimers();
     unregisterGameRoom(this.roomId);
   }
 
   private registerMessageHandlers() {
     this.onMessage("game.action", (client, raw) => {
+      if (!this.wsLimiter.allow(client.sessionId, "action")) {
+        client.send("game.error", { message: "Slow down a moment before sending more actions." });
+        return;
+      }
       const auth = client.auth as BistroAuthedClient | undefined;
       if (!auth || auth.isSpectator || this.aborted) return;
 
@@ -316,6 +327,10 @@ export class BistroPassRoom extends Room {
     });
 
     this.onMessage("game.chat", (client, raw: { message?: string; quickIndex?: number }) => {
+      if (!this.wsLimiter.allow(client.sessionId, "chat")) {
+        client.send("game.error", { message: "Slow down a bit — chat rate limit reached." });
+        return;
+      }
       const auth = client.auth as BistroAuthedClient | undefined;
       if (!auth) return;
 
@@ -352,6 +367,7 @@ export class BistroPassRoom extends Room {
     });
 
     this.onMessage("game.rematch", (client) => {
+      if (!this.wsLimiter.allow(client.sessionId, "table")) return;
       const auth = client.auth as BistroAuthedClient | undefined;
       if (!auth || auth.isSpectator || this.gameState.phase !== "FINISHED") return;
 
@@ -466,6 +482,7 @@ export class BistroPassRoom extends Room {
     });
     this.persistedFinish = false;
     this.tickCounter = 0;
+    this.matchStartedAt = Date.now();
     this.sessionId = `bp_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
     const rngSeed = crypto.randomInt(1, 2_000_000_000);
@@ -644,6 +661,25 @@ export class BistroPassRoom extends Room {
             })
             .onConflictDoNothing();
         }
+        await distributeMatchBeans({
+          sessionId: this.sessionId,
+          gameSlug: this.gameSlug,
+          cafeRoomId: this.cafeRoomId,
+          isTutorial: this.isTutorial,
+          matchStartedAt: this.matchStartedAt,
+          players: results.players,
+          botUserIds: this.botUserIds,
+          userIdToClient: this.userIdToClient,
+          matchFeatsByUser: Object.fromEntries(
+            this.gameState.players.map((sp) => [
+              sp.userId,
+              {
+                bistroOutcome: this.gameState.outcome,
+                michelinStars: this.gameState.michelinStars,
+              },
+            ])
+          ),
+        });
       }
     } catch (err) {
       console.error("[BistroPassRoom] persistFinalResults error:", err);

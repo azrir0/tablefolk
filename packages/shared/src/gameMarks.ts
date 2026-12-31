@@ -3,6 +3,11 @@
 export type GameStamp = { ink: string; solid: string; detail: string };
 
 export const GAME_STAMPS: Record<string, GameStamp> = {
+  "night-trial": {
+    ink: "#252c4c",
+    solid: "M10 2A10 10 0 0 0 10 22Q13 22 15 20A10 10 0 0 1 10 2ZM14 1L14.9 3.1L17 4L14.9 4.9L14 7L13.1 4.9L11 4L13.1 3.1Z",
+    detail: "M12 11L19 6L22 10L15 15ZM17 13L22 20",
+  },
   "crowd-hunt": {
     ink: "#264e68",
     solid: "M10.5 4A6.5 6.5 0 1 0 17 10.5A6.5 6.5 0 1 0 10.5 4ZM10.5 7A3.5 3.5 0 1 1 7 10.5A3.5 3.5 0 1 1 10.5 7ZM15.5 14L21.5 20L19.5 22L13.5 16Z",

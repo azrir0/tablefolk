@@ -816,7 +816,9 @@ export const SketchRelayModule: GameModule<
       }
       if (
         action.type === "SHOWCASE_SELECT_BOOK" &&
-        (action.bookIndex < 0 || action.bookIndex >= state.books.length)
+        (!Number.isInteger(action.bookIndex) ||
+          action.bookIndex < 0 ||
+          action.bookIndex >= state.books.length)
       ) {
         return { valid: false, code: "INVALID_BOOK", message: "Selected sketchbook does not exist." };
       }
@@ -834,6 +836,9 @@ export const SketchRelayModule: GameModule<
       const entry = book.entries.find((e) => e.id === action.entryId);
       if (!entry) {
         return { valid: false, code: "INVALID_ENTRY", message: "Sketchbook entry not found." };
+      }
+      if (!SKETCH_REACTION_EMOJIS.includes(action.emoji)) {
+        return { valid: false, code: "INVALID_EMOJI", message: "Unsupported reaction emoji." };
       }
       return { valid: true };
     }

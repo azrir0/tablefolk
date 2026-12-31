@@ -1,3 +1,5 @@
+import { NIGHT_TRIAL_ROLES } from "@tablefolk/game-night-trial";
+import { roleBrief } from "./nightTrial";
 import type { GameTutorialDTO } from "@tablefolk/shared";
 import type { GameIconName } from "@/components/GameIcons";
 
@@ -15,7 +17,8 @@ export type SupportedGameSlug =
   | "sketch-relay"
   | "bistro-pass"
   | "skillet-rush"
-  | "crowd-hunt";
+  | "crowd-hunt"
+  | "night-trial";
 
 export interface WalkthroughChapter {
   id: string;
@@ -3621,6 +3624,217 @@ export const GAME_ONBOARDING: Record<SupportedGameSlug, GameOnboardingCurriculum
       videoUrl: null,
     },
   },
+  "night-trial": {
+    slug: "night-trial",
+    title: "Night Trial",
+    icon: "game-night",
+    accentBg: "from-indigo-100/90 via-slate-100 to-amber-100/80",
+    accentBorder: "border-[#2A3363]/45",
+    atAGlance: {
+      players: "5–16 Players (Bots Fill Seats)",
+      duration: "8–15 min",
+      category: "Social Deduction",
+      difficulty: "Medium",
+      winGoal:
+        "The Town must eliminate the Syndicate and the Lone Wolf. The Syndicate wants control of the vote. The Lone Wolf hunts both sides, while the Trickster wants to be exiled.",
+      signatureTwist:
+        "Everyone has a secret role. The Casebook you leave behind becomes public when you fall. Will it give the Town a lead or send them after the wrong player?",
+    },
+    turnSteps: [
+      {
+        step: 1,
+        title: "Choose a night action",
+        icon: "game-night",
+        accent: "sage",
+        summary:
+          "Check your role before choosing a target. **Inspectors** look for suspicious players, **Healers** protect them, and the **Syndicate** plans a strike in private. Some roles act only during the day.",
+      },
+      {
+        step: 2,
+        title: "Read the Morning Gazette",
+        icon: "lw-spyglass",
+        accent: "amber",
+        summary:
+          "Open a fallen player’s Casebook to read their notes. Add your own findings under **Clues to add**, or use **Build a role claim** to draft a bluff. **Preview post** shows what the Square will see.",
+      },
+      {
+        step: 3,
+        title: "Accuse, Defend & Cast the Verdict",
+        icon: "vm-magistrate",
+        accent: "terracotta",
+        summary:
+          "Accuse a suspect and listen to their defense. Vote **Guilty**, **Innocent** or **Abstain**. A revealed Mayor has three votes. A Trickster wins if the Square votes to exile them.",
+      },
+    ],
+    scoringPillars: [
+      {
+        label: "12 roles",
+        value: "Town, Syndicate & neutrals",
+        detail:
+          "Classic Trial starts at five players. Chaos Square adds a Lone Wolf from six players. Check Roles to see the exact mix at your table.",
+        icon: "game-night",
+        tone: "terracotta",
+      },
+      {
+        label: "Casebooks",
+        value: "Notes and claims",
+        detail:
+          "Save up to 12 entries and a final note. Share up to five recent entries with the Square, including the final note if you wrote one.",
+        icon: "lw-spyglass",
+        tone: "amber",
+      },
+      {
+        label: "Ghost Lounge Bets",
+        value: "+10 pts / Correct Bet",
+        detail:
+          "After elimination, talk to other ghosts and bet on up to two living players you suspect belong to the Syndicate or are the Lone Wolf.",
+        icon: "trophy",
+        tone: "sage",
+      },
+    ],
+    firstMatchTips: [
+      {
+        kind: "do",
+        text: "Write down who you checked and on which night. If you fall, others can pick up your investigation.",
+      },
+      {
+        kind: "do",
+        text: "An innocent result can hide the **Boss**. A suspicious result can come from the **Framer**. Compare notes before accusing anyone.",
+      },
+      {
+        kind: "watch",
+        text: "The **Trickster** wants a guilty verdict. After exile, they can haunt someone who voted Guilty.",
+      },
+      {
+        kind: "do",
+        text: "Planning a bluff? Use **Build a role claim** in the Casebook and check the names and dates before you save it.",
+      },
+      {
+        kind: "watch",
+        text: "If the **Warden** banishes a Town member, they lose the power to banish for the rest of the match.",
+      },
+    ],
+    walkthroughDurationSec: 44,
+    walkthroughChapters: [
+      {
+        id: "nt-ch-1",
+        title: "Know your role",
+        badge: "ROLES",
+        startSec: 0,
+        endSec: 11,
+        caption: "Check your role and your goal before the first night.",
+        narration:
+          "Your role tells you how to win. An Inspector works for the Town. A Framer protects the Syndicate. A Trickster wants the Town to vote them out.",
+      },
+      {
+        id: "nt-ch-2",
+        title: "Choose a target",
+        badge: "NIGHT",
+        startSec: 11,
+        endSec: 22,
+        caption: "Only players you can target have action buttons.",
+        narration:
+          "As the Inspector, select a player to check tonight. You can change your mind before dawn. If the Warden detains you, open the Lantern Cell in Chat to explain yourself.",
+      },
+      {
+        id: "nt-ch-3",
+        title: "Record a clue",
+        badge: "CLUES",
+        startSec: 22,
+        endSec: 33,
+        caption: "Keep a record of who you investigated and when.",
+        narration:
+          "At dawn, check the Morning Gazette. Save your findings in your Casebook. Preview a post before sharing it with the Square. If you fall, all your saved notes become public.",
+      },
+      {
+        id: "nt-ch-4",
+        title: "Vote on the verdict",
+        badge: "TRIAL",
+        startSec: 33,
+        endSec: 44,
+        caption: "Listen to the accused before you vote.",
+        narration:
+          "Choose Guilty to exile the accused, Innocent to spare them, or Abstain to sit out. Watch for the Trickster, who wins if exiled and can haunt a guilty voter.",
+      },
+    ],
+    shortClips: [
+      {
+        id: "nt-ch-1",
+        title: "12 secret roles",
+        durationSec: 11,
+        tag: "Roles",
+        icon: "game-night",
+        explanation:
+          "7 Townfolk (Inspector, Tracker, Healer, Bodyguard, Warden, Distractor, Mayor), 3 Syndicate (Boss, Enforcer, Framer), plus Trickster & Lone Wolf!",
+        proTip: "Boss & Lone Wolf have Basic Defense against standard strikes — only Trial Exile, Warden Banish, Bodyguard counter, or Trickster Haunt pierce it!",
+      },
+      {
+        id: "nt-ch-3",
+        title: "Keeping a Casebook",
+        durationSec: 11,
+        tag: "Casebook",
+        icon: "lw-spyglass",
+        explanation:
+          "Add a clue or draft a role claim. Use Preview post to check the excerpt before sharing it in Square Chat.",
+        proTip: "Save your notes before dawn. The Town can read them after you fall.",
+      },
+      {
+        id: "nt-ch-4",
+        title: "Trial Stand & Trickster Haunt",
+        durationSec: 11,
+        tag: "Trials",
+        icon: "vm-magistrate",
+        explanation:
+          "Majority accusations trigger a 20s Defense followed by Guilty/Innocent/Abstain votes. Exiling a Trickster lets them haunt 1 Guilty voter!",
+        proTip: "Vote Abstain if you suspect a Trickster — only Guilty voters can be haunted!",
+      },
+    ],
+    fallbackTutorial: {
+      gameSlug: "night-trial",
+      title: "Night Trial",
+      summary:
+        "Investigate the Square by night, compare notes at dawn and put a suspect on trial. Your secret role determines who you can trust.",
+      rulesMarkdown: `### Goal of the Game
+- **Townfolk (7 Roles):** Unmask and eliminate every Shadow Syndicate member and any Lone Wolf before they outnumber the Town.
+- **Shadow Syndicate (3 Roles):** Coordinate in secret Night Chat, plant fake alibis, and take control of the vote once the Lone Wolf is gone. A revealed Mayor, an armed Warden or a Bodyguard can prevent a win at equal numbers.
+- **Neutrals (2 Roles):** **Trickster** wins the instant they are exiled on Trial (and haunts 1 Guilty voter!). **Lone Wolf** (Chaos Square, 6–16 players) wins when nobody can stop them.
+
+### Night → Dawn → Discussion → Trial Loop
+1. **Night Falls:** Choose your secret target in the Town Square. Actions resolve in strict priority: *Warden Jail → Distractor → Framer → Healer & Bodyguard → Syndicate & Lone Wolf → Inspector & Tracker*.
+2. **Morning Gazette:** Fallen players reveal their **Role** and **Public Casebook**.
+3. **Discussion & Voting:** Share clues or post your Casebook in Square Chat, then vote a suspect onto the **Trial Stand**.
+4. **Defense & Judgement:** Hear the accused's 20s defense, then vote **Guilty**, **Innocent**, or **Abstain**!`,
+      cardReference: Object.values(NIGHT_TRIAL_ROLES).map((role) => ({
+        name: role.name,
+        category: role.shortTag,
+        icon: role.id,
+        description: roleBrief[role.id],
+      })),
+      faq: [
+        {
+          q: "How many players can play Night Trial?",
+          a: "Five to sixteen. Choose a table with enough seats for everyone. You can add bots to reach the minimum.",
+        },
+        {
+          q: "What is the difference between Classic Trial and Chaos Square?",
+          a: "Classic Trial starts at five players. Chaos Square adds a Lone Wolf from six. The Trickster joins Classic at seven and Chaos at eight.",
+        },
+        {
+          q: "Can other players see my Syndicate or Warden Lantern Cell chat?",
+          a: "Syndicate chat is for the team at night. Only the prisoner and Warden can read the Lantern Cell chat. The prisoner sees the name Warden.",
+        },
+        {
+          q: "Does Night Trial work with Living Room TV Cast?",
+          a: "Yes. The TV shows the Square and public chat. Use Peek on your TV Pad to see your role and take actions. Hide it before passing your phone.",
+        },
+        {
+          q: "What do I do if I'm eliminated early?",
+          a: "Your saved Casebook becomes public. Chat with other ghosts and bet on up to two living players. Each Syndicate member or Lone Wolf you identify earns you 10 points.",
+        },
+      ],
+      videoUrl: null,
+    },
+  },
 };
 
 export function getOnboardingCurriculum(slug: string): GameOnboardingCurriculum {
@@ -3637,5 +3851,6 @@ export function getOnboardingCurriculum(slug: string): GameOnboardingCurriculum 
   if (slug === "bistro-pass") return GAME_ONBOARDING["bistro-pass"];
   if (slug === "skillet-rush") return GAME_ONBOARDING["skillet-rush"];
   if (slug === "crowd-hunt") return GAME_ONBOARDING["crowd-hunt"];
+  if (slug === "night-trial") return GAME_ONBOARDING["night-trial"];
   return GAME_ONBOARDING["treasure-trails"];
 }

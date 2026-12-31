@@ -17,6 +17,7 @@ export const GAME_DISPLAY_NAMES: Record<string, string> = {
   "bistro-pass": "Chef Pass",
   "skillet-rush": "Cook Rush",
   "crowd-hunt": "Crowd Hunt",
+  "night-trial": "Night Trial",
   "matcha-dominoes": "Tea Tiles",
   "lantern-duel": "Bluff Duel",
 };

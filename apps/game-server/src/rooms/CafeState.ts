@@ -142,7 +142,11 @@ export class CafeRoomState extends Schema {
   declare cafeName: string;
   declare instanceLabel: string;
   declare isPrivate: boolean;
+  declare isPersonalRoom: boolean;
   declare accessCode: string;
+  declare roomCode: string;
+  declare roomAccessMode: string;
+  declare roomThemeJson: string;
   declare ownerUserId: string;
   declare mapId: string;
   declare players: MapSchema<PlayerSchema>;
@@ -153,7 +157,11 @@ export class CafeRoomState extends Schema {
     this.cafeName = "Sunlit Oak Café";
     this.instanceLabel = "Public #001";
     this.isPrivate = false;
+    this.isPersonalRoom = false;
     this.accessCode = "";
+    this.roomCode = "";
+    this.roomAccessMode = "open";
+    this.roomThemeJson = "";
     this.ownerUserId = "";
     this.mapId = "cozy-cafe-v1";
     this.players = new MapSchema<PlayerSchema>();
@@ -165,7 +173,11 @@ defineTypes(CafeRoomState, {
   cafeName: "string",
   instanceLabel: "string",
   isPrivate: "boolean",
+  isPersonalRoom: "boolean",
   accessCode: "string",
+  roomCode: "string",
+  roomAccessMode: "string",
+  roomThemeJson: "string",
   ownerUserId: "string",
   mapId: "string",
   players: { map: PlayerSchema },

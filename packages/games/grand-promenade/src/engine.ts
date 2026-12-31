@@ -1337,6 +1337,13 @@ export const GrandPromenadeModule: GameModule<
       if (state.auction.sealedBids[playerId] !== undefined) {
         return { valid: false, code: "ALREADY_BID", message: "You already sealed your bid." };
       }
+      if (!Number.isInteger(action.amount) || action.amount < 0) {
+        return {
+          valid: false,
+          code: "INVALID_BID",
+          message: "Bid must be a whole non-negative dollar amount.",
+        };
+      }
       if (action.amount !== 0 && action.amount < MIN_AUCTION_BID) {
         return {
           valid: false,
@@ -1500,6 +1507,9 @@ export const GrandPromenadeModule: GameModule<
         if (state.pendingEvent.playerId !== playerId) {
           return { valid: false, code: "NOT_EVENT_PLAYER", message: "Not your event card." };
         }
+        if (action.choiceIndex !== 0 && action.choiceIndex !== 1) {
+          return { valid: false, code: "INVALID_CHOICE", message: "Select a valid event option." };
+        }
         return { valid: true };
       }
 
@@ -1584,6 +1594,21 @@ export const GrandPromenadeModule: GameModule<
         const target = getPlayer(state, action.toUserId);
         if (!target || target.bankrupt) {
           return { valid: false, code: "INVALID_TARGET", message: "Trade partner is unavailable." };
+        }
+        if (
+          !Number.isInteger(action.offerCash) ||
+          action.offerCash < 0 ||
+          !Number.isInteger(action.requestCash) ||
+          action.requestCash < 0
+        ) {
+          return {
+            valid: false,
+            code: "INVALID_CASH",
+            message: "Trade cash amounts must be whole non-negative numbers.",
+          };
+        }
+        if (!Array.isArray(action.offerTileIds) || !Array.isArray(action.requestTileIds)) {
+          return { valid: false, code: "INVALID_DEED", message: "Invalid trade deed list." };
         }
         const offerUnique = new Set(action.offerTileIds);
         const requestUnique = new Set(action.requestTileIds);

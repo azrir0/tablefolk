@@ -50,6 +50,7 @@ import { buildCrowdHuntGuide } from "@/lib/guides/crowd-hunt";
 import { soundEngine, type SfxKey } from "@/lib/sound";
 import { CrowdHuntCanvas, type CrowdBurstFx, type CrowdLocalPose } from "./CrowdHuntCanvas";
 import { FpsQuickButton } from "./FpsControls";
+import { FullscreenToggleButton } from "./FullscreenControls";
 import { GameStamp } from "./GameStamp";
 import { GuidedTutorialCoach } from "./GuidedTutorialCoach";
 import { MatchCountdownOverlay, type MatchRoundIntroCue } from "./MatchCountdownOverlay";
@@ -2054,6 +2055,7 @@ export function CrowdHuntOverlay({
             </button>
 
             <FpsQuickButton />
+            <FullscreenToggleButton variant="match" mobileOnly />
 
             <button
               type="button"
